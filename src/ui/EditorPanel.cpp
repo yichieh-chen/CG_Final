@@ -6,9 +6,18 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <cstring>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
+
+namespace {
+
+void tip(const char* text)
+{
+    ImGui::SetItemTooltip("%s", text);
+}
+
+} // namespace
 
 EditorPanel::EditorPanel()
 {
@@ -30,7 +39,7 @@ void EditorPanel::refreshFiles()
 void EditorPanel::draw(Targets& t)
 {
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(300, 640), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(kWidth - 12.0f, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 820.0f)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Sea Train editor")) {
         int mode = static_cast<int>(t.camera.mode);
         ImGui::RadioButton("World (1)", &mode, static_cast<int>(CameraMode::Orbit));
@@ -48,6 +57,10 @@ void EditorPanel::draw(Targets& t)
             drawWater(t);
         if (ImGui::CollapsingHeader("Rendering"))
             drawRendering(t);
+        if (ImGui::CollapsingHeader("Showcase"))
+            drawShowcase(t);
+        if (ImGui::CollapsingHeader("Performance"))
+            drawPerformance(t);
 
         ImGui::Separator();
         ImGui::Text("%.0f FPS, %d draw calls, %d culled", ImGui::GetIO().Framerate, t.stats.drawCalls, t.stats.culled);
@@ -69,7 +82,9 @@ void EditorPanel::drawTrain(Targets& t)
         train.nudge(t.world.track, 2.0f);
     ImGui::PopItemFlag();
     ImGui::SliderFloat("Speed", &train.cruiseSpeed, 0.0f, 60.0f, "%.0f");
+    tip("Units per second. With gravity: the speed of the chain that pulls the train uphill.");
     ImGui::Checkbox("Arc length", &train.useArcLength);
+    tip("On: even speed. Off: even steps of the curve parameter, so the speed follows the point spacing.\nGravity always uses arc length.");
     ImGui::SameLine();
     ImGui::Checkbox("Gravity", &train.usePhysics);
     int cars = train.carCount();
@@ -84,19 +99,49 @@ void EditorPanel::drawTrack(Targets& t)
     Track& track = t.world.track;
     int& selected = t.view.selectedPoint;
 
+    ImGui::BeginDisabled(!t.history.canUndo());
+    if (ImGui::Button("Undo"))
+        selected = t.history.undo(track);
+    tip("Ctrl+Z. Also undoes Load and Reset.");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!t.history.canRedo());
+    if (ImGui::Button("Redo"))
+        selected = t.history.redo(track);
+    tip("Ctrl+Y or Ctrl+Shift+Z");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Frame (F)"))
+        t.frameTrack = true;
+    tip("Top view: show the whole track. World view: look at the selected point,\nor go back to the first view when none is selected.");
+
     int type = static_cast<int>(track.curveType());
-    if (ImGui::Combo("Curve", &type, "Linear\0Cardinal\0Cubic B-spline\0"))
+    if (ImGui::Combo("Curve", &type, "Linear\0Cardinal\0Cubic B-spline\0Interpolating\0"))
         track.setCurveType(static_cast<CurveType>(type));
+    tip("Linear: C0. Cardinal: C1, through the points. Cubic B-spline: C2, near the points.\nInterpolating: C2, through the points.");
 
     const int count = static_cast<int>(track.points().size());
-    if (ImGui::Button("Add point"))
+    if (ImGui::Button("Add point (N)"))
         selected = track.insertAfter(selected >= 0 ? selected : count - 1);
+    tip("After the selected point, or at the end. Also Insert.");
     ImGui::SameLine();
     ImGui::BeginDisabled(selected < 0 || count <= Track::kMinPoints);
-    if (ImGui::Button("Delete point") && track.removePoint(selected))
+    if (ImGui::Button("Delete point (Del)") && track.removePoint(selected))
         selected = -1;
     ImGui::EndDisabled();
 
+    if (ImGui::Button("Insert loop")) {
+        const int top = track.insertLoop(selected >= 0 ? selected : count - 1);
+        m_message = top < 0 ? "The track is too steep there for a loop" : "";
+        if (top >= 0)
+            selected = top;
+    }
+    tip("A vertical loop between the selected point and the next one, in the direction of travel.");
+
+    int number = selected + 1; // people count from 1, 0 = none
+    if (ImGui::InputInt("Point", &number))
+        selected = glm::clamp(number, 0, static_cast<int>(track.points().size())) - 1;
+    tip("Number of the selected point; 0 = none.");
     ImGui::BeginDisabled(selected < 0);
     const auto roll = [&](const char* label, const glm::vec3& axis, float degrees) {
         if (ImGui::Button(label)) {
@@ -104,6 +149,7 @@ void EditorPanel::drawTrack(Targets& t)
             point.up = glm::normalize(glm::vec3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis) * glm::vec4(point.up, 0.0f)));
             track.setPoint(selected, point);
         }
+        tip("Turns the up direction of the point by 15 degrees about the world's X or Z axis.");
     };
     roll("R+X", {1, 0, 0}, 15.0f);
     ImGui::SameLine();
@@ -115,8 +161,10 @@ void EditorPanel::drawTrack(Targets& t)
     ImGui::EndDisabled();
     if (selected >= 0 && selected < static_cast<int>(track.points().size())) {
         ControlPoint point = track.points()[static_cast<size_t>(selected)];
-        if (ImGui::DragFloat3("Position", &point.position.x, 0.5f, -300.0f, 300.0f, "%.1f"))
+        if (ImGui::DragFloat3("Position", &point.position.x, 0.5f, 0.0f, 0.0f, "%.1f")) {
+            point.position = Track::clampToEditArea(point.position);
             track.setPoint(selected, point);
+        }
     } else {
         ImGui::TextDisabled("Click a point; drag moves, Ctrl lifts");
     }
@@ -125,10 +173,16 @@ void EditorPanel::drawTrack(Targets& t)
     ImGui::SameLine();
     ImGui::Checkbox("Adaptive rails", &t.view.adaptiveRails);
     ImGui::Text("Length %.0f, %d rail samples", track.length(), t.railFrames);
+    drawFiles(t);
+}
 
+void EditorPanel::drawFiles(Targets& t)
+{
+    Track& track = t.world.track;
     const auto changed = [&] {
-        selected = -1;
+        t.view.selectedPoint = -1;
         t.world.train.place(track, 0.0f);
+        t.frameTrack = true;
     };
     if (!m_files.empty()) {
         if (ImGui::BeginCombo("File", m_files[static_cast<size_t>(m_fileIndex)].c_str())) {
@@ -153,23 +207,50 @@ void EditorPanel::drawTrack(Targets& t)
     if (ImGui::Button("Reset")) {
         track.reset();
         changed();
+        m_message.clear();
     }
+    tip("The four points of the course template");
     ImGui::InputText("Name", m_saveName, sizeof(m_saveName));
     if (ImGui::Button("Save")) {
         // Only a plain file name, so that a typo cannot write outside the tracks folder.
         std::string name = std::filesystem::path(m_saveName).filename().string();
         if (std::filesystem::path(name).extension() != ".txt")
             name += ".txt";
-        try {
-            track.save(assetPath("tracks/" + name));
-            m_message = "Saved " + name;
-            refreshFiles();
-        } catch (const std::exception& e) {
-            m_message = e.what();
-        }
+        m_overwrite.clear();
+        std::error_code ignored;
+        if (name == ".txt")
+            m_message = "Type a name first";
+        else if (std::filesystem::exists(assetPath("tracks/" + name), ignored))
+            m_overwrite = name;
+        else
+            save(track, name);
     }
-    if (!m_message.empty())
+    if (!m_overwrite.empty()) {
+        ImGui::TextWrapped("%s already exists. Replace it?", m_overwrite.c_str());
+        const bool replace = ImGui::Button("Replace");
+        ImGui::SameLine();
+        const bool keep = ImGui::Button("Cancel");
+        if (replace)
+            save(track, m_overwrite);
+        if (replace || keep)
+            m_overwrite.clear();
+    } else if (!m_message.empty()) {
         ImGui::TextWrapped("%s", m_message.c_str());
+    }
+}
+
+void EditorPanel::save(const Track& track, const std::string& name)
+{
+    try {
+        track.save(assetPath("tracks/" + name));
+        m_message = "Saved " + name;
+        refreshFiles();
+        const auto saved = std::find(m_files.begin(), m_files.end(), name);
+        if (saved != m_files.end())
+            m_fileIndex = static_cast<int>(saved - m_files.begin());
+    } catch (const std::exception& e) {
+        m_message = e.what();
+    }
 }
 
 void EditorPanel::drawWater(Targets& t)
@@ -180,7 +261,8 @@ void EditorPanel::drawWater(Targets& t)
     ImGui::Checkbox("Height map", &w.heightMap);
     ImGui::SliderFloat("Strength", &w.heightMapStrength, 0.0f, 2.0f);
     ImGui::Checkbox("Wave equation", &w.waveEquation);
-    ImGui::SliderFloat("Damping", &w.rippleDamping, 0.98f, 1.0f, "%.4f");
+    ImGui::SliderFloat("Persistence", &w.rippleDamping, 0.98f, 1.0f, "%.4f");
+    tip("How long ripples last: the share of their speed that is kept in each step.");
     ImGui::Checkbox("Scene reflection", &w.sceneReflection);
     ImGui::Checkbox("Scene refraction", &w.sceneRefraction);
     ImGui::Checkbox("Caustics", &w.caustics);
@@ -197,11 +279,70 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Bloom", &p.bloom);
     ImGui::Checkbox("Shadows", &t.scene.shadows);
     ImGui::Checkbox("Parallax bricks", &t.scene.parallax);
-    ImGui::Checkbox("Frustum culling", &t.scene.frustumCulling);
-    ImGui::Checkbox("Instancing", &t.view.instancing);
-    ImGui::Checkbox("Level of detail", &t.view.levelOfDetail);
-    ImGui::SliderInt("Subdivision", &t.view.creatureDetail, 0, 3);
     int style = static_cast<int>(p.dashStyle);
     if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
         p.dashStyle = static_cast<DashStyle>(style);
+    tip("Hold the left Shift key while the train runs to see it.");
+}
+
+void EditorPanel::drawShowcase(Targets& t)
+{
+    ShowcaseSettings& s = t.showcase.settings;
+    if (ImGui::Checkbox("Show a creature of the game", &s.visible) && s.visible)
+        t.lookAtShowcase = true;
+    ImGui::BeginDisabled(!s.visible);
+    if (ImGui::Combo("Creature", &s.creature, "Sea monster\0Boss head\0"))
+        t.lookAtShowcase = true;
+    if (ImGui::Checkbox("Compare levels 0 to 3", &s.compareLevels))
+        t.lookAtShowcase = true;
+    ImGui::Checkbox("Wireframe", &s.wireframe);
+    ImGui::EndDisabled();
+    ImGui::SliderInt("Subdivision", &t.view.creatureDetail, 0, Showcase::kLevels - 1);
+    tip("Steps of Loop subdivision, here and in the game.");
+    ImGui::BeginDisabled(!s.visible);
+    ImGui::SliderFloat("Dissolve", &s.dissolve, 0.0f, 1.0f, "%.2f");
+    if (ImGui::Button("Shatter"))
+        t.showcase.shatter();
+    tip("What happens to a defeated creature");
+    ImGui::SameLine();
+    if (ImGui::Button("Look at it"))
+        t.lookAtShowcase = true;
+    ImGui::EndDisabled();
+}
+
+void EditorPanel::drawPerformance(Targets& t)
+{
+    const std::vector<PerformanceTrick> tricks = performanceTricks(t.scene, t.water.settings, t.view);
+    const auto setAll = [&](bool on) {
+        for (const PerformanceTrick& trick : tricks)
+            *trick.on = on;
+    };
+    if (ImGui::Button("All on"))
+        setAll(true);
+    ImGui::SameLine();
+    if (ImGui::Button("All off"))
+        setAll(false);
+    ImGui::PushID("tricks"); // one of them has a second switch in the track section
+    for (const PerformanceTrick& trick : tricks) {
+        ImGui::Checkbox(trick.name, trick.on);
+        tip(trick.tip);
+    }
+    ImGui::PopID();
+
+    const PassTimes& times = t.gpuTimer.smoothed();
+    const double total = totalTime(times);
+    ImGui::Text("Frame %.1f ms, CPU %.2f ms", 1000.0 / static_cast<double>(std::max(ImGui::GetIO().Framerate, 0.1f)), t.cpuMilliseconds);
+    tip("Frame: from one picture to the next, limited by the display.\nCPU: the time to simulate and to hand the work to the GPU.");
+    if (!t.gpuTimer.available()) {
+        ImGui::TextDisabled("This GPU has no timer");
+        return;
+    }
+    ImGui::Text("GPU %.2f ms", total);
+    for (size_t i = 0; i < times.size(); ++i) {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.2f ms", times[i]);
+        ImGui::ProgressBar(total > 0.0 ? static_cast<float>(times[i] / total) : 0.0f, ImVec2(110.0f, 0.0f), text);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(framePassName(static_cast<FramePass>(i)));
+    }
 }

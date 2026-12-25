@@ -3,6 +3,7 @@
 #include "core/Sweep.h"
 #include "world/Track.h"
 #include "world/TrackMesh.h"
+#include "world/Train.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,7 @@
 namespace {
 
 const char* const kFiles[] = {"figure8", "loop0", "reset", "spiral", "sqiggle"};
-const CurveType kTypes[] = {CurveType::Linear, CurveType::Cardinal, CurveType::BSpline};
+const CurveType kTypes[] = {CurveType::Linear, CurveType::Cardinal, CurveType::BSpline, CurveType::Interpolating};
 
 std::string samplePath(const std::string& name)
 {
@@ -48,7 +49,7 @@ void testContinuity()
     for (const char* name : kFiles) {
         Track track;
         track.load(samplePath(name));
-        for (const CurveType type : {CurveType::BSpline, CurveType::Cardinal}) {
+        for (const CurveType type : {CurveType::BSpline, CurveType::Cardinal, CurveType::Interpolating}) {
             track.setCurveType(type);
             for (size_t knot = 0; knot < track.points().size(); ++knot) {
                 const float u = static_cast<float>(knot);
@@ -58,6 +59,8 @@ void testContinuity()
                 CHECK(glm::dot(track.frameAtParam(u - 1e-3f).tangent, track.frameAtParam(u + 1e-3f).tangent) >
                       0.999f);
                 if (type != CurveType::BSpline)
+                    CHECK(glm::distance(p(0.0f), track.points()[knot].position) < 1e-3f); // passes through the points
+                if (type == CurveType::Cardinal)
                     continue;
                 // The second difference of a cubic is exact at its middle point; extrapolate it to the knot.
                 const auto second = [&](float x) { return (p(x + h) - 2.0f * p(x) + p(x - h)) / (h * h); };
@@ -116,6 +119,8 @@ void testFrames()
         track.setCurveType(CurveType::Cardinal);
         checkSteadyFrames(track);
         track.setCurveType(CurveType::BSpline);
+        checkSteadyFrames(track);
+        track.setCurveType(CurveType::Interpolating);
         checkSteadyFrames(track);
     }
 
@@ -400,6 +405,131 @@ void testSupportsAvoidTrack()
     }
 }
 
+// With as few and with many points, and the up vectors as well.
+void testInterpolation()
+{
+    for (const int count : {4, 5, 7, 300}) {
+        std::vector<ControlPoint> points;
+        for (int i = 0; i < count; ++i) {
+            const float a = 6.2831853f * static_cast<float>(i) / static_cast<float>(count);
+            const float r = 100.0f + 20.0f * std::sin(5.0f * a);
+            points.push_back({{r * std::cos(a), 30.0f + 15.0f * std::cos(3.0f * a), r * std::sin(a)},
+                              {-0.4f * std::cos(a), 1.0f, -0.4f * std::sin(a)}});
+        }
+        Track track;
+        track.setPoints(points);
+        track.setCurveType(CurveType::Interpolating);
+        for (int i = 0; i < count; ++i) {
+            const Frame f = track.frameAtParam(static_cast<float>(i));
+            const ControlPoint& p = track.points()[static_cast<size_t>(i)];
+            CHECK(glm::distance(f.position, p.position) < 1e-3f);
+            CHECK(glm::dot(f.up, glm::normalize(p.up - glm::dot(p.up, f.tangent) * f.tangent)) > 0.9999f);
+        }
+        checkSteadyFrames(track);
+    }
+}
+
+// The train goes round an inserted loop with its wheels on the rails and its roof inwards.
+void testInsertLoop()
+{
+    Track original;
+    original.load(samplePath("archipelago"));
+    for (const CurveType type : {CurveType::Cardinal, CurveType::BSpline, CurveType::Interpolating}) {
+        original.setCurveType(type);
+        for (int index = 0; index < static_cast<int>(original.points().size()); index += 3) {
+            Track track = original;
+            const Frame before = original.frameAtParam(static_cast<float>(index) + 0.5f);
+            const int top = track.insertLoop(index);
+            CHECK(top > index && track.points().size() > original.points().size() + 8);
+            CHECK(track.points()[static_cast<size_t>(index)].position == original.points()[static_cast<size_t>(index)].position);
+            const Frame bottom = track.frameAtParam(static_cast<float>(top) - 4.0f);
+            CHECK(glm::distance(bottom.position, before.position) < 9.0f);
+            CHECK(glm::dot(bottom.tangent, before.tangent) > 0.8f && bottom.up.y > 0.85f); // it keeps some slope
+
+            const Frame highest = track.frameAtParam(static_cast<float>(top));
+            CHECK(highest.up.y < -0.99f && glm::dot(highest.tangent, bottom.tangent) < -0.8f);
+            CHECK(std::abs(highest.position.y - bottom.position.y - 32.0f) < 3.0f);
+            const glm::vec3 center = 0.5f * (highest.position + bottom.position);
+            for (float u = static_cast<float>(top) - 3.0f; u <= static_cast<float>(top) + 3.0f; u += 0.05f) {
+                const Frame f = track.frameAtParam(u);
+                glm::vec3 inwards = center - f.position;
+                inwards -= glm::dot(inwards, bottom.right) * bottom.right;
+                CHECK(glm::dot(f.up, glm::normalize(inwards)) > 0.85f);
+            }
+            checkSteadyFrames(track);
+
+            Train train;
+            train.running = true;
+            train.place(track, track.arcLengthAt(static_cast<float>(index)));
+            std::vector<glm::vec3> ups(4, glm::vec3(0.0f));
+            for (int step = 0; step < 60 * 8; ++step) {
+                train.update(track, 1.0f / 60.0f);
+                for (int car = 0; car < 4; ++car) {
+                    const TrainCarPose pose = train.carPose(track, car);
+                    const glm::vec3 up(pose.body[1]);
+                    glm::vec3& last = ups[static_cast<size_t>(car)];
+                    CHECK(step == 0 || glm::dot(up, last) > 0.98f);
+                    last = up;
+                    CHECK(glm::dot(up, glm::vec3(pose.frontBogie[1])) > 0.7f && glm::dot(up, glm::vec3(pose.rearBogie[1])) > 0.7f);
+                    CHECK(std::abs(glm::distance(glm::vec3(pose.frontBogie[3]), glm::vec3(pose.rearBogie[3])) - Train::kBogieSpacing) < 0.01f);
+                }
+            }
+        }
+    }
+
+    // Straight up there is no direction in which a loop could go.
+    Track loop;
+    loop.load(samplePath("loop0"));
+    const std::vector<ControlPoint> points = loop.points();
+    CHECK(loop.insertLoop(0) == -1 && loop.points().size() == points.size());
+}
+
+// Points that a user may well produce: far too high, far apart, nearly on top of each other.
+void testExtremePoints()
+{
+    const auto point = [](float x, float y, float z) { return ControlPoint{{x, y, z}}; };
+    std::vector<ControlPoint> crowded;
+    for (int i = 0; i < 12; ++i)
+        crowded.push_back(point(0.4f * static_cast<float>(i % 4), 20.0f + 0.3f * static_cast<float>(i % 3), 0.5f * static_cast<float>(i)));
+    std::vector<ControlPoint> vast;
+    for (int i = 0; i < 200; ++i)
+        vast.push_back(point(i % 2 ? 2000.0f : -2000.0f, i % 3 ? 2000.0f : 0.0f, static_cast<float>(i * 20 - 2000)));
+    const std::vector<std::vector<ControlPoint>> cases = {
+        {point(50, 150, 0), point(0, 150, 50), point(-50, -14, 0), point(0, 150, -50)},       // steep
+        {point(50, 20, 0), point(50.1f, 20, 0), point(49.9f, 20.1f, 0.1f), point(0, 20, 40)}, // a cluster
+        {point(60, 20, 0), point(-60, 20, 0.5f), point(60, 20, 1), point(-60, 20, 1.5f)},     // hairpins
+        crowded, vast};
+    for (const std::vector<ControlPoint>& points : cases) {
+        for (const CurveType type : kTypes) {
+            Track track;
+            track.setPoints(points);
+            track.setCurveType(type);
+            for (const bool adaptive : {true, false}) {
+                TrackMeshOptions options;
+                options.adaptive = adaptive;
+                const TrackMesh mesh = buildTrackMesh(track, options);
+                CHECK(mesh.rails.vertices.size() < 3000000 && mesh.supports.vertices.size() < 3000000);
+                CHECK(mesh.tieInstances.size() < 20000);
+                std::vector<glm::vec3> path;
+                for (float s = 0.0f; s < track.length(); s += 1.0f)
+                    path.push_back(track.frameAt(s).position);
+                for (const Vertex& v : mesh.supports.vertices)
+                    CHECK(std::isfinite(glm::length(v.position)) && v.position.y > options.supportBaseY - 1.0f);
+                const size_t skip = path.size() > 5000 ? 5000 : 1; // the vast one takes too long to check fully
+                for (size_t i = 0; i < mesh.rails.vertices.size(); i += skip) {
+                    float nearest = 1e9f;
+                    for (const glm::vec3& p : path)
+                        nearest = std::min(nearest, glm::distance(p, mesh.rails.vertices[i].position));
+                    CHECK(nearest < (type == CurveType::Linear ? 9.0f : 4.5f));
+                }
+            }
+        }
+    }
+    const glm::vec3 inside = Track::clampToEditArea({1.0e6f, -500.0f, -1.0e6f});
+    CHECK(inside.x < 1000.0f && inside.z > -1000.0f && inside.y > -18.0f);
+    CHECK(Track::clampToEditArea({12.0f, 34.0f, -56.0f}) == glm::vec3(12.0f, 34.0f, -56.0f));
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -413,5 +543,8 @@ int main(int, char** argv)
     testSampling();
     testMeshes();
     testSupportsAvoidTrack();
+    testInterpolation();
+    testInsertLoop();
+    testExtremePoints();
     return 0;
 }

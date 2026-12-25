@@ -15,7 +15,8 @@ int usage(const char* program)
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
                  "       [--track FILE_IN_ASSETS_TRACKS] [--title | --edit | --play]\n"
-                 "       [--screenshot out.png [--time SECONDS]]\n",
+                 "       [--screenshot out.png [--time SECONDS]]\n"
+                 "       [--benchmark [report.txt] [--frames FRAMES_PER_RUN]]\n",
                  program);
     return 2;
 }
@@ -64,6 +65,14 @@ int main(int argc, char** argv)
             start = StartScreen::Title;
         } else if (arg == "--edit") {
             start = StartScreen::Editor;
+        } else if (arg == "--benchmark") {
+            options.benchmark = true;
+            if (left >= 1 && argv[i + 1][0] != '-')
+                options.benchmarkPath = argv[++i];
+        } else if (arg == "--frames" && left >= 1) {
+            options.benchmarkFrames = std::atoi(argv[++i]);
+            if (options.benchmarkFrames < 1)
+                return usage(argv[0]);
         } else if (arg == "--play") {
             start = StartScreen::Game;
         } else if (arg == "--no-ui") {
@@ -74,7 +83,7 @@ int main(int argc, char** argv)
     }
 
     // A picture or a view of the track is asked for: that is the editor.
-    const bool wantsEditor = !options.screenshotPath.empty() || options.camera || !options.showUi;
+    const bool wantsEditor = !options.screenshotPath.empty() || options.camera || !options.showUi || options.benchmark;
     options.start = start.value_or(wantsEditor ? StartScreen::Editor : StartScreen::Title);
 
     try {

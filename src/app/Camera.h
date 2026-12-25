@@ -3,6 +3,9 @@
 #include "core/Frame.h"
 #include "render/RenderTypes.h"
 
+#include <functional>
+#include <utility>
+
 enum class CameraMode { Orbit, TopDown, Ride };
 
 // Three views of the world. Takes input as plain deltas: pixels with +y down,
@@ -14,22 +17,41 @@ public:
 
     void rotate(const glm::vec2& pixels);                    // orbit, or look around in the ride view
     void pan(const glm::vec2& pixels, float viewportHeight); // the grabbed point follows the mouse
-    void zoom(float steps);
+    // cursor is measured from the middle of the window in half window heights; in the top view the
+    // point under it stays in place.
+    void zoom(float steps, const glm::vec2& cursor = glm::vec2(0.0f));
 
     void setRideFrame(const Frame& frame) { m_ride = frame; }
     void resetRideLook() { m_lookYaw = m_lookPitch = 0.0f; }
     void setTarget(const glm::vec3& target);
+    // Places the orbit view: angles in radians, yaw 0 looks along -Z.
+    void setOrbit(const glm::vec3& target, float yaw, float pitch, float distance);
+    void resetOrbit(); // back to the first view
+    // Top view that shows the rectangle lo..hi (x, z) in the part of the window right of a panel,
+    // which covers this share of the width.
+    void frameTop(const glm::vec2& lo, const glm::vec2& hi, float aspect, float covered);
+
+    // Height of the ground at a point (x, z), hills and buildings included. The orbit view stays above it.
+    using GroundFn = std::function<float(float, float)>;
+    void setGround(GroundFn ground) { m_ground = std::move(ground); }
+    void update(float dt); // moves the orbit view smoothly over obstacles
 
     PassView view(float aspect) const; // width / height
 
 private:
     void constrainOrbit();
     glm::vec3 orbitOffset() const; // unit vector from the target to the eye
+    glm::vec3 orbitEye() const;    // before the push
+    float neededLift() const;
 
-    glm::vec3 m_target{0.0f, 24.0f, 0.0f};
-    float m_yaw = 3.3f; // radians; looks towards the setting sun
-    float m_pitch = 0.20f;
-    float m_distance = 190.0f;
+    // The first view has the sun behind it and shows the tunnel, the lighthouse and the climb,
+    // all of them right of the panel.
+    glm::vec3 m_target{-46.0f, 16.0f, 12.0f};
+    float m_yaw = -0.33f; // radians
+    float m_pitch = 0.25f;
+    float m_distance = 192.0f;
+    GroundFn m_ground;
+    float m_lift = 0.0f; // how far the ground pushes the eye up
 
     glm::vec2 m_topCenter{0.0f}; // x, z
     float m_topHalfHeight = 130.0f;

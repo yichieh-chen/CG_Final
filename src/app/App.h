@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 struct GLFWcursor;
@@ -26,6 +27,10 @@ struct AppOptions {
     StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
     std::string track; // file name in assets/tracks; empty = the default track
     std::string scoreFile; // where the best scores are kept; empty = nowhere
+
+    bool benchmark = false; // measure the performance tricks and exit
+    std::string benchmarkPath = "benchmark.txt";
+    int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -62,6 +67,11 @@ private:
     void handleEditKeys();
     void handlePlayKeys();
     void updateEditing(const Ray& ray);
+    std::vector<int> pointsUnderMouse(const Ray& ray) const; // control points, the topmost first
+    WorldViewSettings editView(const PassView& camera, float height) const; // m_view with what depends on the camera
+    float panelShare() const; // of the window width
+    void frameTrack();
+    void lookAtShowcase();
     void update(float dt); // called at a fixed 60 Hz
     void updateEditMode(float dt);
     void updatePlayMode(float dt);
@@ -69,7 +79,10 @@ private:
     void updateAudio();
     GameInput gameInput();
     void render();
+    void renderScene(const FrameContext& frame, const WorldViewSettings& view);
+    void runBenchmark();
     void drawUi();
+    void drawOverlay();
     bool drawModeButton(const char* label) const;
     void saveScreenshot() const;
     PassView currentView(float aspect) const;
@@ -103,5 +116,7 @@ private:
     bool m_dashing = false;
     bool m_dragging = false;
     PointDrag m_drag;
+    int m_pointBelow = -1;    // what a second click on a stack of control points selects
+    double m_cpuMilliseconds = 0.0;
     float m_steamTimer = 0.0f;
 };

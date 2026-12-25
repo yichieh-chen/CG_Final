@@ -13,6 +13,7 @@ namespace {
 
 const glm::vec3 kInkColor(0.075f, 0.018f, 0.170f);
 constexpr float kInkCell = 0.4f;
+constexpr float kPointRadius = 2.0f;
 
 bool sameInstances(const std::vector<Instance>& a, const std::vector<Instance>& b)
 {
@@ -43,8 +44,19 @@ bool changedNear(const IslandSite& site, const models::Island& island, const Tra
         }
         return false;
     };
+    // An interpolating curve moves everywhere, though less and less with the distance from the edit.
+    const auto moved = [&](size_t segment) {
+        for (int i = 0; i < 4; ++i) {
+            const float u = static_cast<float>(segment) + 0.25f * static_cast<float>(i);
+            const Frame a = before.frameAtParam(u);
+            const Frame b = after.frameAtParam(u);
+            if (glm::distance(a.position, b.position) > 1e-3f || glm::distance(a.up, b.up) > 1e-3f)
+                return true;
+        }
+        return false;
+    };
     for (size_t segment = 0; segment < n; ++segment) {
-        bool changed = false;
+        bool changed = after.curveType() == CurveType::Interpolating && moved(segment);
         for (size_t k = 0; k < 4; ++k) { // a segment depends on the points from one before to two after
             const size_t i = (segment + n - 1 + k) % n;
             changed = changed || old[i].position != now[i].position || old[i].up != now[i].up;
@@ -57,9 +69,15 @@ bool changedNear(const IslandSite& site, const models::Island& island, const Tra
 
 } // namespace
 
+float controlPointRadius(const WorldViewSettings& settings, int index, const glm::vec3& position)
+{
+    const float radius = std::max(kPointRadius, settings.minPointSize * glm::distance(settings.eye, position));
+    return index == settings.selectedPoint ? 1.3f * radius : radius;
+}
+
 WorldRenderer::WorldRenderer(const World& world)
     : m_seaFloor(models::seaFloor(kWaterHalfSize, kSeaFloorY, 5)),
-      m_controlPoint(models::sphere(2.0f, 16, glm::vec3(1.0f))),
+      m_controlPoint(models::sphere(kPointRadius, 16, glm::vec3(1.0f))),
       m_controlUp(models::cylinder(0.35f, 0.35f, 5.0f, 8, glm::vec3(1.0f))),
       m_locomotive(models::locomotive()),
       m_caboose(models::caboose())
@@ -475,13 +493,16 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     if (settings.controlPoints) {
         const std::vector<ControlPoint>& points = world.track.points();
         for (size_t i = 0; i < points.size(); ++i) {
-            const bool selected = static_cast<int>(i) == settings.selectedPoint;
-            const glm::vec4 tint = selected ? glm::vec4(1.0f, 0.85f, 0.1f, 1.0f) : glm::vec4(0.9f, 0.12f, 0.12f, 1.0f);
-            add(m_controlPoint, glm::translate(identity, points[i].position), Material::Plain, tint).castShadow = false;
+            const int index = static_cast<int>(i);
+            const float size = controlPointRadius(settings, index, points[i].position) / kPointRadius;
+            const glm::vec4 tint = index == settings.selectedPoint  ? glm::vec4(1.0f, 0.85f, 0.1f, 1.0f)
+                                   : index == settings.hoveredPoint ? glm::vec4(1.0f, 0.45f, 0.2f, 1.0f)
+                                                                    : glm::vec4(0.9f, 0.12f, 0.12f, 1.0f);
+            add(m_controlPoint, glm::scale(glm::translate(identity, points[i].position), glm::vec3(size)), Material::Plain, tint).castShadow = false;
             const glm::vec3 up = points[i].up;
             const glm::vec3 side = glm::normalize(glm::cross(std::abs(up.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), up));
             const glm::mat4 m(glm::vec4(side, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::cross(side, up), 0.0f), glm::vec4(points[i].position, 1.0f));
-            add(m_controlUp, m, Material::Plain, tint).castShadow = false;
+            add(m_controlUp, glm::scale(m, glm::vec3(size)), Material::Plain, tint).castShadow = false;
         }
     }
     return m_list;

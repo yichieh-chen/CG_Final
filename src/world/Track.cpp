@@ -24,7 +24,10 @@ constexpr float kMaxTwistRate = 0.2f; // radians per unit length when replacing 
 // is cut short at the corner; a smaller margin would make it fold back.
 constexpr float kCornerMargin = 4.0f;
 
-constexpr float kMaxCoordinate = 1.0e5f;
+constexpr float kMaxCoordinate = 2000.0f; // far outside the scene
+constexpr float kEditReach = 300.0f;
+constexpr float kEditLowest = -14.0f;
+constexpr float kEditHighest = 150.0f;
 constexpr int kMaxPoints = 65535;
 
 float wrap(float value, float period)
@@ -160,6 +163,60 @@ bool Track::removePoint(int index)
     return true;
 }
 
+// Nine points on a circle, 45 degrees apart, between a way in and a way out along the old direction.
+// The loop leans over sideways by kShift, half of it on each side of the old track.
+int Track::insertLoop(int index)
+{
+    constexpr float kRadius = 16.0f;
+    constexpr float kShift = 11.0f; // room for a train between the two ways
+    constexpr float kFar = 30.0f;
+    constexpr float kLead = 0.45f; // of the way to a distant neighbour
+    constexpr float kEighth = 0.785398163f;
+    if (index < 0 || index >= static_cast<int>(m_points.size()))
+        throw std::out_of_range("no such control point");
+
+    const float middle = static_cast<float>(index) + 0.5f;
+    const Frame bottom = frameAtParam(middle);
+    glm::vec3 forward(bottom.tangent.x, 0.0f, bottom.tangent.z);
+    if (glm::length(forward) < 0.7f || bottom.up.y < 0.5f)
+        return -1;
+    forward = glm::normalize(forward);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    // The way out lies on the inside of the bend, towards the next points.
+    glm::vec3 side = glm::normalize(glm::cross(up, forward));
+    if (glm::dot(side, frameAtParam(middle + 0.5f).tangent - frameAtParam(middle - 0.5f).tangent) < 0.0f)
+        side = -side;
+
+    // A B-spline stays inside its control points: a circle of eight shrinks by (4 + 2 cos 45) / 6.
+    const float radius = m_type == CurveType::BSpline ? kRadius / 0.902369f : kRadius;
+    const glm::vec3 center = bottom.position + kRadius * up;
+    const float slope = bottom.tangent.y / glm::length(glm::vec2(bottom.tangent.x, bottom.tangent.z));
+    std::vector<ControlPoint> loop;
+    // Neighbours that are close show the way in and out themselves. For distant ones a point straight
+    // ahead keeps the spacing from changing suddenly, which would make the curve swing out.
+    const auto lead = [&](size_t neighbour, float across) {
+        const float ahead = glm::dot(m_points[neighbour % m_points.size()].position - bottom.position, forward);
+        if (std::abs(ahead) > kFar)
+            loop.push_back({bottom.position + kLead * ahead * (forward + slope * up) + across * side, up});
+    };
+    lead(static_cast<size_t>(index), -0.5f * kShift);
+    const int top = index + 1 + static_cast<int>(loop.size()) + 4;
+    for (int i = 0; i <= 8; ++i) {
+        const float angle = kEighth * static_cast<float>(i);
+        const glm::vec3 outward = std::sin(angle) * forward - std::cos(angle) * up;
+        loop.push_back({center + radius * outward + kShift * (static_cast<float>(i) / 8.0f - 0.5f) * side, -outward});
+    }
+    lead(static_cast<size_t>(index) + 1, 0.5f * kShift);
+    m_points.insert(m_points.begin() + index + 1, loop.begin(), loop.end());
+    rebuild();
+    return top;
+}
+
+glm::vec3 Track::clampToEditArea(const glm::vec3& position)
+{
+    return glm::clamp(position, glm::vec3(-kEditReach, kEditLowest, -kEditReach), glm::vec3(kEditReach, kEditHighest, kEditReach));
+}
+
 void Track::load(const std::string& path)
 {
     std::ifstream in(path);
@@ -180,7 +237,7 @@ void Track::load(const std::string& path)
         float n[6] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
         for (size_t i = 0; i < words.size(); ++i) {
             if (!parse(words[i], n[i]) || !(std::abs(n[i]) <= kMaxCoordinate))
-                throw std::runtime_error(where + " has a bad number: " + words[i]);
+                throw std::runtime_error(where + " has a bad number, or one beyond 2000: " + words[i]);
         }
         points.push_back({{n[0], n[1], n[2]}, {n[3], n[4], n[5]}});
     }
@@ -243,12 +300,57 @@ Basis basisAt(CurveType type, size_t count, float u, int derivative)
                     0.5f * t3 - 0.5f * t2);
         break;
     case CurveType::BSpline:
+    case CurveType::Interpolating: // a B-spline as well, through other points
         slope ? set(-0.5f * (1.0f - t) * (1.0f - t), 1.5f * t2 - 2.0f * t, -1.5f * t2 + t + 0.5f, 0.5f * t2)
               : set((1.0f - t) * (1.0f - t) * (1.0f - t) / 6.0f, (3.0f * t3 - 6.0f * t2 + 4.0f) / 6.0f,
                     (-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) / 6.0f, t3 / 6.0f);
         break;
     }
     return b;
+}
+
+// The control points of the B-spline that passes through the given points: at a joint its value is
+// (B[i-1] + 4 B[i] + B[i+1]) / 6. This cyclic tridiagonal system is solved in linear time: without
+// its two corner entries by elimination, which the Sherman-Morrison formula then corrects for them.
+std::vector<ControlPoint> interpolating(const std::vector<ControlPoint>& points)
+{
+    struct Row {
+        glm::dvec3 position;
+        glm::dvec3 up;
+        double corner;
+    };
+    const size_t n = points.size();
+    std::vector<Row> x(n);
+    for (size_t i = 0; i < n; ++i)
+        x[i] = {6.0 * glm::dvec3(points[i].position), 6.0 * glm::dvec3(points[i].up), 0.0};
+    // The matrix is T + u v^T with u = (-4, 0, ..., 0, 1) and v = (1, 0, ..., 0, -1/4).
+    x[0].corner = -4.0;
+    x[n - 1].corner = 1.0;
+    std::vector<double> diagonal(n, 4.0);
+    diagonal[0] = 8.0;
+    diagonal[n - 1] = 4.25;
+    const auto subtract = [](Row& a, const Row& b, double factor) {
+        a.position -= factor * b.position;
+        a.up -= factor * b.up;
+        a.corner -= factor * b.corner;
+    };
+    for (size_t i = 1; i < n; ++i) {
+        const double factor = 1.0 / diagonal[i - 1];
+        diagonal[i] -= factor;
+        subtract(x[i], x[i - 1], factor);
+    }
+    for (size_t i = n; i-- > 0;) {
+        if (i + 1 < n)
+            subtract(x[i], x[i + 1], 1.0);
+        const double scale = 1.0 / diagonal[i];
+        x[i] = {scale * x[i].position, scale * x[i].up, scale * x[i].corner};
+    }
+    const double share = 1.0 / (1.0 + x[0].corner - 0.25 * x[n - 1].corner);
+    const Row correction = {share * (x[0].position - 0.25 * x[n - 1].position), share * (x[0].up - 0.25 * x[n - 1].up), 0.0};
+    std::vector<ControlPoint> result(n);
+    for (size_t i = 0; i < n; ++i)
+        result[i] = {glm::vec3(x[i].position - x[i].corner * correction.position), glm::vec3(x[i].up - x[i].corner * correction.up)};
+    return result;
 }
 
 } // namespace
@@ -258,7 +360,7 @@ glm::vec3 Track::evaluate(float u, int derivative) const
     const Basis b = basisAt(m_type, m_points.size(), wrap(u, static_cast<float>(m_points.size())), derivative);
     glm::vec3 sum(0.0f);
     for (int j = 0; j < 4; ++j)
-        sum += m_points[b.index[j]].position * b.weight[j];
+        sum += m_weighted[b.index[j]].position * b.weight[j];
     return sum;
 }
 
@@ -289,6 +391,7 @@ float Track::speedIntegral(float from, float to) const
 
 void Track::rebuild()
 {
+    m_weighted = m_type == CurveType::Interpolating ? interpolating(m_points) : m_points;
     const size_t steps = m_points.size() * kSamplesPerSegment;
     m_arcTable.assign(steps + 1, 0.0f);
     double total = 0.0;
@@ -319,7 +422,7 @@ void Track::rebuildUps()
         const Basis b = basisAt(m_type, m_points.size(), u, 0);
         glm::vec3 up(0.0f);
         for (int j = 0; j < 4; ++j)
-            up += m_points[b.index[j]].up * b.weight[j];
+            up += m_weighted[b.index[j]].up * b.weight[j];
         up = reject(up, tangents[k]);
         reliability[k] = glm::length(up);
         good[k] = reliability[k] >= kMinReliableUp;

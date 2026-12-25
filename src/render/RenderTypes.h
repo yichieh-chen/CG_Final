@@ -17,6 +17,7 @@ struct RenderItem {
     bool castShadow = true;
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
     bool seeThrough = false;     // opens around FrameContext::aim
+    bool wireframe = false;      // edges only, a little in front of the surface
 };
 using RenderList = std::vector<RenderItem>;
 

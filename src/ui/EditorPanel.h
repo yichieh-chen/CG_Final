@@ -1,10 +1,14 @@
 #pragma once
 
 #include "app/Camera.h"
+#include "render/GpuTimer.h"
+#include "render/PerformanceTricks.h"
 #include "render/PostProcess.h"
 #include "render/SceneRenderer.h"
+#include "render/Showcase.h"
 #include "render/Water.h"
 #include "render/WorldRenderer.h"
+#include "world/TrackHistory.h"
 #include "world/World.h"
 
 #include <string>
@@ -23,21 +27,36 @@ public:
         PostSettings& post;
         WorldViewSettings& view;
         bool& headlight;
+        TrackHistory& history;
+        Showcase& showcase;
         const SceneStats& stats;
+        const GpuTimer& gpuTimer;
+        double cpuMilliseconds;
         int railFrames;
         int particleCount;
+
+        // Set by the panel for the application to carry out.
+        bool frameTrack = false;
+        bool lookAtShowcase = false;
     };
     void draw(Targets& t);
+    // Right edge of the space that the panel covers at its first position.
+    static constexpr float kWidth = 332.0f;
 
 private:
     void drawTrain(Targets& t);
     void drawTrack(Targets& t);
+    void drawFiles(Targets& t);
     void drawWater(Targets& t);
     void drawRendering(Targets& t);
+    void drawShowcase(Targets& t);
+    void drawPerformance(Targets& t);
     void refreshFiles();
+    void save(const Track& track, const std::string& name);
 
     std::vector<std::string> m_files;
     int m_fileIndex = 0;
     char m_saveName[64] = "my_track.txt";
+    std::string m_overwrite; // existing file that Save asks about; empty = no question
     std::string m_message;
 };

@@ -534,7 +534,16 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         s.set("uMaterial", static_cast<int>(item.material));
         s.set("uDissolve", item.dissolve);
         s.set("uAim", item.seeThrough && mainView ? frame.aim : glm::vec3(0.0f));
+        if (item.wireframe) {
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+            glEnable(GL_POLYGON_OFFSET_LINE);
+            glPolygonOffset(-1.0f, -2.0f);
+        }
         drawItem(item);
+        if (item.wireframe) {
+            glDisable(GL_POLYGON_OFFSET_LINE);
+            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        }
     }
     if (clip)
         glDisable(GL_CLIP_DISTANCE0);

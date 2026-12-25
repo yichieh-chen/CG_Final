@@ -23,16 +23,17 @@ std::vector<glm::vec2> rectangle(float left, float bottom, float right, float to
     return {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
 }
 
-MeshData buildRails(const std::vector<Frame>& frames, float gauge, bool closed)
+MeshData buildRails(const std::vector<Frame>& frames, float gauge, bool closed, bool corners)
 {
     const std::vector<glm::vec2> profile = {{-0.4f, -kRailHeight}, {0.4f, -kRailHeight}, {0.4f, -0.48f},
                                             {0.12f, -0.4f},        {0.12f, -0.22f},      {0.28f, -0.16f},
                                             {0.28f, 0.0f},         {-0.28f, 0.0f},       {-0.28f, -0.16f},
                                             {-0.12f, -0.22f},      {-0.12f, -0.4f},      {-0.4f, -0.48f}};
-    // At the corners of a linear track the rails need a mitre joint to keep their distance.
+    // At the corners of a linear track the rails need a mitre joint to keep their distance. A smooth
+    // track has none, and a joint would only make a spike where its points are too close together.
     const size_t n = frames.size();
     std::vector<float> mitre(n, 1.0f);
-    for (size_t i = 0; i < (closed ? n : n - 1); ++i) {
+    for (size_t i = 0; corners && i < (closed ? n : n - 1); ++i) {
         const glm::vec3 side = glm::cross(frames[i].up, frames[(i + 1) % n].position - frames[i].position);
         const float len = glm::length(side);
         if (len > 1e-4f)
@@ -124,6 +125,7 @@ bool crossesLowerTrack(const Bent& bent, float s, const Track& track, const std:
 void addBent(MeshData& mesh, const Bent& bent, const Frame& frame, float baseY)
 {
     constexpr float kPanelHeight = 12.0f;
+    constexpr int kMostPanels = 16; // enough for every height that the editor allows
     const auto legPoint = [&](float sign, float y) {
         const glm::vec3 head = bent.top + frame.right * (sign * bent.halfWidth);
         const float drop = head.y - y;
@@ -136,7 +138,7 @@ void addBent(MeshData& mesh, const Bent& bent, const Frame& frame, float baseY)
     addBeam(mesh, right, legPoint(1.0f, baseY), bent.along, 0.4f);
 
     const float height = std::min(left.y, right.y) - baseY;
-    const int panels = std::max(1, static_cast<int>(std::round(height / kPanelHeight)));
+    const int panels = std::clamp(static_cast<int>(std::round(height / kPanelHeight)), 1, kMostPanels);
     const float panel = height / static_cast<float>(panels);
     for (int i = 0; i < panels; ++i) {
         const float low = baseY + panel * static_cast<float>(i);
@@ -147,6 +149,13 @@ void addBent(MeshData& mesh, const Bent& bent, const Frame& frame, float baseY)
         addBeam(mesh, legPoint(-1.0f, low) + apart, legPoint(1.0f, high) + apart, bent.along, 0.18f);
         addBeam(mesh, legPoint(1.0f, low) - apart, legPoint(-1.0f, high) - apart, bent.along, 0.18f);
     }
+}
+
+// An endless track, from a file with far-away points, gets coarser parts instead of millions of them.
+float coarseness(const Track& track)
+{
+    constexpr float kLongTrack = 20000.0f;
+    return std::max(track.length() / kLongTrack, 1.0f);
 }
 
 int evenCount(float length, float spacing)
@@ -174,7 +183,7 @@ std::vector<Frame> intactFrames(const Track& track, const TrackMeshOptions& opti
 {
     constexpr float kSpacing = 1.5f;
     const float intact = positive(options.gapBegin - options.gapEnd, track.length());
-    const int steps = std::max(2, static_cast<int>(std::ceil(intact / kSpacing)));
+    const int steps = std::max(2, static_cast<int>(std::ceil(intact / (kSpacing * coarseness(track)))));
     std::vector<Frame> frames;
     for (int i = 0; i <= steps; ++i)
         frames.push_back(track.frameAt(options.gapEnd + intact * static_cast<float>(i) / static_cast<float>(steps)));
@@ -186,14 +195,14 @@ MeshData buildSupports(const Track& track, const TrackMeshOptions& options)
     constexpr float kMinUp = 0.5f;     // steeper or upside-down track hangs free
     constexpr float kMinHeight = 2.0f;
 
-    const int sampleCount = evenCount(track.length(), 2.0f);
+    const int sampleCount = evenCount(track.length(), 2.0f * coarseness(track));
     const float sampleSpacing = track.length() / static_cast<float>(sampleCount);
     std::vector<Frame> samples;
     for (int i = 0; i < sampleCount; ++i)
         samples.push_back(track.frameAt(static_cast<float>(i) * sampleSpacing));
 
     MeshData mesh;
-    const int count = evenCount(track.length(), options.supportSpacing);
+    const int count = evenCount(track.length(), options.supportSpacing * coarseness(track));
     for (int i = 0; i < count; ++i) {
         const float s = track.length() * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
         if (inGap(track, options, s, 1.0f))
@@ -226,13 +235,14 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
         return result;
 
     const bool closed = options.gapBegin == options.gapEnd;
+    const float coarse = coarseness(track);
     const std::vector<Frame> frames = !closed          ? intactFrames(track, options)
-                                      : options.adaptive ? track.sampleAdaptive(kAdaptiveAngle, kAdaptiveSpacing)
-                                                         : track.sampleUniform(kUniformSpacing);
+                                      : options.adaptive ? track.sampleAdaptive(kAdaptiveAngle * coarse, kAdaptiveSpacing * coarse)
+                                                         : track.sampleUniform(kUniformSpacing * coarse);
     result.railFrames = static_cast<int>(frames.size());
-    result.rails = buildRails(frames, options.gauge, closed);
+    result.rails = buildRails(frames, options.gauge, closed, track.curveType() == CurveType::Linear);
 
-    const int ties = evenCount(track.length(), options.tieSpacing);
+    const int ties = evenCount(track.length(), options.tieSpacing * coarse);
     for (int i = 0; i < ties; ++i) {
         const float s = track.length() * static_cast<float>(i) / static_cast<float>(ties);
         if (!inGap(track, options, s, 0.6f))

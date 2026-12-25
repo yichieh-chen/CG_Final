@@ -34,6 +34,7 @@ private:
 
     void buildSites(const World& world);
     void rebuildTrack(const World& world, bool adaptive);
+    void rebuildTunnels(const World& world, size_t site);
     void loadCreatures(int detail);
     void addGroup(const InstanceGroup& group, bool instancing);
 
@@ -50,7 +51,8 @@ private:
     Mesh m_rails;
     Mesh m_supports;
     InstanceGroup m_ties;
-    std::vector<Mesh> m_tunnels;
+    std::vector<std::vector<Mesh>> m_tunnels; // per island
+    Track m_tunnelTrack; // the one they were built for
     Mesh m_controlPoint;
     Mesh m_controlUp;
 

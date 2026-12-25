@@ -9,6 +9,8 @@ struct TrackMeshOptions {
     float supportSpacing = 18.0f;
     float supportBaseY = -18.0f; // supports reach the sea floor
     bool adaptive = true;
+    float gapBegin = 0.0f;       // arc lengths of a stretch to leave out; none when equal
+    float gapEnd = 0.0f;
 };
 
 struct TrackMesh {

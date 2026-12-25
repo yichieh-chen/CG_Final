@@ -24,7 +24,7 @@ std::vector<glm::vec2> rectangle(float left, float bottom, float right, float to
     return {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
 }
 
-MeshData buildRails(const std::vector<Frame>& frames, float gauge)
+MeshData buildRails(const std::vector<Frame>& frames, float gauge, bool closed)
 {
     const std::vector<glm::vec2> profile = {{-0.4f, -kRailHeight}, {0.4f, -kRailHeight}, {0.4f, -0.48f},
                                             {0.12f, -0.4f},        {0.12f, -0.22f},      {0.28f, -0.16f},
@@ -33,7 +33,7 @@ MeshData buildRails(const std::vector<Frame>& frames, float gauge)
     // At the corners of a linear track the rails need a mitre joint to keep their distance.
     const size_t n = frames.size();
     std::vector<float> mitre(n, 1.0f);
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < (closed ? n : n - 1); ++i) {
         const glm::vec3 side = glm::cross(frames[i].up, frames[(i + 1) % n].position - frames[i].position);
         const float len = glm::length(side);
         if (len > 1e-4f)
@@ -58,12 +58,13 @@ MeshData buildRails(const std::vector<Frame>& frames, float gauge)
             const bool forward =
                 glm::dot(f.position - offset[before].position, f.tangent) > mitre[before] - 1.0f &&
                 glm::dot(offset[after].position - f.position, f.tangent) > mitre[after] - 1.0f;
-            if (forward || mitre[i] > 1.01f) {
+            const bool openEnd = !closed && (i == 0 || i == n - 1);
+            if (forward || openEnd || mitre[i] > 1.01f) {
                 path.push_back(f);
                 scale.push_back(mitre[i]);
             }
         }
-        rails.append(sweep(profile, path, true, kSteel, scale));
+        rails.append(sweep(profile, path, closed, kSteel, scale));
     }
     return rails;
 }
@@ -154,6 +155,33 @@ int evenCount(float length, float spacing)
     return std::max(1, static_cast<int>(std::round(length / std::max(spacing, 0.1f))));
 }
 
+float positive(float value, float period)
+{
+    value = std::fmod(value, period);
+    return value < 0.0f ? value + period : value;
+}
+
+// True when s lies in the gap or within margin of it.
+bool inGap(const Track& track, const TrackMeshOptions& options, float s, float margin)
+{
+    if (options.gapBegin == options.gapEnd)
+        return false;
+    const float length = positive(options.gapEnd - options.gapBegin, track.length());
+    return positive(s - options.gapBegin + margin, track.length()) < length + 2.0f * margin;
+}
+
+// From the end of the gap round to its beginning.
+std::vector<Frame> intactFrames(const Track& track, const TrackMeshOptions& options)
+{
+    constexpr float kSpacing = 1.5f;
+    const float intact = positive(options.gapBegin - options.gapEnd, track.length());
+    const int steps = std::max(2, static_cast<int>(std::ceil(intact / kSpacing)));
+    std::vector<Frame> frames;
+    for (int i = 0; i <= steps; ++i)
+        frames.push_back(track.frameAt(options.gapEnd + intact * static_cast<float>(i) / static_cast<float>(steps)));
+    return frames;
+}
+
 MeshData buildSupports(const Track& track, const TrackMeshOptions& options)
 {
     constexpr float kMinUp = 0.5f;     // steeper or upside-down track hangs free
@@ -169,6 +197,8 @@ MeshData buildSupports(const Track& track, const TrackMeshOptions& options)
     const int count = evenCount(track.length(), options.supportSpacing);
     for (int i = 0; i < count; ++i) {
         const float s = track.length() * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
+        if (inGap(track, options, s, 1.0f))
+            continue;
         const Frame frame = track.frameAt(s);
         const glm::vec3 level(frame.right.x, 0.0f, frame.right.z);
         if (frame.up.y < kMinUp || glm::length(level) < 0.1f)
@@ -196,15 +226,18 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
     if (!(track.length() > 0.0f))
         return result;
 
-    const std::vector<Frame> frames = options.adaptive ? track.sampleAdaptive(kAdaptiveAngle, kAdaptiveSpacing)
-                                                       : track.sampleUniform(kUniformSpacing);
+    const bool closed = options.gapBegin == options.gapEnd;
+    const std::vector<Frame> frames = !closed          ? intactFrames(track, options)
+                                      : options.adaptive ? track.sampleAdaptive(kAdaptiveAngle, kAdaptiveSpacing)
+                                                         : track.sampleUniform(kUniformSpacing);
     result.railFrames = static_cast<int>(frames.size());
-    result.rails = buildRails(frames, options.gauge);
+    result.rails = buildRails(frames, options.gauge, closed);
 
     const int ties = evenCount(track.length(), options.tieSpacing);
     for (int i = 0; i < ties; ++i) {
         const float s = track.length() * static_cast<float>(i) / static_cast<float>(ties);
-        result.tieInstances.push_back(track.frameAt(s).matrix());
+        if (!inGap(track, options, s, 0.6f))
+            result.tieInstances.push_back(track.frameAt(s).matrix());
     }
     result.supports = buildSupports(track, options);
     return result;

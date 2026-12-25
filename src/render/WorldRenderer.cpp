@@ -53,10 +53,49 @@ std::vector<Range> buriedRanges(const Track& track, const models::Island& island
     return ranges;
 }
 
+// True when the part of the track that differs between before and after comes near a site.
+bool changedNear(const IslandSite& site, const Track& before, const Track& after)
+{
+    const std::vector<ControlPoint>& old = before.points();
+    const std::vector<ControlPoint>& now = after.points();
+    const size_t n = now.size();
+    if (old.size() != n || before.curveType() != after.curveType())
+        return true;
+    const float reach = site.params.radius + kTunnelRadius + kTunnelReach;
+    const auto passes = [&](const Track& track, size_t segment) {
+        constexpr int kSteps = 16;
+        for (int i = 0; i <= kSteps; ++i) {
+            const float u = static_cast<float>(segment) + static_cast<float>(i) / static_cast<float>(kSteps);
+            const glm::vec3 d = track.frameAtParam(u).position - site.position;
+            if (d.x * d.x + d.z * d.z < reach * reach && d.y < 1.3f * site.params.height + 2.0f)
+                return true;
+        }
+        return false;
+    };
+    for (size_t segment = 0; segment < n; ++segment) {
+        bool changed = false;
+        for (size_t k = 0; k < 4; ++k) { // a segment depends on the points from one before to two after
+            const size_t i = (segment + n - 1 + k) % n;
+            changed = changed || old[i].position != now[i].position || old[i].up != now[i].up;
+        }
+        if (changed && (passes(before, segment) || passes(after, segment)))
+            return true;
+    }
+    return false;
+}
+
 // Removes terrain triangles that would block the inside of a tunnel.
 MeshData cutTunnel(const MeshData& terrain, const glm::vec3& origin, const std::vector<Frame>& path)
 {
+    glm::vec3 lo(1e9f);
+    glm::vec3 hi(-1e9f);
+    for (const Frame& f : path) {
+        lo = glm::min(lo, f.position - origin - 2.0f * kTunnelRadius);
+        hi = glm::max(hi, f.position - origin + 2.0f * kTunnelRadius);
+    }
     const auto inside = [&](const glm::vec3& p) {
+        if (glm::any(glm::lessThan(p, lo)) || glm::any(glm::greaterThan(p, hi)))
+            return false;
         for (const Frame& f : path) {
             const glm::vec3 d = p + origin - f.position;
             if (std::abs(glm::dot(d, f.tangent)) > 1.2f)
@@ -179,6 +218,7 @@ void WorldRenderer::buildSites(const World& world)
             m_lampPositions.push_back(base + models::lighthouseLamp(params));
         }
     }
+    m_tunnels.resize(world.sites.size());
     for (InstanceGroup& group : m_scenery)
         group.mesh.setInstances(group.instances);
 }
@@ -188,66 +228,47 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
     TrackMeshOptions options;
     options.adaptive = adaptive;
     options.supportBaseY = kSeaFloorY;
-    TrackMesh mesh = buildTrackMesh(world.track, options);
+    options.gapBegin = world.gapBegin;
+    options.gapEnd = world.gapEnd;
+    const TrackMesh mesh = buildTrackMesh(world.track, options);
     m_railFrames = mesh.railFrames;
+    m_rails = Mesh(mesh.rails);
     m_supports = Mesh(mesh.supports);
     m_ties.mesh = Mesh(mesh.tie);
     m_ties.instances.clear();
-
-    const float length = world.track.length();
-    const auto broken = [&](const glm::vec3& p) {
-        const float gap = std::fmod(world.gapEnd - world.gapBegin + length, length);
-        for (float s = 0.0f; s < gap; s += 1.0f) {
-            if (glm::distance(world.track.frameAt(world.gapBegin + s).position, p) < 3.2f)
-                return true;
-        }
-        return false;
-    };
-    const bool hasGap = world.gapBegin != world.gapEnd;
-    if (hasGap) {
-        // Rebuild the rails over the intact part only, on both sides of the gap.
-        std::vector<Frame> path;
-        const float intact = length - std::fmod(world.gapEnd - world.gapBegin + length, length);
-        const int steps = std::max(8, static_cast<int>(intact / 1.5f));
-        for (int i = 0; i <= steps; ++i)
-            path.push_back(world.track.frameAt(world.gapEnd + intact * static_cast<float>(i) / static_cast<float>(steps)));
-        MeshData rails;
-        for (float side : {-0.5f, 0.5f}) {
-            std::vector<glm::vec2> profile = {{-0.28f, -0.6f}, {0.28f, -0.6f}, {0.28f, 0.0f}, {-0.28f, 0.0f}};
-            for (glm::vec2& p : profile)
-                p.x += side * options.gauge;
-            rails.append(sweep(profile, path, false, {0.30f, 0.32f, 0.38f}));
-        }
-        m_rails = Mesh(rails);
-    } else {
-        m_rails = Mesh(mesh.rails);
-    }
-    for (const glm::mat4& tie : mesh.tieInstances) {
-        if (!hasGap || !broken(glm::vec3(tie[3])))
-            m_ties.instances.push_back({tie, glm::vec4(1.0f)});
-    }
+    for (const glm::mat4& tie : mesh.tieInstances)
+        m_ties.instances.push_back({tie, glm::vec4(1.0f)});
     m_ties.mesh.setInstances(m_ties.instances);
 
-    m_tunnels.clear();
     for (size_t i = 0; i < m_islands.size(); ++i) {
-        const glm::vec3 origin = world.sites[i].position;
-        std::vector<Frame> tunnelPath;
-        for (const Range& range : buriedRanges(world.track, m_islands[i], origin)) {
-            m_tunnels.emplace_back(buildTunnel(world.track, range.begin, range.begin + range.length, kTunnelRadius));
-            std::vector<Frame> floorPath;
-            for (float s = 0.0f; s <= range.length; s += 1.0f)
-                floorPath.push_back(world.track.frameAt(range.begin + s));
-            tunnelPath.insert(tunnelPath.end(), floorPath.begin(), floorPath.end());
-            const std::vector<glm::vec2> slab = {{-kTunnelRadius, -2.0f}, {kTunnelRadius, -2.0f}, {kTunnelRadius, -1.15f}, {-kTunnelRadius, -1.15f}};
-            m_tunnels.emplace_back(sweep(slab, floorPath, false, {0.26f, 0.22f, 0.24f}));
-        }
-        m_islandMeshes[i] = Mesh(tunnelPath.empty() ? m_islands[i].mesh : cutTunnel(m_islands[i].mesh, origin, tunnelPath));
+        if (m_trackRevision == 0 || changedNear(world.sites[i], m_tunnelTrack, world.track))
+            rebuildTunnels(world, i);
     }
+    m_tunnelTrack = world.track;
 
     m_trackRevision = world.track.revision();
     m_gapBegin = world.gapBegin;
     m_gapEnd = world.gapEnd;
     m_adaptive = adaptive;
+}
+
+// The tunnels of one island, and its terrain with the holes for them.
+void WorldRenderer::rebuildTunnels(const World& world, size_t site)
+{
+    const glm::vec3 origin = world.sites[site].position;
+    std::vector<Mesh>& tunnels = m_tunnels[site];
+    tunnels.clear();
+    std::vector<Frame> tunnelPath;
+    for (const Range& range : buriedRanges(world.track, m_islands[site], origin)) {
+        tunnels.emplace_back(buildTunnel(world.track, range.begin, range.begin + range.length, kTunnelRadius));
+        std::vector<Frame> floorPath;
+        for (float s = 0.0f; s <= range.length; s += 1.0f)
+            floorPath.push_back(world.track.frameAt(range.begin + s));
+        tunnelPath.insert(tunnelPath.end(), floorPath.begin(), floorPath.end());
+        const std::vector<glm::vec2> slab = {{-kTunnelRadius, -2.0f}, {kTunnelRadius, -2.0f}, {kTunnelRadius, -1.15f}, {-kTunnelRadius, -1.15f}};
+        tunnels.emplace_back(sweep(slab, floorPath, false, {0.26f, 0.22f, 0.24f}));
+    }
+    m_islandMeshes[site] = Mesh(tunnelPath.empty() ? m_islands[site].mesh : cutTunnel(m_islands[site].mesh, origin, tunnelPath));
 }
 
 void WorldRenderer::loadCreatures(int detail)
@@ -308,8 +329,10 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     add(m_rails, identity, Material::Metal);
     add(m_supports, identity, Material::Plain);
     addGroup(m_ties, settings.instancing);
-    for (const Mesh& tunnel : m_tunnels)
-        add(tunnel, identity, Material::Rock);
+    for (const std::vector<Mesh>& tunnels : m_tunnels) {
+        for (const Mesh& tunnel : tunnels)
+            add(tunnel, identity, Material::Rock);
+    }
 
     // Raise the riders' hands gradually.
     const float dt = glm::clamp(world.time - m_lastTime, 0.0f, 0.1f);

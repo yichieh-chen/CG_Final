@@ -29,6 +29,9 @@ uniform bool uUseShadow;
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uLightMatrix;
 uniform float uShadowTexelWorld;
+uniform sampler2DShadow uNearShadowMap; // finer, around the place that the camera looks at
+uniform mat4 uNearLightMatrix;
+uniform float uNearShadowTexelWorld;
 
 uniform bool uUseCaustics;
 uniform sampler2D uCaustics;
@@ -41,9 +44,25 @@ uniform vec3 uHeadlightPosition;
 uniform vec3 uHeadlightColor;  // times intensity; zero = off
 uniform float uHeadlightRange;
 uniform sampler2D uHeadlightCookie;
+uniform mat4 uHeadlightShadowMatrix; // may be a few frames old
+uniform sampler2DShadow uHeadlightShadow;
 
 uniform float uDissolve;
 uniform vec3 uDissolveGlow;
+
+bool insideMap(vec3 ndc) { return all(lessThan(abs(ndc), vec3(1.0))); }
+
+// Share of the light that gets past the casters in a shadow map, at normalised device coordinates.
+float shadowTaps(sampler2DShadow map, vec3 ndc)
+{
+    vec3 p = ndc * 0.5 + 0.5;
+    float texel = 1.0 / float(textureSize(map, 0).x);
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            sum += textureLod(map, vec3(p.xy + vec2(x, y) * texel, p.z), 0.0);
+    return sum / 9.0;
+}
 
 float sunVisibility(vec3 worldNormal)
 {
@@ -51,17 +70,15 @@ float sunVisibility(vec3 worldNormal)
         return 1.0;
     // Move the lookup off the surface, further when the light grazes it.
     float cosine = clamp(dot(worldNormal, uSunDirection), 0.0, 1.0);
-    float slope = sqrt(1.0 - cosine * cosine);
-    vec3 position = vWorldPosition + worldNormal * uShadowTexelWorld * (0.5 + 2.0 * slope);
-    vec3 p = (uLightMatrix * vec4(position, 1.0)).xyz * 0.5 + 0.5;
-    if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0))))
-        return 1.0;
-    float texel = 1.0 / float(textureSize(uShadowMap, 0).x);
-    float sum = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel, p.z));
-    return sum / 9.0;
+    vec3 offset = worldNormal * (0.5 + 2.0 * sqrt(1.0 - cosine * cosine));
+    vec3 near = (uNearLightMatrix * vec4(vWorldPosition + offset * uNearShadowTexelWorld, 1.0)).xyz;
+    float fine = insideMap(near) ? 1.0 - smoothstep(0.88, 0.98, max(abs(near.x), abs(near.y))) : 0.0;
+    float light = 1.0;
+    if (fine < 1.0) {
+        vec3 far = (uLightMatrix * vec4(vWorldPosition + offset * uShadowTexelWorld, 1.0)).xyz;
+        light = insideMap(far) ? shadowTaps(uShadowMap, far) : 1.0;
+    }
+    return fine > 0.0 ? mix(light, shadowTaps(uNearShadowMap, near), fine) : light;
 }
 
 vec3 triplanarWeights(vec3 n)
@@ -139,7 +156,10 @@ vec3 headlight(vec3 albedo, vec3 n)
     float distanceToLight = length(toLight);
     float falloff = 1.0 - smoothstep(0.3, 1.0, distanceToLight / uHeadlightRange);
     float facing = smoothstep(0.0, 0.12, dot(n, toLight / distanceToLight));
-    return albedo * uHeadlightColor * texture(uHeadlightCookie, uv).r * falloff * facing;
+    // Outside the map means closer than its near plane, where there is only the locomotive.
+    vec4 s = uHeadlightShadowMatrix * vec4(vWorldPosition + 0.08 * n, 1.0);
+    float visible = uUseShadow && s.w > 0.0 && insideMap(s.xyz / s.w) ? shadowTaps(uHeadlightShadow, s.xyz / s.w) : 1.0;
+    return albedo * uHeadlightColor * texture(uHeadlightCookie, uv).r * falloff * facing * visible;
 }
 
 // The web of light that the waves cast on everything below the surface.

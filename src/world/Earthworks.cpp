@@ -1,0 +1,429 @@
+#include "world/Earthworks.h"
+
+#include "core/Noise.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr float kSpacing = 1.5f;
+
+// Tunnels.
+constexpr float kLeastCover = 6.5f;  // of natural ground above the rails to stay inside the hill
+constexpr float kLeastHill = 9.0f;   // somewhere above it, or the track gets a cutting instead
+constexpr float kReachOut = 4.5f;    // a tunnel ends this far outside of the thick part
+constexpr float kLongestDip = 18.0f; // of thin cover between two parts of one tunnel
+constexpr float kShortest = 15.0f;
+constexpr float kSteepest = 0.45f;   // vertical part of the direction
+constexpr float kLeastUp = 0.80f;
+
+// Hills over tunnels.
+constexpr float kBelowCoping = 0.35f;
+constexpr float kHump = 2.5f;
+constexpr float kStepHeight = 4.6f;
+constexpr float kInfluence = 34.0f;
+
+// Cuttings.
+constexpr float kBedHalf = 7.0f;
+constexpr float kBedHalfAtPortal = 8.9f;
+constexpr float kApproach = 30.0f; // arc length in front of a portal that belongs to it
+constexpr float kFaceHalf = 16.0f;
+constexpr float kFar = 1e6f;
+
+glm::vec2 planar(const glm::vec3& p)
+{
+    return {p.x, p.z};
+}
+
+// The side of a cutting, x units away from its bed: steep, and steeper further out.
+float cuttingSide(float x)
+{
+    return x > 0.0f ? 2.2f * x + 0.35f * x * x : 0.0f;
+}
+
+// The higher one of two heights, rounded where they are close.
+float smoothMax(float a, float b, float width)
+{
+    const float h = std::max(width - std::abs(a - b), 0.0f) / width;
+    return std::max(a, b) + 0.25f * width * h * h;
+}
+
+// Slopes become steps like those of the islands: flat grass and steep rock.
+float stepped(float fall)
+{
+    const float steps = fall / kStepHeight;
+    const float whole = std::floor(steps);
+    return kStepHeight * (whole + glm::mix(steps - whole, glm::smoothstep(0.35f, 0.75f, steps - whole), 0.85f));
+}
+
+struct Nearest {
+    float distance2 = kFar;
+    float t = 0.0f;
+};
+
+Nearest toSegment(const glm::vec2& p, const glm::vec2& a, const glm::vec2& b)
+{
+    const glm::vec2 ab = b - a;
+    const float length2 = glm::dot(ab, ab);
+    Nearest n;
+    n.t = length2 > 1e-8f ? glm::clamp(glm::dot(p - a, ab) / length2, 0.0f, 1.0f) : 0.0f;
+    const glm::vec2 d = p - a - n.t * ab;
+    n.distance2 = glm::dot(d, d);
+    return n;
+}
+
+} // namespace
+
+TrackSamples::TrackSamples(const Track& track)
+{
+    if (!(track.length() > 0.0f))
+        return;
+    const int count = std::max(8, static_cast<int>(std::ceil(track.length() / kSpacing)));
+    spacing = track.length() / static_cast<float>(count);
+    for (int i = 0; i < count; ++i)
+        frames.push_back(track.frameAt(spacing * static_cast<float>(i)));
+}
+
+glm::mat4 tunnelSection(const Frame& frame)
+{
+    const float level = std::max(glm::length(planar(frame.tangent)), 0.1f);
+    const glm::vec3 along = glm::normalize(glm::vec3(frame.tangent.x, 0.0f, frame.tangent.z));
+    const glm::vec3 right = glm::normalize(frame.right - glm::dot(frame.right, along) * along);
+    const glm::vec3 up = glm::cross(along, right) / level;
+    return glm::mat4(glm::vec4(right, 0.0f), glm::vec4(up, 0.0f), glm::vec4(along, 0.0f), glm::vec4(frame.position, 1.0f));
+}
+
+glm::mat4 Earthworks::Portal::matrix() const
+{
+    return glm::mat4(glm::vec4(right.x, 0.0f, right.y, 0.0f), glm::vec4(0.0f, stretch, 0.0f, 0.0f),
+                     glm::vec4(out.x, 0.0f, out.y, 0.0f), glm::vec4(position, 1.0f));
+}
+
+Earthworks::Earthworks(const TrackSamples& track, const models::Island& island, const glm::vec3& origin)
+    : m_island(island), m_spacing(track.spacing)
+{
+    readTrack(track, origin);
+    if (std::none_of(m_samples.begin(), m_samples.end(), [](const Sample& s) { return s.nearby; })) {
+        m_samples.clear();
+        return;
+    }
+    findTunnels();
+    sortIntoCells();
+}
+
+void Earthworks::readTrack(const TrackSamples& track, const glm::vec3& origin)
+{
+    const size_t count = track.frames.size();
+    m_samples.resize(count);
+    m_frames = track.frames;
+    for (Frame& frame : m_frames)
+        frame.position -= origin;
+    for (size_t i = 0; i < count; ++i) {
+        const Frame& frame = m_frames[i];
+        Sample& s = m_samples[i];
+        s.position = frame.position;
+        s.nearby = glm::length(planar(s.position)) < m_island.reach + kInfluence;
+        if (!s.nearby)
+            continue;
+        const float level = glm::length(planar(frame.tangent));
+        s.heading = level > 1e-3f ? planar(frame.tangent) / level : glm::vec2(0.0f, 1.0f);
+        s.regular = frame.up.y > kLeastUp && std::abs(frame.tangent.y) < kSteepest;
+        // A corner is no place for a tunnel either.
+        const glm::vec3& ahead = m_frames[next(i)].tangent;
+        s.regular = s.regular && glm::dot(frame.tangent, ahead) > std::cos(0.09f * m_spacing);
+
+        // The bed lies below the lowest corner of the space that the train needs and is as wide as that space.
+        s.bed = s.position.y + m_shape.floor - 6.0f * std::abs(frame.right.y);
+        s.half = kBedHalf;
+        if (frame.up.y < kLeastUp) {
+            for (const float x : {-4.5f, 4.5f}) {
+                for (const float y : {m_shape.floor, m_shape.crown()}) {
+                    const glm::vec3 corner = x * frame.right + y * frame.up;
+                    s.bed = std::min(s.bed, s.position.y + corner.y);
+                    s.half = std::max(s.half, glm::length(planar(corner)) + 1.0f);
+                }
+            }
+        }
+        s.cover = m_island.height(s.position.x, s.position.z) - s.position.y;
+        const glm::vec2 side(-s.heading.y, s.heading.x);
+        for (int k = -4; k <= 4; ++k) {
+            const glm::vec2 p = planar(s.position) + side * (3.0f * static_cast<float>(k));
+            s.buried = s.buried || m_island.height(p.x, p.y) > s.bed - 1.0f + cuttingSide(std::abs(3.0f * static_cast<float>(k)) - s.half);
+        }
+    }
+}
+
+bool Earthworks::blocked(size_t sample) const
+{
+    constexpr float kReach = 22.0f;
+    constexpr float kOwn = 24.0f; // arc length either side that belongs to the tunnel itself
+    const Sample& s = m_samples[sample];
+    const auto count = static_cast<float>(m_samples.size());
+    for (size_t i = 0; i < m_samples.size(); ++i) {
+        const Sample& other = m_samples[i];
+        const glm::vec2 d = planar(other.position) - planar(s.position);
+        const float gap = std::abs(static_cast<float>(i) - static_cast<float>(sample));
+        if (!other.nearby || glm::dot(d, d) > kReach * kReach || std::min(gap, count - gap) * m_spacing < kOwn)
+            continue;
+        // Its cutting must leave the vault covered. Far below, it runs through a tunnel of its own.
+        const float above = other.bed - s.position.y;
+        const float beside = glm::length(d) - other.half - m_shape.halfWidth - 1.0f;
+        if (above + cuttingSide(beside) < m_shape.crown() + 1.5f && above > -m_shape.parapet - kHump - 2.0f)
+            return true;
+    }
+    return false;
+}
+
+void Earthworks::findTunnels()
+{
+    const size_t count = m_samples.size();
+    const auto steps = [&](float length) { return static_cast<int>(std::lround(length / m_spacing)); };
+    // 2 = thick cover, 1 = a tunnel may pass, 0 = not here.
+    std::vector<char> kind(count, 0);
+    for (size_t i = 0; i < count; ++i) {
+        const Sample& s = m_samples[i];
+        if (s.nearby && s.regular && s.cover > 0.5f && !blocked(i))
+            kind[i] = s.cover > kLeastCover ? 2 : 1;
+    }
+    const auto open = std::find(kind.begin(), kind.end(), 0);
+    if (open == kind.end()) // a track that never sees the sky: leave a gap, so that there is a way in
+        std::fill_n(kind.begin(), std::min<size_t>(count, 12), 0);
+    const auto start = static_cast<size_t>(std::find(kind.begin(), kind.end(), 0) - kind.begin());
+
+    for (size_t k = 1; k < count; ++k) {
+        if (kind[(start + k) % count] != 2)
+            continue;
+        // From the first thick part to the last one before the cover is thin for too long.
+        size_t last = k;
+        float highest = 0.0f;
+        int dip = 0;
+        size_t end = k;
+        for (; end < count && kind[(start + end) % count] != 0 && dip <= steps(kLongestDip); ++end) {
+            const size_t i = (start + end) % count;
+            dip = kind[i] == 2 ? 0 : dip + 1;
+            if (kind[i] == 2)
+                last = end;
+            highest = std::max(highest, m_samples[i].cover);
+        }
+        size_t from = k, to = last;
+        for (int n = 0; n < steps(kReachOut) && kind[(start + from - 1) % count] != 0; ++n)
+            --from;
+        for (int n = 0; n < steps(kReachOut) && to + 1 < count && kind[(start + to + 1) % count] != 0; ++n)
+            ++to;
+        k = std::max(end, to + 1);
+        if (highest < kLeastHill || static_cast<float>(to - from) * m_spacing < kShortest)
+            continue;
+        Tunnel tunnel;
+        tunnel.first = (start + from) % count;
+        tunnel.count = to - from + 1;
+        m_tunnels.push_back(tunnel);
+        addPortal(tunnel.first, true);
+        addPortal((start + to) % count, false);
+    }
+
+    for (size_t t = 0; t < m_tunnels.size(); ++t) {
+        const Tunnel& tunnel = m_tunnels[t];
+        for (size_t n = 0; n < tunnel.count; ++n) {
+            Sample& s = m_samples[(tunnel.first + n) % count];
+            s.tunnel = n + 1 < tunnel.count;
+            const float inside = static_cast<float>(std::min(n, tunnel.count - 1 - n)) * m_spacing;
+            const float stretch = 1.0f / glm::length(planar(m_frames[(tunnel.first + n) % count].tangent));
+            s.top = s.position.y + (m_shape.parapet - kBelowCoping) * stretch + kHump * glm::smoothstep(0.0f, 12.0f, inside);
+        }
+        // The open track that leads to the portals, with a wider bed near them.
+        for (const size_t end : {size_t(0), size_t(1)}) {
+            const size_t from = end == 0 ? tunnel.first : tunnel.first + tunnel.count - 1;
+            const auto length = static_cast<size_t>(steps(kApproach));
+            for (size_t n = 0; n <= std::min(length, count / 2); ++n) {
+                Sample& s = m_samples[(from + (end == 0 ? count - n : n)) % count];
+                if (n > 0 && s.tunnel)
+                    break;
+                s.half = std::max(s.half, glm::mix(kBedHalfAtPortal, kBedHalf, glm::smoothstep(2.0f, 14.0f, static_cast<float>(n) * m_spacing)));
+                s.buried = true;
+                if (end == 1 || n > 0) // the stretch from this sample to the next is open
+                    s.portal = static_cast<int>(2 * t + end);
+            }
+        }
+    }
+}
+
+void Earthworks::addPortal(size_t sample, bool atBegin)
+{
+    const glm::mat4 section = tunnelSection(m_frames[sample]);
+    const float direction = atBegin ? -1.0f : 1.0f;
+    Portal portal;
+    portal.position = m_frames[sample].position;
+    portal.out = direction * m_samples[sample].heading;
+    portal.right = {portal.out.y, -portal.out.x};
+    portal.stretch = glm::length(glm::vec3(section[1]));
+    // Of the arch around the outward direction.
+    portal.roll = std::asin(glm::clamp(direction * section[0].y, -1.0f, 1.0f));
+    m_tunnels.back().portals[atBegin ? 0 : 1] = portal;
+    const glm::vec2 center = planar(portal.position);
+    m_faces.push_back({center - kFaceHalf * portal.right, center + kFaceHalf * portal.right});
+}
+
+void Earthworks::sortIntoCells()
+{
+    const float half = m_island.reach + kCell;
+    m_cells = static_cast<int>(std::ceil(2.0f * half / kCell));
+    m_open.assign(static_cast<size_t>(m_cells * m_cells), {});
+    for (size_t i = 0; i < m_samples.size(); ++i) {
+        const Sample& a = m_samples[i];
+        const Sample& b = m_samples[next(i)];
+        if (!a.nearby || !b.nearby || a.tunnel)
+            continue;
+        const float reach = std::max(a.half, b.half) + 14.0f;
+        const glm::vec2 lo = (glm::min(planar(a.position), planar(b.position)) - reach + half) / kCell;
+        const glm::vec2 hi = (glm::max(planar(a.position), planar(b.position)) + reach + half) / kCell;
+        for (int z = std::max(static_cast<int>(lo.y), 0); z <= std::min(static_cast<int>(std::floor(hi.y)), m_cells - 1); ++z) {
+            for (int x = std::max(static_cast<int>(lo.x), 0); x <= std::min(static_cast<int>(std::floor(hi.x)), m_cells - 1); ++x)
+                m_open[static_cast<size_t>(z * m_cells + x)].push_back(static_cast<int>(i));
+        }
+    }
+}
+
+const std::vector<int>& Earthworks::cellAt(const glm::vec2& p) const
+{
+    const float half = m_island.reach + kCell;
+    const int x = static_cast<int>(std::floor((p.x + half) / kCell));
+    const int z = static_cast<int>(std::floor((p.y + half) / kCell));
+    return x < 0 || z < 0 || x >= m_cells || z >= m_cells ? m_none : m_open[static_cast<size_t>(z * m_cells + x)];
+}
+
+std::vector<glm::mat4> Earthworks::sections(const Tunnel& tunnel) const
+{
+    std::vector<glm::mat4> result;
+    for (size_t n = 0; n < tunnel.count; ++n)
+        result.push_back(tunnelSection(m_frames[(tunnel.first + n) % m_frames.size()]));
+    return result;
+}
+
+bool Earthworks::isBehind(size_t index, const glm::vec2& side) const
+{
+    const Portal& p = portal(index);
+    const glm::vec2 d = side - planar(p.position);
+    const float out = glm::dot(d, p.out);
+    return out < 0.0f && out > -kApproach && std::abs(glm::dot(d, p.right)) < 1.5f * kFaceHalf;
+}
+
+models::GroundEdit::Levels Earthworks::levels(const glm::vec2& p, float natural, const glm::vec2& side) const
+{
+    Levels result;
+    result.raised = natural;
+    result.cut = kFar;
+    if (m_samples.empty())
+        return result;
+
+    // The hill over a tunnel is as high as the wall of its portals and falls away to all sides like it.
+    const size_t count = m_samples.size();
+    for (const Tunnel& tunnel : m_tunnels) {
+        Nearest nearest;
+        float top = 0.0f;
+        for (size_t n = 0; n + 1 < tunnel.count; ++n) {
+            const Sample& a = m_samples[(tunnel.first + n) % count];
+            const Sample& b = m_samples[(tunnel.first + n + 1) % count];
+            const Nearest here = toSegment(p, planar(a.position), planar(b.position));
+            if (here.distance2 < nearest.distance2) {
+                nearest = here;
+                top = glm::mix(a.top, b.top, here.t);
+            }
+        }
+        if (nearest.distance2 > kInfluence * kInfluence)
+            continue;
+        const float distance = std::sqrt(nearest.distance2);
+        const float away = glm::smoothstep(9.5f, 15.0f, distance); // no surprises next to the masonry
+        const float ragged = 3.0f * valueNoise(glm::vec3(p.x, 0.0f, p.y) * 0.13f, 77u) * away;
+        const float fall = m_shape.rake * std::max(distance - m_shape.shoulder + ragged, 0.0f);
+        const float hill = top - glm::mix(fall, stepped(fall), away);
+        // Deep under water the island must keep its edge.
+        result.raised = glm::mix(result.raised, smoothMax(result.raised, hill, 1.2f), glm::smoothstep(-16.0f, -7.0f, natural));
+    }
+
+    for (size_t i = 0; i < 2 * m_tunnels.size(); ++i) {
+        const Portal& at = portal(i);
+        const glm::vec2 d = p - planar(at.position);
+        const float x = std::abs(glm::dot(d, at.right)), out = glm::dot(d, at.out);
+        result.changed = result.changed || (x < kFaceHalf + 3.0f && std::abs(out) < 3.0f);
+        if (!isBehind(i, side))
+            continue;
+        const float wall = std::max(m_shape.wallTop(x) - kBelowCoping, m_shape.floor + cuttingSide(x - kBedHalfAtPortal));
+        result.cut = std::min(result.cut, at.position.y + at.stretch * wall - 1.5f * std::min(out, 0.0f));
+    }
+
+    float bed = kFar;
+    for (const int i : cellAt(p)) {
+        const Sample& a = m_samples[static_cast<size_t>(i)];
+        const Sample& b = m_samples[next(static_cast<size_t>(i))];
+        if (a.portal >= 0 && isBehind(static_cast<size_t>(a.portal), side) && !isBehind(static_cast<size_t>(a.portal), 0.5f * planar(a.position + b.position)))
+            continue;
+        const Nearest nearest = toSegment(p, planar(a.position), planar(b.position));
+        const float beyond = std::sqrt(nearest.distance2) - glm::mix(a.half, b.half, nearest.t);
+        result.cut = std::min(result.cut, glm::mix(a.bed, b.bed, nearest.t) + cuttingSide(beyond));
+        if (a.buried || b.buried)
+            bed = std::min(bed, beyond);
+    }
+    result.changed = result.changed || std::abs(result.raised - natural) > 1e-3f || result.cut < natural + 0.3f || bed < 3.0f;
+    return result;
+}
+
+float Earthworks::bedDistance(const glm::vec2& p, const glm::vec2& side) const
+{
+    float bed = kFar;
+    for (const int i : cellAt(p)) {
+        const Sample& a = m_samples[static_cast<size_t>(i)];
+        const Sample& b = m_samples[next(static_cast<size_t>(i))];
+        if (!a.buried && !b.buried)
+            continue;
+        if (a.portal >= 0 && isBehind(static_cast<size_t>(a.portal), side) && !isBehind(static_cast<size_t>(a.portal), 0.5f * planar(a.position + b.position)))
+            continue;
+        const Nearest nearest = toSegment(p, planar(a.position), planar(b.position));
+        bed = std::min(bed, std::sqrt(nearest.distance2) - glm::mix(a.half, b.half, nearest.t));
+    }
+    return bed;
+}
+
+float Earthworks::height(const glm::vec2& p) const
+{
+    const Levels l = levels(p, m_island.height(p.x, p.y), p);
+    return std::min(l.raised, l.cut);
+}
+
+float Earthworks::groundBefore(const Portal& at, float x) const
+{
+    const glm::vec2 p = planar(at.position) + x * at.right;
+    const Levels l = levels(p, m_island.height(p.x, p.y), p + 0.01f * at.out);
+    return (std::min(l.raised, l.cut) - at.position.y) / at.stretch;
+}
+
+float Earthworks::groundBehind(const Portal& at, float x) const
+{
+    const glm::vec2 p = planar(at.position) + x * at.right;
+    const Levels l = levels(p, m_island.height(p.x, p.y), p - 0.01f * at.out);
+    return (std::min(l.raised, l.cut) - at.position.y) / at.stretch;
+}
+
+bool Earthworks::leavesRoom(const glm::vec2& p, float size, float top) const
+{
+    if (m_samples.empty())
+        return true;
+    const Levels here = levels(p, m_island.height(p.x, p.y), p);
+    if (here.cut < here.raised + 0.5f) // on the side of a cutting
+        return false;
+    const float ground = std::min(here.raised, here.cut);
+    for (size_t i = 0; i < 2 * m_tunnels.size(); ++i) {
+        const glm::vec2 d = p - planar(portal(i).position);
+        const float out = glm::dot(d, portal(i).out);
+        if (std::abs(glm::dot(d, portal(i).right)) < kFaceHalf && out > -2.5f && out < 8.0f)
+            return false;
+    }
+    for (const int i : cellAt(p)) {
+        const Sample& s = m_samples[static_cast<size_t>(i)];
+        const glm::vec2 d = p - planar(s.position);
+        const float room = 4.5f + size;
+        if (glm::dot(d, d) < room * room && s.position.y + m_shape.crown() > ground && s.bed < ground + top)
+            return false;
+    }
+    return true;
+}

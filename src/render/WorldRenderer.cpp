@@ -1,7 +1,5 @@
 #include "render/WorldRenderer.h"
 
-#include "core/Sweep.h"
-
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -13,58 +11,20 @@ namespace {
 const glm::vec3 kInkColor(0.075f, 0.018f, 0.170f);
 constexpr float kInkCell = 0.4f;
 
-constexpr float kTunnelRadius = 8.0f;
-constexpr float kTunnelReach = 6.0f; // how far a tunnel sticks out of the hill
-
 float randomIn(std::minstd_rand& rng, float lo, float hi)
 {
     return std::uniform_real_distribution<float>(lo, hi)(rng);
 }
 
-struct Range {
-    float begin = 0.0f;
-    float length = 0.0f;
-};
-
-// Arc-length ranges where the track is buried in an island.
-std::vector<Range> buriedRanges(const Track& track, const models::Island& island, const glm::vec3& origin)
-{
-    constexpr float kStep = 2.0f;
-    const int count = std::max(8, static_cast<int>(track.length() / kStep));
-    const float step = track.length() / static_cast<float>(count);
-    std::vector<char> buried(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        const glm::vec3 p = track.frameAt(step * static_cast<float>(i)).position - origin;
-        buried[static_cast<size_t>(i)] = island.height(p.x, p.z) > p.y - 1.0f;
-    }
-    const auto clear = std::find(buried.begin(), buried.end(), 0);
-    if (clear == buried.end())
-        return {{0.0f, track.length() - 0.1f}};
-
-    std::vector<Range> ranges;
-    const int first = static_cast<int>(clear - buried.begin()); // start in the open so that no range is cut in two
-    for (int k = 0; k < count; ++k) {
-        if (!buried[static_cast<size_t>((first + k) % count)])
-            continue;
-        const int start = k;
-        while (k < count && buried[static_cast<size_t>((first + k) % count)])
-            ++k;
-        const float length = static_cast<float>(k - start) * step + 2.0f * kTunnelReach;
-        if (length > 4.0f * kTunnelReach) // a shallow scrape needs no tunnel
-            ranges.push_back({static_cast<float>(first + start) * step - kTunnelReach, std::min(length, track.length() - 0.1f)});
-    }
-    return ranges;
-}
-
 // True when the part of the track that differs between before and after comes near a site.
-bool changedNear(const IslandSite& site, const Track& before, const Track& after)
+bool changedNear(const IslandSite& site, const models::Island& island, const Track& before, const Track& after)
 {
     const std::vector<ControlPoint>& old = before.points();
     const std::vector<ControlPoint>& now = after.points();
     const size_t n = now.size();
     if (old.size() != n || before.curveType() != after.curveType())
         return true;
-    const float reach = site.params.radius + kTunnelRadius + kTunnelReach;
+    const float reach = island.reach + 10.0f;
     const auto passes = [&](const Track& track, size_t segment) {
         constexpr int kSteps = 16;
         for (int i = 0; i <= kSteps; ++i) {
@@ -85,44 +45,6 @@ bool changedNear(const IslandSite& site, const Track& before, const Track& after
             return true;
     }
     return false;
-}
-
-// Removes terrain triangles that would block the inside of a tunnel.
-MeshData cutTunnel(const MeshData& terrain, const glm::vec3& origin, const std::vector<Frame>& path)
-{
-    glm::vec3 lo(1e9f);
-    glm::vec3 hi(-1e9f);
-    for (const Frame& f : path) {
-        lo = glm::min(lo, f.position - origin - 2.0f * kTunnelRadius);
-        hi = glm::max(hi, f.position - origin + 2.0f * kTunnelRadius);
-    }
-    const auto inside = [&](const glm::vec3& p) {
-        if (glm::any(glm::lessThan(p, lo)) || glm::any(glm::greaterThan(p, hi)))
-            return false;
-        for (const Frame& f : path) {
-            const glm::vec3 d = p + origin - f.position;
-            if (std::abs(glm::dot(d, f.tangent)) > 1.2f)
-                continue;
-            const float side = glm::dot(d, f.right);
-            const float up = glm::dot(d, f.up);
-            const float arch = up - 0.35f * kTunnelRadius;
-            if (up > -1.0f && std::abs(side) < kTunnelRadius + 0.4f &&
-                (arch < 0.0f || side * side + arch * arch < (kTunnelRadius + 0.4f) * (kTunnelRadius + 0.4f)))
-                return true;
-        }
-        return false;
-    };
-    MeshData result;
-    result.vertices = terrain.vertices;
-    for (size_t i = 0; i + 2 < terrain.indices.size(); i += 3) {
-        const glm::vec3& a = terrain.vertices[terrain.indices[i]].position;
-        const glm::vec3& b = terrain.vertices[terrain.indices[i + 1]].position;
-        const glm::vec3& c = terrain.vertices[terrain.indices[i + 2]].position;
-        if (inside((a + b + c) / 3.0f) || inside(0.5f * (a + b)) || inside(0.5f * (b + c)) || inside(0.5f * (c + a)))
-            continue;
-        result.indices.insert(result.indices.end(), {terrain.indices[i], terrain.indices[i + 1], terrain.indices[i + 2]});
-    }
-    return result;
 }
 
 } // namespace
@@ -179,7 +101,9 @@ void WorldRenderer::buildSites(const World& world)
     }
 
     m_lamp = Mesh(models::sphere(1.3f, 14, glm::vec3(1.0f)));
-    for (const IslandSite& site : world.sites) {
+    m_plants.resize(world.sites.size());
+    for (size_t siteIndex = 0; siteIndex < world.sites.size(); ++siteIndex) {
+        const IslandSite& site = world.sites[siteIndex];
         m_islands.push_back(models::island(site.params));
         const models::Island& island = m_islands.back();
         m_islandMeshes.emplace_back(island.mesh);
@@ -208,8 +132,12 @@ void WorldRenderer::buildSites(const World& world)
                 m = glm::rotate(m, randomIn(rng, 0.0f, 6.2831853f), glm::vec3(0.0f, 1.0f, 0.0f));
                 m = glm::scale(m, glm::vec3(randomIn(rng, 0.8f, 1.25f)));
                 const float shade = randomIn(rng, 0.85f, 1.1f);
-                const size_t kind = static_cast<size_t>(rng() % static_cast<unsigned>(kinds));
-                (palms ? m_palms[kind].all : m_rocks[kind].instances).push_back({m, glm::vec4(shade, shade, shade, 1.0f)});
+                Plant plant;
+                plant.kind = static_cast<size_t>(rng() % static_cast<unsigned>(kinds));
+                plant.palm = palms;
+                plant.local = {x, z};
+                plant.instance = {m, glm::vec4(shade, shade, shade, 1.0f)};
+                m_plants[siteIndex].push_back(plant);
                 ++placed;
             }
         };
@@ -224,9 +152,31 @@ void WorldRenderer::buildSites(const World& world)
             const glm::vec3 base = site.position + glm::vec3(0.0f, island.height(0.0f, 0.0f) - 0.8f, 0.0f);
             m_lighthouseTransforms.push_back(glm::translate(glm::mat4(1.0f), base));
             m_lampPositions.push_back(base + models::lighthouseLamp(params));
+            m_lighthouseSites.push_back(siteIndex);
         }
     }
     m_tunnels.resize(world.sites.size());
+    m_siteCleared.assign(world.sites.size(), 0);
+}
+
+// Collects what is not in the way of the track.
+void WorldRenderer::placePlants()
+{
+    for (PalmGroup& group : m_palms) {
+        group.all.clear();
+        group.isDistant.clear(); // makes updateDetail() fill the buffers again
+    }
+    for (InstanceGroup& group : m_rocks)
+        group.instances.clear();
+    for (const std::vector<Plant>& plants : m_plants) {
+        for (const Plant& plant : plants) {
+            if (!plant.visible)
+                continue;
+            Instance instance = plant.instance;
+            instance.model[3].y += plant.raised;
+            (plant.palm ? m_palms[plant.kind].all : m_rocks[plant.kind].instances).push_back(instance);
+        }
+    }
     for (InstanceGroup& group : m_rocks)
         group.mesh.setInstances(group.instances);
 }
@@ -248,11 +198,17 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
         m_ties.instances.push_back({tie, glm::vec4(1.0f)});
     m_ties.mesh.setInstances(m_ties.instances);
 
+    const TrackSamples samples(world.track);
+    bool moved = false;
     for (size_t i = 0; i < m_islands.size(); ++i) {
-        if (m_trackRevision == 0 || changedNear(world.sites[i], m_tunnelTrack, world.track))
-            rebuildTunnels(world, i);
+        if (m_trackRevision == 0 || changedNear(world.sites[i], m_islands[i], m_groundTrack, world.track)) {
+            rebuildGround(world, samples, i);
+            moved = true;
+        }
     }
-    m_tunnelTrack = world.track;
+    if (moved)
+        placePlants();
+    m_groundTrack = world.track;
 
     m_trackRevision = world.track.revision();
     m_gapBegin = world.gapBegin;
@@ -260,23 +216,42 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
     m_adaptive = adaptive;
 }
 
-// The tunnels of one island, and its terrain with the holes for them.
-void WorldRenderer::rebuildTunnels(const World& world, size_t site)
+// The terrain of one island with its cuttings and tunnels, and the plants on it.
+void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track, size_t site)
 {
-    const glm::vec3 origin = world.sites[site].position;
-    std::vector<Mesh>& tunnels = m_tunnels[site];
+    const models::Island& island = m_islands[site];
+    const Earthworks works(track, island, world.sites[site].position);
+    m_islandMeshes[site] = Mesh(models::reshapeIsland(island, works));
+
+    std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
     tunnels.clear();
-    std::vector<Frame> tunnelPath;
-    for (const Range& range : buriedRanges(world.track, m_islands[site], origin)) {
-        tunnels.emplace_back(buildTunnel(world.track, range.begin, range.begin + range.length, kTunnelRadius));
-        std::vector<Frame> floorPath;
-        for (float s = 0.0f; s <= range.length; s += 1.0f)
-            floorPath.push_back(world.track.frameAt(range.begin + s));
-        tunnelPath.insert(tunnelPath.end(), floorPath.begin(), floorPath.end());
-        const std::vector<glm::vec2> slab = {{-kTunnelRadius, -2.0f}, {kTunnelRadius, -2.0f}, {kTunnelRadius, -1.15f}, {-kTunnelRadius, -1.15f}};
-        tunnels.emplace_back(sweep(slab, floorPath, false, {0.26f, 0.22f, 0.24f}));
+    for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
+        MeshData stones;
+        for (const Earthworks::Portal& portal : tunnel.portals) {
+            const auto ground = [&](float x) { return works.groundBefore(portal, x); };
+            stones.append(models::tunnelPortal(works.shape(), portal.roll, ground, 11u), portal.matrix());
+        }
+        const std::vector<glm::mat4> sections = works.sections(tunnel);
+        TunnelMeshes meshes;
+        meshes.stones = Mesh(stones);
+        meshes.lining = Mesh(models::tunnelLining(works.shape(), sections));
+        meshes.floor = Mesh(models::tunnelFloor(works.shape(), sections));
+        tunnels.push_back(std::move(meshes));
     }
-    m_islandMeshes[site] = Mesh(tunnelPath.empty() ? m_islands[site].mesh : cutTunnel(m_islands[site].mesh, origin, tunnelPath));
+
+    const float tower = world.sites[site].lighthouseHeight;
+    m_siteCleared[site] = tower > 0.0f && !works.leavesRoom(glm::vec2(0.0f), 0.13f * tower, 1.2f * tower);
+
+    for (Plant& plant : m_plants[site]) {
+        const glm::vec2 p = plant.local;
+        const float ground = works.height(p);
+        plant.raised = ground - island.height(p.x, p.y);
+        plant.visible = plant.palm ? works.leavesRoom(p, 4.0f, 16.0f) : works.leavesRoom(p, 4.0f, 4.0f);
+        if (plant.visible && plant.raised > 0.0f && plant.palm) { // no palms on the cliffs of a new hill
+            const glm::vec2 slope(works.height(p + glm::vec2(1.0f, 0.0f)) - ground, works.height(p + glm::vec2(0.0f, 1.0f)) - ground);
+            plant.visible = glm::length(slope) < 0.8f;
+        }
+    }
 }
 
 void WorldRenderer::loadCreatures(int detail)
@@ -359,6 +334,8 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (const InstanceGroup& group : m_rocks)
         addGroup(group, settings.instancing);
     for (size_t i = 0; i < m_lighthouses.size(); ++i) {
+        if (m_siteCleared[m_lighthouseSites[i]])
+            continue;
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);
         const float pulse = 1.6f + 1.2f * std::sin(1.7f * world.time + 2.0f * static_cast<float>(i));
         add(m_lamp, glm::translate(identity, m_lampPositions[i]), Material::Emissive, glm::vec4(glm::vec3(1.0f, 0.72f, 0.3f) * pulse, 1.0f)).castShadow = false;
@@ -367,9 +344,13 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     add(m_rails, identity, Material::Metal);
     add(m_supports, identity, Material::Plain);
     addGroup(m_ties, settings.instancing);
-    for (const std::vector<Mesh>& tunnels : m_tunnels) {
-        for (const Mesh& tunnel : tunnels)
-            add(tunnel, identity, Material::Rock);
+    for (size_t i = 0; i < m_tunnels.size(); ++i) {
+        const glm::mat4 island = glm::translate(identity, world.sites[i].position);
+        for (const TunnelMeshes& tunnel : m_tunnels[i]) {
+            add(tunnel.stones, island, Material::Plain);
+            add(tunnel.lining, island, Material::Brick);
+            add(tunnel.floor, island, Material::Plain);
+        }
     }
 
     // Raise the riders' hands gradually.

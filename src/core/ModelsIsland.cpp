@@ -8,9 +8,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
+#include <cstring>
 #include <memory>
 #include <tuple>
+#include <unordered_map>
 
 namespace models {
 
@@ -27,6 +28,7 @@ const glm::vec3 kDeepSand = srgb(0x7D8A72);
 const glm::vec3 kGrass = srgb(0x7CC24A);
 const glm::vec3 kGrassDark = srgb(0x4FA046);
 const glm::vec3 kRock = srgb(0xA9958A);
+const glm::vec3 kTrackBed = srgb(0xCBA777);
 
 // Heights on rings that follow the outline. Ring r crosses ray s at distance rings[r] * reach[s].
 struct PolarField {
@@ -164,58 +166,88 @@ PolarField buildField(const IslandParams& params)
 struct Corner {
     glm::vec3 position;
     glm::vec3 normal;
-    std::array<float, 3> masks; // positive: grass above sand, cliff, dark grass
+    std::array<float, 4> masks; // positive: grass above sand, cliff, dark grass, track bed
+
+    static Corner between(const Corner& a, const Corner& b, float t)
+    {
+        Corner c;
+        c.position = glm::mix(a.position, b.position, t);
+        c.normal = glm::normalize(glm::mix(a.normal, b.normal, t));
+        for (size_t i = 0; i < c.masks.size(); ++i)
+            c.masks[i] = glm::mix(a.masks[i], b.masks[i], t);
+        return c;
+    }
 };
 using Triangle = std::array<Corner, 3>;
 
-// Splits triangles where a mask changes sign, which gives the surface types
-// clean outlines instead of the grid's zigzag. The cut point depends only on
-// the edge, so neighbours stay joined.
-std::vector<Triangle> cutAlong(const std::vector<Triangle>& input, size_t mask)
+// Splits triangles at the points that cut() finds on their edges: a fraction between
+// 0 and 1, or a negative number for an edge that stays whole. The ends always come in the
+// same order, so triangles with a common edge split it at the same point and stay joined.
+template <class C, class Cut>
+void splitTriangles(std::vector<std::array<C, 3>>& triangles, const Cut& cut)
 {
-    const auto cut = [mask](const Corner& a, const Corner& b) {
-        const auto key = [](const Corner& c) { return std::make_tuple(c.position.x, c.position.y, c.position.z); };
-        const Corner& from = key(a) < key(b) ? a : b;
-        const Corner& to = key(a) < key(b) ? b : a;
-        const float t = std::clamp(from.masks[mask] / (from.masks[mask] - to.masks[mask]), 0.12f, 0.88f);
-        Corner c;
-        c.position = glm::mix(from.position, to.position, t);
-        c.normal = glm::normalize(glm::mix(from.normal, to.normal, t));
-        for (size_t i = 0; i < c.masks.size(); ++i)
-            c.masks[i] = glm::mix(from.masks[i], to.masks[i], t);
-        c.masks[mask] = 0.0f;
-        return c;
-    };
-    std::vector<Triangle> output;
-    output.reserve(input.size());
-    for (const Triangle& tri : input) {
-        std::array<bool, 3> above{};
-        for (size_t i = 0; i < 3; ++i)
-            above[i] = tri[i].masks[mask] > 0.0f;
-        if (above[0] == above[1] && above[1] == above[2]) {
-            output.push_back(tri);
-            continue;
+    const size_t count = triangles.size();
+    for (size_t t = 0; t < count; ++t) {
+        const std::array<C, 3> tri = triangles[t];
+        std::array<bool, 3> split{};
+        std::array<C, 3> middle; // on the edge from corner i to the next
+        size_t splits = 0;
+        for (size_t i = 0; i < 3; ++i) {
+            const C& p = tri[i];
+            const C& q = tri[(i + 1) % 3];
+            const bool ordered = std::tie(p.position.x, p.position.y, p.position.z) < std::tie(q.position.x, q.position.y, q.position.z);
+            const C& a = ordered ? p : q;
+            const C& b = ordered ? q : p;
+            const float where = cut(a, b);
+            split[i] = where > 0.0f;
+            if (split[i]) {
+                middle[i] = C::between(a, b, where);
+                ++splits;
+            }
         }
-        size_t lone = 0;
-        while (above[lone] == above[(lone + 1) % 3] || above[lone] == above[(lone + 2) % 3])
-            ++lone;
-        const Corner& a = tri[lone];
-        const Corner& b = tri[(lone + 1) % 3];
-        const Corner& c = tri[(lone + 2) % 3];
-        const Corner ab = cut(a, b), ac = cut(a, c);
-        output.push_back({a, ab, ac});
-        output.push_back({ab, b, c});
-        output.push_back({ab, c, ac});
+        if (splits == 0)
+            continue;
+        if (splits == 1) {
+            const size_t i = split[0] ? 0 : split[1] ? 1 : 2;
+            triangles[t] = {tri[i], middle[i], tri[(i + 2) % 3]};
+            triangles.push_back({middle[i], tri[(i + 1) % 3], tri[(i + 2) % 3]});
+        } else if (splits == 2) {
+            size_t lone = 0; // both edges at this corner are split
+            while (!split[lone] || !split[(lone + 2) % 3])
+                ++lone;
+            const C& b = tri[(lone + 1) % 3];
+            const C& c = tri[(lone + 2) % 3];
+            const C& ab = middle[lone];
+            const C& ca = middle[(lone + 2) % 3];
+            triangles[t] = {tri[lone], ab, ca};
+            triangles.push_back({ab, b, c});
+            triangles.push_back({ab, c, ca});
+        } else {
+            triangles[t] = {middle[0], middle[1], middle[2]};
+            for (size_t i = 0; i < 3; ++i)
+                triangles.push_back({tri[i], middle[i], middle[(i + 2) % 3]});
+        }
     }
-    return output;
+}
+
+// Splits triangles where a mask changes sign, which gives the surface types
+// clean outlines instead of the grid's zigzag.
+void cutAlong(std::vector<Triangle>& triangles, size_t mask)
+{
+    splitTriangles(triangles, [mask](const Corner& a, const Corner& b) {
+        const float from = a.masks[mask], to = b.masks[mask];
+        return (from > 0.0f) == (to > 0.0f) ? -1.0f : std::clamp(from / (from - to), 0.12f, 0.88f);
+    });
 }
 
 glm::vec3 surfaceColor(const Triangle& triangle, const Corner& corner, float baseDepth)
 {
-    std::array<float, 3> mask{};
+    std::array<float, 4> mask{};
     for (const Corner& c : triangle)
         for (size_t i = 0; i < mask.size(); ++i)
             mask[i] += c.masks[i];
+    if (mask[3] > 0.0f)
+        return kTrackBed;
     if (mask[1] > 0.0f)
         return kRock;
     if (mask[0] > 0.0f)
@@ -225,14 +257,118 @@ glm::vec3 surfaceColor(const Triangle& triangle, const Corner& corner, float bas
     return glm::mix(dry, kDeepSand, glm::clamp(-y / baseDepth, 0.0f, 1.0f));
 }
 
+template <size_t N>
+struct FloatsHash {
+    size_t operator()(const std::array<float, N>& values) const
+    {
+        std::uint32_t hash = 2166136261u;
+        for (const float value : values) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(bits));
+            hash = (hash ^ bits) * 16777619u;
+            hash ^= hash >> 15;
+        }
+        return hash;
+    }
+};
+
+// Turns triangles of ground into coloured mesh triangles.
+class GroundPainter {
+public:
+    GroundPainter(const IslandParams& params, MeshData& mesh) : m_params(params), m_mesh(mesh) {}
+
+    // bed is positive on the track bed.
+    Corner corner(const glm::vec3& p, const glm::vec3& normal, float bed) const
+    {
+        const float patch = fractalNoise(p * glm::vec3(1.0f, 0.4f, 1.0f) * (5.0f / m_params.radius), 1, m_params.seed + 41u);
+        const float grass = p.y - 0.5f * (kBeachTop + kGrassLevel);
+        // Cliffs and patches fade out before the beach, so their cuts never reach the sand.
+        return Corner{p, normal, {grass, std::min(0.8f - normal.y, (p.y - kGrassLevel - 0.4f) * 0.2f),
+                                  std::min(patch - 0.3f, (p.y - kGrassLevel) * 0.2f), bed}};
+    }
+
+    void paint(const Triangle& triangle)
+    {
+        m_pieces.assign(1, triangle);
+        for (size_t mask = 0; mask < 3; ++mask)
+            cutAlong(m_pieces, mask);
+        for (const Triangle& piece : m_pieces)
+            for (const Corner& c : piece)
+                emit(c, surfaceColor(piece, c, m_params.baseDepth));
+    }
+
+private:
+    void emit(const Corner& c, const glm::vec3& color)
+    {
+        const glm::vec3& p = c.position;
+        const auto [it, inserted] = m_known.emplace(std::array<float, 6>{p.x, p.y, p.z, color.r, color.g, color.b},
+                                                    static_cast<std::uint32_t>(m_mesh.vertices.size()));
+        if (inserted)
+            m_mesh.vertices.push_back({p, c.normal, glm::vec2(p.x, p.z) * 0.1f, color});
+        m_mesh.indices.push_back(it->second);
+    }
+
+    const IslandParams& m_params;
+    MeshData& m_mesh;
+    std::vector<Triangle> m_pieces;
+    std::unordered_map<std::array<float, 6>, std::uint32_t, FloatsHash<6>> m_known;
+};
+
+// A corner of the ground while it is being reshaped.
+struct Site {
+    glm::vec3 position; // y is the natural height until the ground has been moved
+    float bed = 0.0f;   // GroundEdit::bedDistance()
+    float excess = 0.0f; // how much higher the raised ground is than the cut
+    std::int64_t gridVertex = -1;
+
+    static Site between(const Site& a, const Site& b, float t)
+    {
+        Site s;
+        s.position = glm::mix(a.position, b.position, t);
+        s.bed = glm::mix(a.bed, b.bed, t);
+        s.excess = glm::mix(a.excess, b.excess, t);
+        return s;
+    }
+};
+using SiteTriangle = std::array<Site, 3>;
+
+glm::vec2 planar(const glm::vec3& p)
+{
+    return {p.x, p.z};
+}
+
+// Where the edge from a to b crosses the line, as a fraction of the edge; negative when it does not.
+float crossing(const glm::vec2& a, const glm::vec2& b, const GroundEdit::Line& line)
+{
+    const auto cross2 = [](const glm::vec2& u, const glm::vec2& v) { return u.x * v.y - u.y * v.x; };
+    const glm::vec2 edge = b - a, along = line[1] - line[0];
+    const float before = cross2(along, a - line[0]), after = cross2(along, b - line[0]);
+    const float closest = 5e-5f * glm::dot(along, along); // a corner nearer than this lies on the line
+    if (std::abs(before) < closest || std::abs(after) < closest || (before > 0.0f) == (after > 0.0f))
+        return -1.0f;
+    const float t = before / (before - after);
+    const float s = glm::dot(a + t * edge - line[0], along) / glm::dot(along, along);
+    return s > 0.0f && s < 1.0f ? t : -1.0f;
+}
+
 } // namespace
+
+struct IslandGrid {
+    IslandParams params;
+    PolarField field;
+    MeshData ground;                      // without surface types; the grid of the field
+    std::vector<std::uint32_t> firstIndex; // of each ground triangle in the finished mesh, plus the end
+};
 
 Island island(const IslandParams& params)
 {
-    const auto field = std::make_shared<const PolarField>(buildField(params));
+    const auto shared = std::make_shared<IslandGrid>();
+    shared->params = params;
+    shared->field = buildField(params);
+    const PolarField* field = &shared->field;
     const size_t rays = field->rays, ringCount = field->rings.size();
 
-    MeshData grid;
+    MeshData& grid = shared->ground;
     for (size_t r = 0; r < ringCount; ++r)
         for (size_t s = 0; s < rays; ++s)
             grid.vertices.push_back({field->point(r, r == 0 ? 0 : s), {}, {}, {}});
@@ -245,34 +381,19 @@ Island island(const IslandParams& params)
         }
     grid.recomputeNormals();
 
-    const auto corner = [&](std::uint32_t index) {
-        const Vertex& v = grid.vertices[index];
-        const glm::vec3 p = v.position;
-        const float patch = fractalNoise(p * glm::vec3(1.0f, 0.4f, 1.0f) * (5.0f / params.radius), 1, params.seed + 41u);
-        const float grass = p.y - 0.5f * (kBeachTop + kGrassLevel);
-        // Cliffs and patches fade out before the beach, so their cuts never reach the sand.
-        return Corner{p, v.normal, {grass, std::min(0.8f - v.normal.y, (p.y - kGrassLevel - 0.4f) * 0.2f),
-                                    std::min(patch - 0.3f, (p.y - kGrassLevel) * 0.2f)}};
-    };
-    std::vector<Triangle> triangles;
-    for (size_t i = 0; i < grid.indices.size(); i += 3)
-        triangles.push_back({corner(grid.indices[i]), corner(grid.indices[i + 1]), corner(grid.indices[i + 2])});
-    for (size_t mask = 0; mask < 3; ++mask)
-        triangles = cutAlong(triangles, mask);
-
     Island result;
     MeshData& mesh = result.mesh;
-    std::map<std::tuple<float, float, float, float, float, float>, std::uint32_t> merged;
-    const auto emit = [&](const glm::vec3& position, const glm::vec3& normal, const glm::vec3& color) {
-        const auto [it, inserted] = merged.emplace(std::make_tuple(position.x, position.y, position.z, color.r, color.g, color.b),
-                                                   static_cast<std::uint32_t>(mesh.vertices.size()));
-        if (inserted)
-            mesh.vertices.push_back({position, normal, glm::vec2(position.x, position.z) * 0.1f, color});
-        mesh.indices.push_back(it->second);
-    };
-    for (const Triangle& tri : triangles)
-        for (const Corner& c : tri)
-            emit(c.position, c.normal, surfaceColor(tri, c, params.baseDepth));
+    GroundPainter painter(params, mesh);
+    for (size_t i = 0; i < grid.indices.size(); i += 3) {
+        Triangle triangle;
+        for (size_t j = 0; j < 3; ++j) {
+            const Vertex& v = grid.vertices[grid.indices[i + j]];
+            triangle[j] = painter.corner(v.position, v.normal, -1.0f);
+        }
+        shared->firstIndex.push_back(static_cast<std::uint32_t>(mesh.indices.size()));
+        painter.paint(triangle);
+    }
+    shared->firstIndex.push_back(static_cast<std::uint32_t>(mesh.indices.size()));
 
     // Flat underside, which rests on the sea floor.
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
@@ -283,8 +404,121 @@ Island island(const IslandParams& params)
     for (std::uint32_t s = 0; s < rays; ++s)
         mesh.indices.insert(mesh.indices.end(), {base, base + 1 + (s + 1) % static_cast<std::uint32_t>(rays), base + 1 + s});
 
-    result.height = [field](float x, float z) { return field->sample(x, z); };
+    result.reach = *std::max_element(field->reach.begin(), field->reach.end());
+    result.grid = shared;
+    result.height = [shared](float x, float z) { return shared->field.sample(x, z); };
     return result;
+}
+
+MeshData reshapeIsland(const Island& island, const GroundEdit& edit)
+{
+    const IslandGrid& grid = *island.grid;
+    const MeshData& ground = grid.ground;
+    const size_t triangleCount = ground.indices.size() / 3;
+
+    // Triangles with a changed corner get a new shape. Their neighbours are built again as well,
+    // because their normals change; the corners beyond keep position and normal and join the old mesh.
+    enum : char { kUntouched, kMoved, kBent };
+    std::vector<char> state(ground.vertices.size(), kUntouched);
+    bool any = false;
+    for (size_t i = 0; i < state.size(); ++i) {
+        const glm::vec3& p = ground.vertices[i].position;
+        if (edit.levels(planar(p), p.y, planar(p)).changed) {
+            state[i] = kMoved;
+            any = true;
+        }
+    }
+    if (!any)
+        return island.mesh;
+    const auto corners = [&](size_t t) { return &ground.indices[3 * t]; };
+    for (size_t t = 0; t < triangleCount; ++t) {
+        const std::uint32_t* c = corners(t);
+        if (state[c[0]] == kMoved || state[c[1]] == kMoved || state[c[2]] == kMoved) {
+            for (size_t j = 0; j < 3; ++j)
+                state[c[j]] = std::max(state[c[j]], static_cast<char>(state[c[j]] == kMoved ? kMoved : kBent));
+        }
+    }
+
+    MeshData mesh;
+    mesh.vertices = island.mesh.vertices;
+    mesh.indices.reserve(island.mesh.indices.size());
+    std::vector<SiteTriangle> moved;
+    std::vector<SiteTriangle> pieces;
+    for (size_t t = 0; t < triangleCount; ++t) {
+        const std::uint32_t* c = corners(t);
+        if (state[c[0]] == kUntouched && state[c[1]] == kUntouched && state[c[2]] == kUntouched) {
+            const auto first = island.mesh.indices.begin();
+            mesh.indices.insert(mesh.indices.end(), first + grid.firstIndex[t], first + grid.firstIndex[t + 1]);
+            continue;
+        }
+        SiteTriangle triangle;
+        for (size_t j = 0; j < 3; ++j) {
+            triangle[j].position = ground.vertices[c[j]].position;
+            triangle[j].gridVertex = c[j];
+        }
+        // Clean edges along the steps in the ground, along the foot and along the top of the cuttings.
+        pieces.assign(1, triangle);
+        for (const GroundEdit::Line& face : edit.faces())
+            splitTriangles(pieces, [&face](const Site& a, const Site& b) { return crossing(planar(a.position), planar(b.position), face); });
+        const auto sideOf = [](const SiteTriangle& piece) { return planar(piece[0].position + piece[1].position + piece[2].position) / 3.0f; };
+        for (SiteTriangle& piece : pieces) {
+            const glm::vec2 side = sideOf(piece);
+            for (Site& s : piece)
+                s.bed = edit.bedDistance(planar(s.position), side);
+        }
+        splitTriangles(pieces, [](const Site& a, const Site& b) {
+            return (a.bed > 0.0f) == (b.bed > 0.0f) ? -1.0f : std::clamp(a.bed / (a.bed - b.bed), 0.05f, 0.95f);
+        });
+        for (SiteTriangle& piece : pieces) {
+            const glm::vec2 side = sideOf(piece);
+            for (Site& s : piece) {
+                const GroundEdit::Levels levels = edit.levels(planar(s.position), s.position.y, side);
+                s.excess = levels.raised - levels.cut;
+            }
+        }
+        splitTriangles(pieces, [](const Site& a, const Site& b) {
+            return (a.excess > 0.0f) == (b.excess > 0.0f) ? -1.0f : std::clamp(a.excess / (a.excess - b.excess), 0.05f, 0.95f);
+        });
+        for (SiteTriangle& piece : pieces) {
+            const glm::vec2 side = sideOf(piece);
+            for (Site& s : piece) {
+                const GroundEdit::Levels levels = edit.levels(planar(s.position), s.position.y, side);
+                s.excess = levels.raised - levels.cut;
+                s.position.y = std::min(levels.raised, levels.cut);
+            }
+        }
+        moved.insert(moved.end(), pieces.begin(), pieces.end());
+    }
+
+    // Smooth normals over the new ground. The two levels at a face have different positions, so it stays sharp.
+    std::unordered_map<std::array<float, 3>, glm::vec3, FloatsHash<3>> normals;
+    const auto key = [](const glm::vec3& p) { return std::array<float, 3>{p.x, p.y, p.z}; };
+    for (const SiteTriangle& piece : moved) {
+        const glm::vec3 n = glm::cross(piece[1].position - piece[0].position, piece[2].position - piece[0].position);
+        for (const Site& s : piece)
+            normals[key(s.position)] += n;
+    }
+    GroundPainter painter(grid.params, mesh);
+    for (const SiteTriangle& piece : moved) {
+        Triangle triangle;
+        for (size_t j = 0; j < 3; ++j) {
+            const Site& s = piece[j];
+            glm::vec3 normal;
+            if (s.gridVertex >= 0 && state[static_cast<size_t>(s.gridVertex)] == kUntouched) {
+                normal = ground.vertices[static_cast<size_t>(s.gridVertex)].normal;
+            } else {
+                normal = normals[key(s.position)];
+                const float length = glm::length(normal);
+                normal = length > 1e-12f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+            }
+            triangle[j] = painter.corner(s.position, normal, s.excess > -0.3f ? -s.bed : -1.0f);
+        }
+        painter.paint(triangle);
+    }
+
+    // The underside does not change.
+    mesh.indices.insert(mesh.indices.end(), island.mesh.indices.begin() + grid.firstIndex.back(), island.mesh.indices.end());
+    return mesh;
 }
 
 MeshData seaFloor(float halfSize, float y, unsigned seed)

@@ -2,8 +2,11 @@
 
 #include "core/MeshData.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
+#include <memory>
 
 // Procedural models. All face +Z with +Y up. Same parameters give the same mesh.
 namespace models {
@@ -25,8 +28,61 @@ struct IslandParams { float radius = 60.0f; float height = 22.0f; float baseDept
 struct Island {
     MeshData mesh;                                 // centred on the origin, waterline at y = 0
     std::function<float(float x, float z)> height; // local coordinates; -baseDepth outside the mesh
+    float reach = 0.0f;                            // nothing of it is further from the origin
+    std::shared_ptr<const struct IslandGrid> grid; // for reshapeIsland()
 };
 Island island(const IslandParams& params);
+
+// What a track does to the ground of an island: hills that cover its tunnels and
+// cuttings that keep the rest of it clear. Coordinates are those of the island, from above.
+class GroundEdit {
+public:
+    // The new ground is the lower one of the two.
+    struct Levels {
+        float raised = 0.0f;
+        float cut = 0.0f;
+        bool changed = false; // here or a short way off
+    };
+    using Line = std::array<glm::vec2, 2>;
+
+    virtual ~GroundEdit() = default;
+    // natural is the ground without a track. The ground may jump along faces(); side is a
+    // point off the face that tells which of the two levels is asked for.
+    virtual Levels levels(const glm::vec2& p, float natural, const glm::vec2& side) const = 0;
+    virtual float bedDistance(const glm::vec2& p, const glm::vec2& side) const = 0; // from the edge of the level track bed; negative on it
+    virtual const std::vector<Line>& faces() const = 0;
+};
+// The mesh of the island with those changes. Only triangles near them are built again.
+MeshData reshapeIsland(const Island& island, const GroundEdit& edit);
+
+// The cross-section of a railway tunnel and the stones of its portals. x is across
+// the track, y is the height above the top of the rails.
+struct TunnelShape {
+    float halfWidth = 6.4f;
+    float springing = 4.6f; // the walls end and the half circle of the vault begins
+    float floor = -1.35f;
+    int stones = 13;        // in the arch; odd, so that one of them is the keystone
+    float ring = 1.9f;      // length of the arch stones
+    float courseHeight = 1.5f;
+    float blockLength = 2.7f;
+    float parapet = 13.8f;  // top of the wall above the arch
+    float shoulder = 4.2f;  // half the width of its level part; from there it falls towards the sides
+    float rake = 1.0f;      // by this much per unit
+
+    float crown() const { return springing + halfWidth; }
+    float wallTop(float x) const { return parapet - rake * std::max(std::abs(x) - shoulder, 0.0f); }
+};
+// How far the wall must reach to both sides to disappear in the ground in front of it.
+float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground);
+// Arch, side blocks, wall and coping. Stands in the plane z = 0, faces +Z and continues
+// into the ground. roll turns the arch, but not the wall, for a track that leans.
+MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed);
+// The inside of the tunnel through upright cross-sections (x across, y up, z along the track).
+// uv are lengths along the track and up the wall, for Material::Brick. The colour of a vertex
+// is the direction of u, made longer by the daylight that arrives there: 1 = dark, 2 = at the portal.
+MeshData tunnelLining(const TunnelShape& shape, const std::vector<glm::mat4>& sections);
+MeshData tunnelFloor(const TunnelShape& shape, const std::vector<glm::mat4>& sections);
+
 // Dunes that rise up to about one unit above y, never below it. Open underneath.
 MeshData seaFloor(float halfSize, float y, unsigned seed);
 

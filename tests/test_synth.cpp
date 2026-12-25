@@ -78,7 +78,7 @@ void testEffects()
         float shortest, longest;
     };
     const Case cases[] = {
-        {synth::cannon, 0.6f, 1.5f}, {synth::explosion, 1.2f, 2.5f}, {synth::splash, 0.6f, 1.6f}, {synth::pickup, 0.3f, 1.2f},
+        {synth::gunshot, 0.15f, 0.5f}, {synth::explosion, 1.2f, 2.5f}, {synth::splash, 0.6f, 1.6f}, {synth::pickup, 0.3f, 1.2f},
         {synth::monsterHurt, 0.2f, 0.8f}, {synth::monsterDown, 0.8f, 2.0f}, {synth::whistle, 1.2f, 2.5f}, {synth::bossRoar, 2.0f, 3.5f},
         {synth::trackBreak, 1.0f, 2.2f}, {synth::trackRepair, 1.0f, 2.2f}, {synth::win, 3.0f, 6.0f}, {synth::lose, 3.0f, 6.0f}};
     for (const Case& item : cases) {
@@ -285,7 +285,7 @@ void testDevices()
     {
         Audio audio; // may or may not find a device
         CHECK(Clock::now() - start < std::chrono::milliseconds(100));
-        audio.play(Sound::Cannon);
+        audio.play(Sound::Gunshot);
         audio.setMusic(Audio::Music::Boss);
     } // destroyed while still loading
 

@@ -96,7 +96,10 @@ float Turret::minPitch(float yaw)
 void Turret::turnTowards(const glm::mat4& car, const glm::vec3& worldDirection, float dt)
 {
     const glm::vec3 local = glm::transpose(glm::mat3(car)) * worldDirection;
-    m_recoil = std::max(m_recoil - 4.0f * dt, 0.0f);
+    m_recoil = std::max(m_recoil - 14.0f * dt, 0.0f);
+    constexpr float kFullSpin = 21.0f; // radians per second
+    m_spin = wrapAngle(m_spin + kFullSpin * m_spinSpeed * dt);
+    m_spinSpeed *= std::exp(-2.5f * dt);
 
     // Near the zenith yaw means nothing, so keep the current one.
     const float wantedYaw = std::hypot(local.x, local.z) > 0.05f ? std::atan2(local.x, local.z) : m_yaw;
@@ -123,7 +126,12 @@ glm::mat4 Turret::baseMatrix(const glm::mat4& car) const
 glm::mat4 Turret::barrelMatrix(const glm::mat4& car) const
 {
     const glm::mat4 raised = glm::rotate(glm::translate(baseMatrix(car), models::kTurretPivot), -m_pitch, glm::vec3(1.0f, 0.0f, 0.0f));
-    return glm::translate(raised, glm::vec3(0.0f, 0.0f, -0.9f * m_recoil * m_recoil));
+    return glm::translate(raised, glm::vec3(0.0f, 0.0f, -0.22f * m_recoil));
+}
+
+glm::mat4 Turret::barrelsMatrix(const glm::mat4& car) const
+{
+    return glm::rotate(barrelMatrix(car), m_spin, glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
 glm::vec3 Turret::direction(const glm::mat4& car) const

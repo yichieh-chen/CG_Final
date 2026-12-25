@@ -315,16 +315,36 @@ MeshData turretBarrel()
 {
     const float muzzle = kMuzzle.z;
     MeshData mesh;
-    mesh.append(lathe({{0.0f, -1.15f}, {0.5f, -1.05f}, {0.8f, -0.75f}, {0.86f, -0.2f}, {0.78f, 1.2f}, {0.72f, muzzle - 0.7f},
-                       {0.95f, muzzle - 0.35f}, {0.95f, muzzle - 0.05f}, {0.88f, muzzle}, {0.64f, muzzle}, {0.64f, muzzle - 0.6f},
-                       {0.0f, muzzle - 0.6f}},
+    // Receiver with the motor behind it.
+    mesh.append(lathe({{0.0f, -1.35f}, {0.4f, -1.3f}, {0.55f, -1.1f}, {0.55f, -0.8f}, {0.82f, -0.65f}, {0.86f, -0.4f}, {0.86f, 0.65f}, {0.74f, 0.85f}, {0.0f, 0.85f}},
                       24, kCharcoal),
                 alongZ());
-    mesh.append(cylinder(0.63f, 0.63f, 0.05f, 20, srgb(0x14151C)), place({0.0f, 0.0f, muzzle - 0.61f}) * alongZ());
-    for (float z : {-0.25f, 1.15f, muzzle - 0.85f})
-        mesh.append(cylinder(0.92f, 0.92f, 0.2f, 24, kBrass), place({0.0f, 0.0f, z}) * alongZ());
-    mesh.append(ellipsoid(glm::vec3(0.3f), 12, kBrass), place({0.0f, 0.0f, -1.3f}));
+    for (float z : {-0.45f, 0.6f})
+        mesh.append(cylinder(0.92f, 0.92f, 0.16f, 24, kBrass), place({0.0f, 0.0f, z}) * alongZ());
+    // Rings that hold the barrels together, open in the middle.
+    for (float z : {0.5f * muzzle + 0.35f, muzzle - 0.45f}) {
+        mesh.append(lathe({{0.7f, z - 0.12f}, {0.86f, z - 0.12f}, {0.92f, z}, {0.86f, z + 0.12f}, {0.7f, z + 0.12f}, {0.7f, z - 0.12f}}, 24, kBrass), alongZ());
+    }
+    // Rods along the bundle, ammunition drum and belt feed.
+    appendPair(mesh, cylinder(0.08f, 0.08f, muzzle - 0.9f, 8, kSteel), place({0.83f, 0.0f, 0.5f}) * alongZ());
     mesh.append(cylinder(0.24f, 0.24f, 2.1f, 10, kSteel), place({1.05f, 0.0f, 0.0f}, {0.0f, 0.0f, 90.0f}));
+    mesh.append(cylinder(0.62f, 0.62f, 0.95f, 18, kDarkRed), place({0.0f, 1.2f, -0.45f}) * alongZ());
+    mesh.append(cylinder(0.3f, 0.3f, 1.1f, 12, kBrass), place({0.0f, 1.2f, -0.52f}) * alongZ());
+    return mesh;
+}
+
+MeshData gunBarrels()
+{
+    constexpr int kBarrels = 6;
+    const float muzzle = kMuzzle.z;
+    MeshData mesh;
+    mesh.append(cylinder(0.2f, 0.2f, muzzle - 1.0f, 10, kIron), place({0.0f, 0.0f, 0.7f}) * alongZ());
+    for (int i = 0; i < kBarrels; ++i) {
+        const float a = glm::two_pi<float>() * static_cast<float>(i) / kBarrels;
+        mesh.append(lathe({{0.0f, 0.7f}, {0.17f, 0.7f}, {0.17f, muzzle - 0.25f}, {0.2f, muzzle - 0.2f}, {0.2f, muzzle}, {0.11f, muzzle}, {0.11f, muzzle - 0.3f}, {0.0f, muzzle - 0.3f}},
+                          10, kSteel),
+                    place({0.45f * std::cos(a), 0.45f * std::sin(a), 0.0f}) * alongZ());
+    }
     return mesh;
 }
 

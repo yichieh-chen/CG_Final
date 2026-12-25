@@ -97,7 +97,8 @@ void testAllModels()
         {"turretBarrel", models::turretBarrel, 1500},
         {"treasure", models::treasure, 1500},
         {"buoy", models::buoy, 1500},
-        {"cannonball", models::cannonball, 500},
+        {"gunBarrels", models::gunBarrels, 1500},
+        {"bullet", models::bullet, 500},
         {"lighthouse", [] { return models::lighthouse({}); }, 3000},
         {"short lighthouse", [] { return models::lighthouse({12.0f, 2.5f, 3}); }, 3000},
     };

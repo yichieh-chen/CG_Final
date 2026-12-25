@@ -16,7 +16,7 @@ struct IslandSite {
 };
 
 // Meshes that gameplay may place without knowing about rendering.
-enum class ModelId { SeaMonster, BossHead, Treasure, Buoy, Cannonball, TurretBase, TurretBarrel, Marker, Count };
+enum class ModelId { SeaMonster, BossHead, Treasure, Buoy, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker, Count };
 
 struct Prop {
     ModelId model = ModelId::Buoy;

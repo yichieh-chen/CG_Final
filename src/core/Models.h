@@ -53,16 +53,16 @@ MeshData caboose();
 MeshData bogie();                                  // wheels for a 5 unit gauge, origin on the rail plane
 MeshData rider(float handsUp);                     // seated, origin at the hips; 0 = hands down, 1 = hands up
 constexpr glm::vec3 kTurretPivot{0.0f, 1.8f, 0.0f}; // where the barrel's origin goes on the base
-constexpr glm::vec3 kMuzzle{0.0f, 0.0f, 3.6f};     // on the barrel
+constexpr glm::vec3 kMuzzle{0.0f, 0.0f, 4.0f};     // on the barrel
 MeshData turretBase();
 MeshData turretBarrel();                           // points along +Z, pitches around the origin
+MeshData gunBarrels();                             // the bundle inside it, spins around +Z
 
 // Enemies and pickups. level = number of subdivision steps from the control cage.
 MeshData seaMonster(int level);                    // about 10 units tall, waterline at y = 0
 MeshData bossHead(int level);                      // about 35 units tall
 MeshData treasure();                               // stands on y = 0
 MeshData buoy();                                   // waterline at y = 0
-constexpr float kCannonballRadius = 0.6f;
-MeshData cannonball();
+MeshData bullet();                                 // white tracer, flies along +Z
 
 } // namespace models

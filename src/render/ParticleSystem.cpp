@@ -176,7 +176,7 @@ void ParticleSystem::sparks(const glm::vec3& position, const glm::vec3& directio
     }
 }
 
-void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color)
+void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color, float chipSize)
 {
     for (int i = 0; i < count; ++i) {
         Particle* p = spawn(Kind::Chip);
@@ -189,7 +189,7 @@ void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, c
         p->colorEnd = p->colorStart;
         p->glow = 1.0f;
         p->life = random(0.7f, 1.5f);
-        p->radius = random(0.35f, 0.6f);
+        p->radius = chipSize * random(0.35f, 0.6f);
         p->gravity = 0.7f * kGravity;
         p->drag = 0.5f;
         p->reportsWaterHit = i % 4 == 0;

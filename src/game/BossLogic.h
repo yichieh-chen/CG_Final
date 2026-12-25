@@ -42,7 +42,7 @@ public:
     void start(World& world);
     void stop(World& world); // gives back the track that existed at start()
     Events update(World& world, const GameInput& input, float swell, float dt);
-    Hit hit(const glm::vec3& position, float radius, int damage);
+    Hit hit(const glm::vec3& position, float radius, float damage);
 
     State state() const { return m_state; }
     float stateTime() const { return m_stateTime; }

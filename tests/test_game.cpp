@@ -33,7 +33,7 @@ struct Round {
 // Stands in for the real boss, which needs OpenGL: a ball in the sea that moves when the train is far away.
 struct FakeBoss {
     glm::vec3 center{0.0f};
-    int health = 16;
+    float health = 16.0f;
 };
 
 Round play(const std::string& trackFile, int cars, Player player, std::uint32_t seed)
@@ -65,7 +65,7 @@ Round play(const std::string& trackFile, int cars, Player player, std::uint32_t 
             }
             link.center = boss.center;
             link.radius = 10.0f;
-            link.hit = [&](const glm::vec3& p, float radius, int damage) {
+            link.hit = [&](const glm::vec3& p, float radius, float damage) {
                 if (glm::distance(p, boss.center) > 10.0f + radius)
                     return false;
                 boss.health -= damage;
@@ -77,7 +77,7 @@ Round play(const std::string& trackFile, int cars, Player player, std::uint32_t 
         if (player == Player::Bot)
             input = aimBotInput(rules, camera.eye(), link.center);
         rules.step(world, water, input, link, kDt);
-        if (boss.health <= 0)
+        if (boss.health <= 0.0f)
             rules.bossDefeated();
         camera.update(Turret::pivot(rules.gunCar()), rules.gunCar(), input.aim.direction, rules.terrain(), false, kDt);
 
@@ -160,7 +160,7 @@ void testBallistics()
         const ballistics::Motion shell{from, ballistics::kShellSpeed * s->direction, ballistics::kShellGravity};
         CHECK(glm::distance(shell.at(s->time), to) < 0.1f);
     }
-    CHECK(!ballistics::solve(from, {900.0f, 0.0f, 0.0f}));
+    CHECK(!ballistics::solve(from, {9000.0f, 0.0f, 0.0f}));
 
     const ballistics::Motion ink{{80.0f, 10.0f, 0.0f}, {-20.0f, 15.0f, 10.0f}, 16.0f};
     const ballistics::Solution lead = ballistics::intercept(from, ink);

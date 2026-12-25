@@ -4,7 +4,7 @@
 
 #include <memory>
 
-enum class Sound { Cannon, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose, Count };
+enum class Sound { Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose, Count };
 
 // Synthesised sounds and music; needs no audio files. When the machine has no
 // audio device every call is silently ignored, so callers never have to check.

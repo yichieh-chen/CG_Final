@@ -25,8 +25,8 @@ public:
     // Appends its props and dynamic meshes to context.world; the caller clears those lists first.
     StepResult update(GameContext& context, const GameInput& input, float dt);
 
-    // Tests a cannonball; returns true when it hit and was used up.
-    bool hit(GameContext& context, const glm::vec3& position, float radius, int damage);
+    // Tests a bullet; returns true when it hit and was used up.
+    bool hit(GameContext& context, const glm::vec3& position, float radius, float damage);
 
     float healthFraction() const;              // 0..1
     bool trackBroken() const;
@@ -46,6 +46,7 @@ private:
     glm::vec3 m_tentacleHome{0.0f}; // where the boss was when they grew
     float m_effectTimer = 0.0f;
     float m_flash = 0.0f;    // after a hit
+    float m_hurtSoundIn = 0.0f; // bullets hit faster than it can cry out
     float m_eyesOpen = 0.0f; // 0..1
     bool m_lastRing = false; // the ripples that end the fight
     Rng m_random{5};

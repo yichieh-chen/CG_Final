@@ -26,7 +26,7 @@ public:
     static constexpr float kMonsterScale = 1.5f;
     static constexpr float kTreasureScale = 2.2f;
     static constexpr float kInkRadius = 1.9f;
-    static constexpr float kShellScale = 1.6f;
+    static constexpr int kMonsterHealth = 12; // bullets
     static constexpr float kMonsterRadius = 8.0f;
 
     struct Monster {
@@ -42,7 +42,7 @@ public:
         float attackIn = 0.0f;
         float flash = 0.0f;       // 1 right after a hit
         float dissolve = 0.0f;
-        int health = 3;
+        int health = kMonsterHealth;
 
         glm::vec3 center() const { return position + glm::vec3(0.0f, 7.0f, 0.0f); }
         bool alive() const { return state != State::Dying && state != State::Leaving; }
@@ -72,7 +72,7 @@ public:
 
     // What the rules must know about the boss, which lives in its own class.
     struct BossLink {
-        std::function<bool(const glm::vec3& position, float radius, int damage)> hit;
+        std::function<bool(const glm::vec3& position, float radius, float damage)> hit;
         std::optional<glm::vec3> center; // lets the gun aim at it
         float radius = 0.0f;
         bool weak = false;               // its weak spot is open, so hits are worth more
@@ -101,7 +101,7 @@ public:
     float energy() const { return m_energy; }         // 0..1
     bool dashing() const { return m_dashing; }
     int combo() const { return m_combo; }
-    int multiplier() const { return 1 + std::min(m_combo / 4, 4); }
+    int multiplier() const { return 1 + std::min(m_combo / 15, 4); }
     float comboTime() const;                          // 0..1 until the combo ends
     float accuracy() const;                           // 0..1
     int treasuresTaken() const { return m_treasuresTaken; }

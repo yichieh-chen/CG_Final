@@ -112,6 +112,7 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
         growTentacles();
 
     m_flash = std::max(m_flash - 5.0f * dt, 0.0f);
+    m_hurtSoundIn -= dt;
     m_eyesOpen += glm::clamp((m_logic.weakSpotsOpen() ? 1.0f : 0.0f) - m_eyesOpen, -5.0f * dt, 5.0f * dt);
     moveTentacles(context, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
@@ -334,21 +335,26 @@ void BossFight::addProps(World& world)
     }
 }
 
-bool BossFight::hit(GameContext& context, const glm::vec3& position, float radius, int damage)
+bool BossFight::hit(GameContext& context, const glm::vec3& position, float radius, float damage)
 {
     const BossLogic::Hit result = m_logic.hit(position, radius, damage);
     if (result == BossLogic::Hit::Miss)
         return false;
     const glm::vec3 outward = glm::normalize(position - m_logic.home() - glm::vec3(0.0f, 15.0f, 0.0f) + glm::vec3(0.0f, 0.01f, 0.0f));
     if (result == BossLogic::Hit::WeakSpot) {
-        m_flash = 1.0f;
-        context.particles.shatter(position, 2.0f, 24, kFin * 1.5f);
-        context.particles.explosion(position, 1.4f);
-        context.audio.playAt(Sound::MonsterHurt, position);
+        m_flash = std::max(m_flash, 0.6f);
+        context.particles.shatter(position, 2.0f, 9, kFin * 1.5f);
+        context.particles.sparks(position, outward, 5);
     } else {
         m_flash = std::max(m_flash, 0.15f);
-        context.particles.sparks(position, outward, 14);
-        context.audio.playAt(Sound::MonsterHurt, position, 0.35f);
+        context.particles.sparks(position, outward, 5);
+    }
+    if (m_hurtSoundIn <= 0.0f) {
+        const bool weak = result == BossLogic::Hit::WeakSpot;
+        m_hurtSoundIn = weak ? 0.3f : 0.45f;
+        if (weak)
+            context.particles.explosion(position, 1.4f);
+        context.audio.playAt(Sound::MonsterHurt, position, weak ? 1.0f : 0.35f);
     }
     return true;
 }

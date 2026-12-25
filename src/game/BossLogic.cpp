@@ -25,7 +25,7 @@ constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
 constexpr float kDyingTime = 5.5f;
 
-constexpr float kMaxHealth = 24.0f; // hits on a weak spot with damage 1
+constexpr float kMaxHealth = 24.0f; // damage on the weak spots
 constexpr float kBodyShare = 0.2f;
 
 constexpr float kSunk = -48.0f; // hides the whole head
@@ -607,7 +607,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
     return events;
 }
 
-BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, int damage)
+BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float damage)
 {
     if (m_state == State::Inactive || m_state == State::Dying || m_health <= 0.0f)
         return Hit::Miss;
@@ -621,7 +621,7 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, int damag
         return Hit::Miss;
 
     const bool weak = onWeakSpot && weakSpotsOpen();
-    m_health -= static_cast<float>(damage) * (weak ? 1.0f : kBodyShare);
+    m_health -= damage * (weak ? 1.0f : kBodyShare);
     // Each phase shows at least one attack before it can end.
     const float phaseEnd = kMaxHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
     if (m_health <= phaseEnd) {

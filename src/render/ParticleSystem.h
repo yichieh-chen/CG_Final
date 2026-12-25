@@ -27,7 +27,7 @@ public:
     void explosion(const glm::vec3& position, float size);
     void sparks(const glm::vec3& position, const glm::vec3& direction, int count);
     // Square chips from a body that breaks into pixels; call every step with a small count.
-    void shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color);
+    void shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color, float chipSize = 1.0f);
 
     void update(float dt);
     // Between PostProcess::beginParticles() and finish(). sceneDepth must not be attached to

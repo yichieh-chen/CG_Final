@@ -442,13 +442,12 @@ MeshData buoy()
     return mesh;
 }
 
-MeshData cannonball()
+MeshData bullet()
 {
-    MeshData mesh = sphere(kCannonballRadius, 16, srgb(0x2B2F3A));
-    // A brass band keeps it visible against dark water.
-    mesh.append(lathe({{0.93f, -0.13f}, {1.05f, -0.1f}, {1.05f, 0.1f}, {0.93f, 0.13f}, {0.93f, -0.13f}}, 16, srgb(0xF2B233)),
-                glm::scale(glm::mat4(1.0f), glm::vec3(kCannonballRadius)));
-    return mesh;
+    MeshData mesh = lathe({{0.0f, -2.2f}, {0.12f, -1.4f}, {0.24f, 0.0f}, {0.26f, 0.8f}, {0.18f, 1.2f}, {0.0f, 1.4f}}, 10, glm::vec3(1.0f));
+    MeshData turned;
+    turned.append(mesh, alongZ());
+    return turned;
 }
 
 } // namespace models

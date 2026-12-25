@@ -61,6 +61,8 @@ private:
     float m_hitMarker = 0.0f;
     float m_damageFlash = 0.0f;
     float m_time = 0.0f;
+    float m_hurtSoundIn = 0.0f; // bullets hit faster than a monster can cry out
+    int m_shots = 0;
     int m_step = 0;
     std::uint32_t m_round = 0;
     int m_bestScore = 0;

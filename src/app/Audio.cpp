@@ -32,7 +32,7 @@ struct SoundTraits {
     float reach;         // distance at which positioned playback starts to get quieter
 };
 constexpr SoundTraits kTraits[] = {
-    {synth::cannon, 5, 1.0f, 0.06f, 60.0f},
+    {synth::gunshot, 5, 1.0f, 0.05f, 60.0f},
     {synth::explosion, 5, 1.5f, 0.08f, 80.0f},
     {synth::splash, 5, 0.6f, 0.12f, 50.0f},
     {synth::pickup, 4, 2.0f, 0.0f, 90.0f}, // stays in tune with the music
@@ -51,7 +51,7 @@ constexpr float kTrainReach = 45.0f;
 // Changes that the mixer picks up at the start of its next block.
 struct Command {
     enum class Type { Play, PlayAt, Listener } type = Type::Play;
-    Sound sound = Sound::Cannon;
+    Sound sound = Sound::Gunshot;
     float volume = 0.0f;
     float pitch = 1.0f;
     glm::vec3 position{0.0f};
@@ -114,7 +114,7 @@ struct Voice {
     bool active = false;
     bool stopping = false;
     bool positioned = false;
-    Sound sound = Sound::Cannon;
+    Sound sound = Sound::Gunshot;
     float volume = 0.0f;
     float pitch = 1.0f;
     double cursor = 0.0;

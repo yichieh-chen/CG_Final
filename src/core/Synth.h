@@ -11,7 +11,7 @@ constexpr int kSampleRate = 48000;
 using Buffer = std::vector<float>; // mono
 
 // One-shot effects, levelled against each other; they start and end at silence.
-Buffer cannon();
+Buffer gunshot(); // one round of the machine gun
 Buffer explosion();
 Buffer splash();
 Buffer pickup();

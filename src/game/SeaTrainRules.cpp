@@ -13,9 +13,11 @@ constexpr float kDashUse = 0.45f; // energy per second
 constexpr float kDashRecharge = 0.11f;
 constexpr float kDashStart = 0.25f; // least energy to begin a dash
 
-constexpr float kReloadTime = 0.3f;
-constexpr float kShellLife = 7.0f;
+constexpr float kReloadTime = 1.0f / 12.0f;
+constexpr float kSpread = 0.009f; // radians, about
+constexpr float kShellLife = 3.0f;
 constexpr float kShellRadius = 1.0f;
+constexpr float kBossDamage = 0.25f; // of one bullet
 constexpr float kTreasureRadius = 5.0f;
 constexpr float kInkHitRadius = 3.8f;
 constexpr float kFarAim = 320.0f;
@@ -226,11 +228,14 @@ void SeaTrainRules::updateGun(const World& world, const GameInput& input, const 
     m_reload -= dt;
     const bool wanted = (input.fire || input.firePressed) && !input.mouseOverUi && !boss.holdFire;
     const glm::vec3 muzzle = m_turret.muzzle(car);
-    // In a tunnel the ball would only hit the hill.
-    if (!wanted || m_reload > 0.0f || ending() || m_terrain.solid(muzzle) || world.track.length() <= 0.0f)
+    // In a tunnel the bullets would only hit the hill.
+    if (!wanted || m_reload > 0.0f || ending() || m_terrain.solid(muzzle) || world.track.length() <= 0.0f) {
+        m_reload = std::max(m_reload, 0.0f);
         return;
-    m_reload = kReloadTime;
-    const glm::vec3 direction = m_turret.direction(car);
+    }
+    m_reload += kReloadTime; // keeps the rate exact although steps do not divide it evenly
+    const glm::vec3 scatter(m_rng.range(-1.0f, 1.0f), m_rng.range(-1.0f, 1.0f), m_rng.range(-1.0f, 1.0f));
+    const glm::vec3 direction = glm::normalize(m_turret.direction(car) + kSpread * scatter);
     m_shells.push_back({{muzzle, ballistics::kShellSpeed * direction, ballistics::kShellGravity}, 0.0f});
     m_turret.kick();
     ++m_shotsFired;
@@ -292,9 +297,9 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
                 return true;
             }
         }
-        if (boss.hit && boss.hit(now, kShellRadius, 1)) {
+        if (boss.hit && boss.hit(now, kShellRadius, kBossDamage)) {
             ++m_shotsHit;
-            award(Event::Type::BossHit, now, boss.weak ? 80 : 20);
+            award(Event::Type::BossHit, now, boss.weak ? 20 : 5);
             return true;
         }
         if (now.y < kWaterLevel) {
@@ -315,11 +320,11 @@ void SeaTrainRules::hitMonster(Monster& monster, const glm::vec3& shellVelocity)
     const glm::vec3 direction = glm::normalize(shellVelocity);
     const glm::vec3 spot = monster.center() - 0.7f * kMonsterRadius * direction;
     monster.flash = 1.0f;
-    monster.tilt = 0.45f;
+    monster.tilt = std::min(monster.tilt + 0.12f, 0.45f);
     const glm::vec2 flat(direction.x, direction.z);
-    monster.push = 11.0f * flat / std::max(glm::length(flat), 0.1f);
+    monster.push = 4.0f * flat / std::max(glm::length(flat), 0.1f);
     if (--monster.health > 0) {
-        award(Event::Type::MonsterHit, spot, 50, direction);
+        award(Event::Type::MonsterHit, spot, 12, direction);
         return;
     }
     monster.state = Monster::State::Dying;

@@ -15,6 +15,8 @@ namespace {
 
 constexpr glm::vec3 kMonsterColor{0.27f, 0.08f, 0.55f};
 constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
+constexpr glm::vec3 kTracerColor{1.0f, 0.62f, 0.16f};
+constexpr glm::vec3 kCaseColor{0.95f, 0.55f, 0.12f};
 constexpr float kBossRadius = 13.0f;
 constexpr float kWeakSpotRadius = 7.0f;
 
@@ -83,6 +85,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
         return;
     World& world = context.world;
     m_time += dt;
+    m_hurtSoundIn -= dt;
     ++m_step;
     m_aim = input.aim.direction;
     world.props.clear();
@@ -136,7 +139,7 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
         if (prop.model == ModelId::BossHead)
             m_bossHead = glm::vec3(prop.transform * glm::vec4(0.0f, 19.0f, 4.0f, 1.0f));
     }
-    link.hit = [this, &context](const glm::vec3& p, float radius, int damage) { return m_boss.hit(context, p, radius, damage); };
+    link.hit = [this, &context](const glm::vec3& p, float radius, float damage) { return m_boss.hit(context, p, radius, damage); };
     link.holdFire = m_boss.capturingMouse();
     link.dying = m_boss.healthFraction() <= 0.0f;
     link.weak = !m_boss.trackBroken() && m_boss.hint();
@@ -191,18 +194,22 @@ void SeaTrainMode::playEvents(GameContext& context)
             }
             break;
         case Type::Shot:
-            particles.sparks(p, event.direction, 10);
-            particles.steamPuff(p + 0.8f * event.direction, 9.0f * event.direction, 0.8f);
-            audio.playAt(Sound::Cannon, p, 0.8f);
+            ++m_shots;
+            particles.sparks(p, event.direction, 3);
+            particles.shatter(Turret::pivot(m_rules.gunCar()) + glm::vec3(0.0f, 0.6f, 0.0f), 0.5f, 1, kCaseColor, 0.3f); // the empty case
+            if (m_shots % 4 == 0)
+                particles.steamPuff(p + 0.5f * event.direction, 7.0f * event.direction, 0.45f);
+            audio.playAt(Sound::Gunshot, p, 0.7f);
             break;
         case Type::ShellSplash:
-            ripple(p, 3.0f, -3.2f);
-            particles.splash(p, 1.5f);
-            audio.playAt(Sound::Splash, p, 0.8f);
+            ripple(p, 2.2f, -1.6f);
+            particles.splash(p, 0.7f);
+            if (m_shots % 3 == 0)
+                audio.playAt(Sound::Splash, p, 0.3f);
             break;
         case Type::ShellExploded:
-            particles.explosion(p, 1.8f);
-            audio.playAt(Sound::Explosion, p, 0.6f);
+            particles.sparks(p, glm::vec3(0.0f, 1.0f, 0.0f), 6);
+            particles.steamPuff(p, glm::vec3(0.0f, 3.0f, 0.0f), 0.6f);
             break;
         case Type::TreasureTaken:
             particles.shatter(p, 2.0f, 40, {1.0f, 0.62f, 0.08f});
@@ -215,10 +222,13 @@ void SeaTrainMode::playEvents(GameContext& context)
             audio.playAt(Sound::Splash, p);
             break;
         case Type::MonsterHit:
-            particles.explosion(p, 1.6f);
-            particles.shatter(p, 1.5f, 14, kMonsterColor);
+            particles.sparks(p, -event.direction, 5);
+            particles.shatter(p, 1.2f, 5, kMonsterColor);
             m_hitMarker = 1.0f;
-            audio.playAt(Sound::MonsterHurt, p);
+            if (m_hurtSoundIn <= 0.0f) {
+                m_hurtSoundIn = 0.3f;
+                audio.playAt(Sound::MonsterHurt, p);
+            }
             break;
         case Type::MonsterBeaten:
             particles.explosion(p, 2.6f);
@@ -255,8 +265,7 @@ void SeaTrainMode::playEvents(GameContext& context)
             audio.play(Sound::Whistle, 0.8f);
             break;
         case Type::BossHit:
-            particles.explosion(p, 2.0f);
-            m_hitMarker = 1.0f;
+            m_hitMarker = 1.0f; // BossFight::hit() shows the rest
             break;
         case Type::TrainFell:
             m_damageFlash = 1.0f;
@@ -281,10 +290,6 @@ void SeaTrainMode::playEvents(GameContext& context)
 void SeaTrainMode::emitTrails(GameContext& context)
 {
     ParticleSystem& particles = context.particles;
-    if (m_step % 2 == 0) {
-        for (const SeaTrainRules::Projectile& shell : m_rules.shells())
-            particles.steamPuff(shell.motion.position, glm::vec3(0.0f), 0.3f);
-    }
     if (m_step % 3 == 0) {
         for (const SeaTrainRules::Projectile& ink : m_rules.ink())
             particles.shatter(ink.motion.position, 0.8f, 1, kInkColor);
@@ -314,8 +319,25 @@ void SeaTrainMode::addProps(World& world) const
     add(ModelId::TurretBase, m_rules.turret().baseMatrix(m_rules.gunCar()));
     add(ModelId::TurretBarrel, m_rules.turret().barrelMatrix(m_rules.gunCar()));
 
-    for (const SeaTrainRules::Projectile& shell : m_rules.shells())
-        add(ModelId::Cannonball, glm::scale(glm::translate(identity, shell.motion.position), glm::vec3(SeaTrainRules::kShellScale)));
+    add(ModelId::GunBarrels, m_rules.turret().barrelsMatrix(m_rules.gunCar()));
+    const auto pointAlong = [&](const glm::vec3& position, const glm::vec3& direction) {
+        const glm::vec3 side = std::abs(direction.y) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : up;
+        return glm::inverse(glm::lookAt(position, position - direction, side)); // +Z along the direction
+    };
+    const float flash = m_rules.turret().recoil();
+    if (flash > 0.35f) {
+        const float size = flash * (0.8f + 0.35f * std::sin(2.4f * static_cast<float>(m_shots)));
+        const glm::mat4 muzzle = pointAlong(m_rules.turret().muzzle(m_rules.gunCar()), m_rules.turret().direction(m_rules.gunCar()));
+        const glm::mat4 star = glm::rotate(muzzle, 1.3f * static_cast<float>(m_shots), glm::vec3(0.0f, 0.0f, 1.0f));
+        add(ModelId::Marker, glm::scale(glm::translate(star, {0.0f, 0.0f, 1.0f}), size * glm::vec3(0.6f, 0.6f, 2.0f)), glm::vec4(3.0f, 2.2f, 1.0f, 1.0f)).emissive = true;
+        add(ModelId::Marker, glm::scale(star, size * glm::vec3(1.7f, 0.3f, 0.35f)), glm::vec4(2.4f, 1.2f, 0.3f, 1.0f)).emissive = true;
+        add(ModelId::Marker, glm::scale(star, size * glm::vec3(0.3f, 1.7f, 0.35f)), glm::vec4(2.4f, 1.2f, 0.3f, 1.0f)).emissive = true;
+    }
+
+    for (const SeaTrainRules::Projectile& shell : m_rules.shells()) {
+        const glm::mat4 m = pointAlong(shell.motion.position, glm::normalize(shell.motion.velocity));
+        add(ModelId::Bullet, glm::scale(m, {1.5f, 1.5f, 1.8f}), glm::vec4(2.2f * kTracerColor, 1.0f)).emissive = true;
+    }
     for (const SeaTrainRules::Projectile& ink : m_rules.ink()) {
         const float wobble = 0.12f * std::sin(14.0f * ink.age);
         const glm::vec3 size = SeaTrainRules::kInkRadius * glm::vec3(1.0f + wobble, 1.0f - wobble, 1.0f + wobble);

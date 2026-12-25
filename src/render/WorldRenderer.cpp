@@ -140,9 +140,10 @@ WorldRenderer::WorldRenderer(const World& world)
     const auto model = [this](ModelId id) -> Mesh& { return m_models[static_cast<size_t>(id)]; };
     model(ModelId::Treasure) = Mesh(models::treasure());
     model(ModelId::Buoy) = Mesh(models::buoy());
-    model(ModelId::Cannonball) = Mesh(models::cannonball());
+    model(ModelId::Bullet) = Mesh(models::bullet());
     model(ModelId::TurretBase) = Mesh(models::turretBase());
     model(ModelId::TurretBarrel) = Mesh(models::turretBarrel());
+    model(ModelId::GunBarrels) = Mesh(models::gunBarrels());
     model(ModelId::Marker) = Mesh(models::sphere(1.0f, 20, glm::vec3(1.0f)));
 
     buildSites(world);

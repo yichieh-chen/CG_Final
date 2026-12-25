@@ -216,7 +216,7 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
         for (int i = 0; i < 3; ++i) {
             const ImVec2 dot(p.position.x + static_cast<float>(i - 1) * 15.0f * c.u, p.position.y);
             c.list->AddCircleFilled(dot, 7.0f * c.u, kInk, 16);
-            c.list->AddCircleFilled(dot, 4.6f * c.u, i < monster.health ? kRed : kDark, 16);
+            c.list->AddCircleFilled(dot, 4.6f * c.u, 4 * i < monster.health ? kRed : kDark, 16);
         }
     }
     for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {

@@ -127,24 +127,23 @@ Buffer rollingNoise()
 
 } // namespace
 
-Buffer cannon()
+Buffer gunshot()
 {
-    Buffer buffer = silence(1.1f);
+    Buffer buffer = silence(0.3f);
     Rng rng(1);
-    Phase boom;
+    Phase thump;
     Filter blast;
-    Filter tail;
     OnePole crack;
     for (std::size_t i = 0; i < buffer.size(); ++i) {
         const float t = timeOf(i);
         const float x = noise(rng);
-        const float y = 0.75f * strike(t, 0.002f, 0.1f) * boom.sine(46.0f + 130.0f * std::exp(-t / 0.045f))
-            + 2.6f * strike(t, 0.001f, 0.1f) * blast.step(x, 420.0f + 3400.0f * std::exp(-t / 0.035f), 0.7f).low
-            + 0.8f * strike(t, 0.0005f, 0.006f) * crack.high(x, OnePole::coefficient(1500.0f))
-            + 1.1f * strike(t, 0.05f, 0.2f) * tail.step(x, 480.0f, 0.6f).band;
-        buffer[i] = std::tanh(1.8f * y);
+        const float y = 0.9f * strike(t, 0.001f, 0.03f) * thump.sine(75.0f + 160.0f * std::exp(-t / 0.018f))
+            + 2.4f * strike(t, 0.0008f, 0.028f) * blast.step(x, 700.0f + 4200.0f * std::exp(-t / 0.012f), 0.7f).low
+            + 0.7f * strike(t, 0.0005f, 0.004f) * crack.high(x, OnePole::coefficient(1800.0f));
+        buffer[i] = std::tanh(1.7f * y);
     }
-    finish(buffer, 0.3f);
+    addStruck(buffer, 0.022f, 1650.0f, 0.1f, {{1.0f, 1.0f, 0.012f}, {1.47f, 0.6f, 0.009f}}); // the bolt
+    finish(buffer, 0.18f);
     return buffer;
 }
 

@@ -66,7 +66,7 @@ struct Player {
         if (!boss.trackBroken()) {
             brokenFor = 0.0f;
             if (step % 20 == 0 && boss.weakSpotsOpen())
-                CHECK(boss.hit(glm::vec3(boss.headTransform() * glm::vec4(BossLogic::kMouth, 1.0f)), 0.6f, 1) == BossLogic::Hit::WeakSpot);
+                CHECK(boss.hit(glm::vec3(boss.headTransform() * glm::vec4(BossLogic::kMouth, 1.0f)), 0.6f, 1.0f) == BossLogic::Hit::WeakSpot);
             return input;
         }
         brokenFor += kDt;
@@ -293,17 +293,17 @@ void testHits()
 {
     World world = makeWorld("archipelago");
     BossLogic boss;
-    CHECK(boss.hit({0.0f, 0.0f, 0.0f}, 0.6f, 1) == BossLogic::Hit::Miss);
+    CHECK(boss.hit({0.0f, 0.0f, 0.0f}, 0.6f, 1.0f) == BossLogic::Hit::Miss);
     boss.start(world);
     for (int step = 0; step < 60 * 6; ++step)
         boss.update(world, {}, 0.0f, kDt);
     CHECK(boss.healthFraction() == 1.0f);
     const auto mouth = [&] { return glm::vec3(boss.headTransform() * glm::vec4(BossLogic::kMouth, 1.0f)); };
-    CHECK(boss.hit(boss.home() + glm::vec3(0.0f, 70.0f, 0.0f), 0.6f, 1) == BossLogic::Hit::Miss);
-    CHECK(boss.hit(mouth(), 0.6f, 1) == BossLogic::Hit::Body);
+    CHECK(boss.hit(boss.home() + glm::vec3(0.0f, 70.0f, 0.0f), 0.6f, 1.0f) == BossLogic::Hit::Miss);
+    CHECK(boss.hit(mouth(), 0.6f, 1.0f) == BossLogic::Hit::Body);
     // However hard it is hit, a phase does not end before its attack.
     for (int i = 0; i < 100; ++i)
-        boss.hit(mouth(), 0.6f, 5);
+        boss.hit(mouth(), 0.6f, 5.0f);
     CHECK(boss.phase() == 0);
     CHECK(boss.healthFraction() > 0.6f);
 }

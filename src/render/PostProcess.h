@@ -1,0 +1,65 @@
+#pragma once
+
+#include "gfx/Framebuffer.h"
+#include "gfx/Shader.h"
+#include "render/RenderTypes.h"
+
+// Values match the DASH_* constants in assets/shaders/post_final.frag.
+enum class DashStyle { SpeedLines = 0, RadialBlur = 1, ChromaticWarp = 2 };
+
+struct PostSettings {
+    bool outline = true;
+    int outlineWidth = 2;                     // pixels
+    glm::vec3 outlineColor{0.05f, 0.03f, 0.08f}; // linear
+    float outlineStrength = 0.9f;
+    float outlineFadeStart = 120.0f;          // distance from the eye
+    float outlineFadeEnd = 450.0f;
+
+    bool bloom = true;
+    float bloomThreshold = 1.0f;
+    float bloomStrength = 0.6f;
+
+    bool dash = true;
+    DashStyle dashStyle = DashStyle::SpeedLines;
+    float dashStrength = 0.0f;                // 0..1
+
+    bool tonemap = true;
+    float exposure = 1.0f;
+};
+
+// Owns the HDR scene framebuffer and turns it into the final picture:
+//   begin(), sky + opaque + water, beginParticles(), particles, finish()
+class PostProcess {
+public:
+    PostProcess();
+    ~PostProcess();
+    PostProcess(const PostProcess&) = delete;
+    PostProcess& operator=(const PostProcess&) = delete;
+
+    // Binds and clears the scene framebuffer. Colour 0 is linear HDR, colour 1 is the world
+    // normal * 0.5 + 0.5 with a = outline strength, normally 1. Every shader that draws here must write both.
+    void begin(int width, int height);
+    // Draws the outlines, then leaves a framebuffer bound that has the scene colour but no
+    // depth attachment, so that depth() may be sampled. Skip it when there are no particles.
+    void beginParticles(const FrameContext& frame, const PostSettings& settings);
+    // Draws the result into the default framebuffer.
+    void finish(const FrameContext& frame, const PostSettings& settings);
+
+    const Texture& depth() const { return m_scene.depth(); }
+    const Texture& normals() const { return m_scene.color(1); }
+
+private:
+    void drawBloom(const PostSettings& settings);
+
+    Shader m_outlineShader;
+    Shader m_brightShader;
+    Shader m_blurShader;
+    Shader m_finalShader;
+    Framebuffer m_scene;
+    Framebuffer m_bloom[2];
+    GLuint m_colorOnly = 0;
+    bool m_particlesBegun = false;
+};
+
+// Constants with which a shader turns window depth into distance along the view axis.
+glm::vec4 depthToViewConstants(const glm::mat4& projection);

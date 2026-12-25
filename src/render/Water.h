@@ -45,9 +45,10 @@ public:
     // During the main pass, after opaque objects, into the bound framebuffer.
     void draw(const FrameContext& frame);
 
-    // Bound by the scene shader; area is kRippleHalfSize around the origin, u along x and v along z.
-    // Red = light on the sea floor relative to a flat surface: 1 everywhere when caustics are off, up to
-    // about 8 where rays meet. Points above the floor should first follow the refracted sun ray down.
+    // Bound by the scene shader; covers focusArea() of the camera, u along x and v along z.
+    // Red = light relative to a flat surface: 1 everywhere when caustics are off, up to about 8 where
+    // rays meet. It is stored where the light enters the water, so a point below the surface first
+    // follows the refracted sun ray up.
     const Texture& causticsTexture() const;
     // Ripple state: r = height, g = previous height.
     const Texture& rippleTexture() const;

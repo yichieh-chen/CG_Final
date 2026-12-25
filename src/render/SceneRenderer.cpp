@@ -1,6 +1,7 @@
 #include "render/SceneRenderer.h"
 
 #include "core/Frustum.h"
+#include "render/FocusArea.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -349,8 +350,8 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
 
     s.set("uUseCaustics", caustics ? 1 : 0);
     s.set("uCaustics", kCausticsUnit);
-    s.set("uCausticsHalfSize", kRippleHalfSize);
-    s.set("uSeaFloorY", kSeaFloorY);
+    const FocusArea lit = focusArea(frame.camera);
+    s.set("uCausticsArea", glm::vec3(lit.center, lit.halfSize));
     if (caustics)
         caustics->bind(kCausticsUnit);
 

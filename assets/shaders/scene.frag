@@ -32,8 +32,7 @@ uniform float uShadowTexelWorld;
 
 uniform bool uUseCaustics;
 uniform sampler2D uCaustics;
-uniform float uCausticsHalfSize;
-uniform float uSeaFloorY;
+uniform vec3 uCausticsArea; // centre x and z, half size
 
 uniform sampler2D uRockNormal;
 
@@ -143,6 +142,35 @@ vec3 headlight(vec3 albedo, vec3 n)
     return albedo * uHeadlightColor * texture(uHeadlightCookie, uv).r * falloff * facing;
 }
 
+// The web of light that the waves cast on everything below the surface.
+vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
+{
+    // The map stores light by the place where it entered the water: go back up along the ray.
+    // That also draws the lines over the sides of rocks and supports. The index of water is fixed here:
+    // another one on the slider moves the web as a whole.
+    vec3 ray = refract(-uSunDirection, vec3(0.0, 1.0, 0.0), 1.0 / 1.33);
+    vec2 entry = vWorldPosition.xz - ray.xz * (vWorldPosition.y / ray.y);
+    vec2 offset = (entry - uCausticsArea.xy) / uCausticsArea.z;
+    vec2 uv = offset * 0.5 + 0.5;
+    float light = texture(uCaustics, uv).r; // 1 = as under a flat surface
+    float around = textureLod(uCaustics, uv, log2(float(textureSize(uCaustics, 0).x) / uCausticsArea.z)).r; // mean over 2 units
+
+    float depth = -vWorldPosition.y;
+    float reach = smoothstep(0.1, 0.6, depth) * exp(-0.05 * depth);
+    reach *= 1.0 - smoothstep(0.80, 0.97, max(abs(offset.x), abs(offset.y)));
+    reach *= smoothstep(0.05, 0.30, dot(n, -ray)) * mix(0.12, 1.0, shadow);
+
+    float aa = clamp(fwidth(light), 0.05, 1.0);
+    float glow = smoothstep(1.15 - 0.5 * aa, 1.15 + 0.5 * aa, light);
+    // Only where rays really meet: the broad bright patches of a long swell stay in the glow.
+    float edge = max(1.45, 1.35 * around);
+    float line = smoothstep(edge - 0.5 * aa, edge + 0.5 * aa, light);
+    // The light of the lines is missing between them. Flat tones instead of dots keep the web readable.
+    color = mix(color, albedo * vec3(0.78, 0.50, 0.55), 0.75 * reach);
+    color = mix(color, albedo * vec3(1.20, 0.80, 0.62) + vec3(0.22, 0.10, 0.07), 0.8 * reach * glow);
+    return mix(color, vec3(2.1, 1.75, 1.05), reach * line);
+}
+
 void main()
 {
     float margin = 1.0;
@@ -172,14 +200,8 @@ void main()
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
         if (uMaterial == MATERIAL_METAL)
             color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4);
-        if (uUseCaustics && vWorldPosition.y < 0.0) {
-            vec2 uv = vWorldPosition.xz / (2.0 * uCausticsHalfSize) + 0.5;
-            float depth = vWorldPosition.y / uSeaFloorY;
-            float fade = smoothstep(0.0, 0.08, depth) * mix(1.0, 0.45, clamp(depth, 0.0, 1.0));
-            float inside = all(lessThan(abs(uv - 0.5), vec2(0.5))) ? 1.0 : 0.0;
-            float facing = smoothstep(0.0, 0.4, n.y);
-            color += vec3(1.0, 0.62, 0.30) * (0.15 + albedo) * max(texture(uCaustics, uv).r - 1.05, 0.0) * 0.9 * fade * inside * facing * mix(0.3, 1.0, shadow);
-        }
+        if (uUseCaustics && vWorldPosition.y < 0.0)
+            color = applyCaustics(color, albedo, n, shadow);
         color += headlight(albedo, n);
     }
 

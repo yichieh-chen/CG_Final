@@ -86,12 +86,14 @@ void main()
         reflection = uUnderwater == 1 ? WATER_DEEP : skyAt(reflected);
     }
 
-    // Refraction.
-    vec3 bent = refract(ray, normal, eta);
+    // Refraction. The finest chop would tear the lines of light on the bottom to shreds: bend by less of it.
+    vec2 calm = broad.yz + 0.4 * detail.yz;
+    vec3 bent = refract(ray, side * normalize(vec3(-calm.x, 1.0, -calm.y)), eta);
     if (dot(bent, bent) < 0.5)
         bent = ray;
     vec3 transmitted;
     float shore = 0.0;
+    float murk = 1.0; // 0 where the bottom shows clearly
     if (uSceneRefraction == 1) {
         // Find where the bent ray meets the scene, starting from the straight one.
         vec3 straight = scenePoint(uv);
@@ -112,7 +114,8 @@ void main()
             float depth = max(vWorld.y - hit.y, 0.0);
             float path = depth / steepness;
             vec3 body = mix(WATER_SHALLOW, WATER_DEEP, smoothstep(0.0, 16.0, depth));
-            transmitted = mix(transmitted, body, 1.0 - exp(-0.09 * path - 0.05 * depth));
+            murk = 1.0 - exp(-0.035 * path - 0.003 * depth * depth);
+            transmitted = mix(transmitted, body, murk);
             float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vWorld.xz * 0.15));
             // The distance term keeps foam off wave faces with nothing close behind them.
             float gap = max(vWorld.y - straight.y, 0.2 * distance(straight, vWorld));
@@ -125,7 +128,9 @@ void main()
         transmitted = mix(skyAt(vec3(bent.x, -bent.y, bent.z)), WATER_DEEP, 0.7);
     }
 
-    vec3 color = mix(transmitted, reflection, uUnderwater == 1 ? mirror : 0.12 + 0.75 * mirror);
+    // Over a clear bottom the reflection holds back, so that the light on it can be seen from low cameras too.
+    float share = (0.12 + 0.75 * mirror) * mix(0.55, 1.0, smoothstep(0.1, 0.6, murk));
+    vec3 color = mix(transmitted, reflection, uUnderwater == 1 ? mirror : share);
 
     if (uUnderwater == 0) {
         // Dots in the troughs, a flat band on the crests.

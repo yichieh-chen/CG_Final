@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -41,16 +42,17 @@ public:
     struct Levels {
         float raised = 0.0f;
         float cut = 0.0f;
+        float bed = 0.0f;     // distance from the edge of the level track bed; negative on it
         bool changed = false; // here or a short way off
     };
     using Line = std::array<glm::vec2, 2>;
 
     virtual ~GroundEdit() = default;
-    // natural is the ground without a track. The ground may jump along faces(); side is a
-    // point off the face that tells which of the two levels is asked for.
-    virtual Levels levels(const glm::vec2& p, float natural, const glm::vec2& side) const = 0;
-    virtual float bedDistance(const glm::vec2& p, const glm::vec2& side) const = 0; // from the edge of the level track bed; negative on it
+    // The ground may jump along these lines. The zones on both sides of one are different.
     virtual const std::vector<Line>& faces() const = 0;
+    virtual std::uint32_t zone(const glm::vec2& p) const = 0; // of a point that is not on a face
+    // natural is the ground without a track, zone tells which side of a face is asked for.
+    virtual Levels levels(const glm::vec2& p, float natural, std::uint32_t zone) const = 0;
 };
 // The mesh of the island with those changes. Only triangles near them are built again.
 MeshData reshapeIsland(const Island& island, const GroundEdit& edit);
@@ -72,8 +74,8 @@ struct TunnelShape {
     float crown() const { return springing + halfWidth; }
     float wallTop(float x) const { return parapet - rake * std::max(std::abs(x) - shoulder, 0.0f); }
 };
-// How far the wall must reach to both sides to disappear in the ground in front of it.
-float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground);
+// How far the wall must reach to one side (-1 or 1) to disappear in the ground in front of it.
+float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side);
 // Arch, side blocks, wall and coping. Stands in the plane z = 0, faces +Z and continues
 // into the ground. roll turns the arch, but not the wall, for a track that leans.
 MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed);

@@ -112,17 +112,13 @@ glm::vec3 varied(const glm::vec3& color, Rng& rng)
 
 } // namespace
 
-float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground)
+float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side)
 {
     constexpr float kStep = 0.5f;
-    float reach = shape.halfWidth + shape.ring + 0.4f;
-    for (const float side : {-1.0f, 1.0f}) {
-        float x = reach;
-        while (x < shape.shoulder + (shape.parapet - shape.floor) / shape.rake && shape.wallTop(x) > ground(side * x) - 0.3f)
-            x += kStep;
-        reach = std::max(reach, x);
-    }
-    return reach;
+    float x = shape.halfWidth + shape.ring + 0.4f;
+    while (x < shape.shoulder + (shape.parapet - shape.floor) / shape.rake && shape.wallTop(x) > ground(side * x) - 0.3f)
+        x += kStep;
+    return x;
 }
 
 MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed)
@@ -135,7 +131,7 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
     const glm::vec2 center = onArch({0.0f, shape.springing});
     const float inner = shape.halfWidth - 0.12f; // covers the edge of the brickwork
     const float outer = shape.halfWidth + shape.ring;
-    const float reach = portalReach(shape, ground);
+    const float left = -portalReach(shape, ground, -1.0f), right = portalReach(shape, ground, 1.0f);
 
     // The arch: wedges around the centre, the keystone longer and further out than the others.
     const int stones = std::max(shape.stones | 1, 3);
@@ -174,7 +170,7 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
 
     // The wall: courses of blocks, cut off along its sloping top and around the opening.
     float lowest = shape.floor;
-    for (float x = -reach; x <= reach; x += 0.5f)
+    for (float x = left; x <= right; x += 0.5f)
         lowest = std::min(lowest, ground(x));
     lowest -= kBuried;
     const float slopeLength = std::sqrt(1.0f + shape.rake * shape.rake);
@@ -184,8 +180,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
     const int firstCourse = static_cast<int>(std::floor((lowest - shape.floor) / shape.courseHeight));
     for (int course = firstCourse; shape.floor + shape.courseHeight * static_cast<float>(course) < shape.parapet; ++course) {
         const float low = shape.floor + shape.courseHeight * static_cast<float>(course), high = low + shape.courseHeight;
-        float x = -reach - rng.range(0.0f, shape.blockLength);
-        while (x < reach) {
+        float x = left - rng.range(0.0f, shape.blockLength);
+        while (x < right) {
             const float next = x + shape.blockLength * rng.range(0.75f, 1.25f);
             const float middle = 0.5f * (x + next);
             const float nearGround = std::min({ground(x), ground(middle), ground(next)});
@@ -201,6 +197,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
                 const glm::vec2 local(glm::dot(p, across), glm::dot(p, upward));
                 const glm::vec2 away = local.y > 0.0f ? glm::normalize(p) : (local.x < 0.0f ? -across : across);
                 block = clip(block, -away, -glm::dot(away, center) - hidden);
+            } else if (std::abs(middle) < hidden) { // the threshold leans with the track
+                block = clip(block, upward, shape.floor - 0.1f);
             }
             block = simplified(block);
             if (block.size() < 3 || areaOf(block) < 0.1f)
@@ -223,12 +221,11 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
             addStone(mesh, inset({a - 0.25f * over, b - 0.25f * over, b + 0.5f * over, a + 0.5f * over}, kJoint), -0.8f, 1.05f, varied(kArchStone, rng));
         }
     };
-    const glm::vec2 end(reach, shape.wallTop(reach));
     cope({-shape.shoulder, shape.parapet}, {shape.shoulder, shape.parapet});
-    cope({-end.x, end.y}, {-shape.shoulder, shape.parapet});
-    cope({shape.shoulder, shape.parapet}, end);
-    for (const float side : {-1.0f, 1.0f}) {
-        const glm::vec2 p(side * end.x, end.y);
+    cope({left, shape.wallTop(left)}, {-shape.shoulder, shape.parapet});
+    cope({shape.shoulder, shape.parapet}, {right, shape.wallTop(right)});
+    for (const float x : {left, right}) {
+        const glm::vec2 p(x, shape.wallTop(x));
         addStone(mesh, {p + glm::vec2(-1.0f, -2.6f), p + glm::vec2(1.0f, -2.6f), p + glm::vec2(1.0f, 0.75f), p + glm::vec2(-1.0f, 0.75f)}, -1.0f, 1.3f, varied(kArchStone, rng));
     }
     return mesh;

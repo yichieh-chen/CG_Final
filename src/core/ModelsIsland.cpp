@@ -8,10 +8,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <tuple>
-#include <unordered_map>
+#include <utility>
 
 namespace models {
 
@@ -257,25 +258,67 @@ glm::vec3 surfaceColor(const Triangle& triangle, const Corner& corner, float bas
     return glm::mix(dry, kDeepSand, glm::clamp(-y / baseDepth, 0.0f, 1.0f));
 }
 
+// Numbers keys in the order in which they first appear. An open hash table, because the
+// ground is built again for every step in which a control point is dragged.
 template <size_t N>
-struct FloatsHash {
-    size_t operator()(const std::array<float, N>& values) const
+class Numbering {
+public:
+    using Key = std::array<float, N>;
+
+    Numbering() : m_slots(1024, kFree) {}
+
+    // The number of the key, and whether it is a new one.
+    std::pair<std::uint32_t, bool> add(const Key& key)
+    {
+        if (4 * m_keys.size() > 3 * m_slots.size())
+            grow();
+        size_t slot = slotOf(key);
+        for (; m_slots[slot] != kFree; slot = (slot + 1) & (m_slots.size() - 1)) {
+            if (m_keys[m_slots[slot]] == key)
+                return {m_slots[slot], false};
+        }
+        m_slots[slot] = static_cast<std::uint32_t>(m_keys.size());
+        m_keys.push_back(key);
+        return {m_slots[slot], true};
+    }
+
+private:
+    static constexpr std::uint32_t kFree = 0xFFFFFFFFu;
+
+    size_t slotOf(const Key& key) const
     {
         std::uint32_t hash = 2166136261u;
-        for (const float value : values) {
+        for (const float value : key) {
+            const float number = value + 0.0f; // one kind of zero, as the comparison knows only one
             std::uint32_t bits = 0;
-            std::memcpy(&bits, &value, sizeof(bits));
+            std::memcpy(&bits, &number, sizeof(bits));
             hash = (hash ^ bits) * 16777619u;
             hash ^= hash >> 15;
         }
-        return hash;
+        return hash & (m_slots.size() - 1);
     }
+    void grow()
+    {
+        m_slots.assign(2 * m_slots.size(), kFree);
+        for (size_t i = 0; i < m_keys.size(); ++i) {
+            size_t slot = slotOf(m_keys[i]);
+            while (m_slots[slot] != kFree)
+                slot = (slot + 1) & (m_slots.size() - 1);
+            m_slots[slot] = static_cast<std::uint32_t>(i);
+        }
+    }
+
+    std::vector<Key> m_keys;
+    std::vector<std::uint32_t> m_slots; // their number is a power of two
 };
 
 // Turns triangles of ground into coloured mesh triangles.
 class GroundPainter {
 public:
-    GroundPainter(const IslandParams& params, MeshData& mesh) : m_params(params), m_mesh(mesh) {}
+    GroundPainter(const IslandParams& params, MeshData& mesh)
+        : m_params(params), m_mesh(mesh), m_firstVertex(static_cast<std::uint32_t>(mesh.vertices.size()))
+    {
+    }
 
     // bed is positive on the track bed.
     Corner corner(const glm::vec3& p, const glm::vec3& normal, float bed) const
@@ -301,23 +344,23 @@ private:
     void emit(const Corner& c, const glm::vec3& color)
     {
         const glm::vec3& p = c.position;
-        const auto [it, inserted] = m_known.emplace(std::array<float, 6>{p.x, p.y, p.z, color.r, color.g, color.b},
-                                                    static_cast<std::uint32_t>(m_mesh.vertices.size()));
-        if (inserted)
+        const auto [number, isNew] = m_known.add({p.x, p.y, p.z, color.r, color.g, color.b});
+        if (isNew)
             m_mesh.vertices.push_back({p, c.normal, glm::vec2(p.x, p.z) * 0.1f, color});
-        m_mesh.indices.push_back(it->second);
+        m_mesh.indices.push_back(m_firstVertex + number);
     }
 
     const IslandParams& m_params;
     MeshData& m_mesh;
     std::vector<Triangle> m_pieces;
-    std::unordered_map<std::array<float, 6>, std::uint32_t, FloatsHash<6>> m_known;
+    Numbering<6> m_known;
+    std::uint32_t m_firstVertex = 0;
 };
 
 // A corner of the ground while it is being reshaped.
 struct Site {
     glm::vec3 position; // y is the natural height until the ground has been moved
-    float bed = 0.0f;   // GroundEdit::bedDistance()
+    float bed = 0.0f;    // GroundEdit::Levels::bed
     float excess = 0.0f; // how much higher the raised ground is than the cut
     std::int64_t gridVertex = -1;
 
@@ -416,6 +459,17 @@ MeshData reshapeIsland(const Island& island, const GroundEdit& edit)
     const MeshData& ground = grid.ground;
     const size_t triangleCount = ground.indices.size() / 3;
 
+    // Every corner belongs to about six triangles, so the levels are kept. They are the same for all
+    // triangles of a zone.
+    Numbering<3> places;
+    std::vector<GroundEdit::Levels> known;
+    const auto levelsAt = [&](const glm::vec3& p, std::uint32_t zone) -> const GroundEdit::Levels& {
+        const auto [number, isNew] = places.add({p.x, p.z, static_cast<float>(zone)});
+        if (isNew)
+            known.push_back(edit.levels(planar(p), p.y, zone));
+        return known[number];
+    };
+
     // Triangles with a changed corner get a new shape. Their neighbours are built again as well,
     // because their normals change; the corners beyond keep position and normal and join the old mesh.
     enum : char { kUntouched, kMoved, kBent };
@@ -423,7 +477,7 @@ MeshData reshapeIsland(const Island& island, const GroundEdit& edit)
     bool any = false;
     for (size_t i = 0; i < state.size(); ++i) {
         const glm::vec3& p = ground.vertices[i].position;
-        if (edit.levels(planar(p), p.y, planar(p)).changed) {
+        if (levelsAt(p, edit.zone(planar(p))).changed) {
             state[i] = kMoved;
             any = true;
         }
@@ -444,6 +498,13 @@ MeshData reshapeIsland(const Island& island, const GroundEdit& edit)
     mesh.indices.reserve(island.mesh.indices.size());
     std::vector<SiteTriangle> moved;
     std::vector<SiteTriangle> pieces;
+    const auto forLevels = [&](const auto& use) {
+        for (SiteTriangle& piece : pieces) {
+            const std::uint32_t zone = edit.zone(planar(piece[0].position + piece[1].position + piece[2].position) / 3.0f);
+            for (Site& s : piece)
+                use(s, levelsAt(s.position, zone));
+        }
+    };
     for (size_t t = 0; t < triangleCount; ++t) {
         const std::uint32_t* c = corners(t);
         if (state[c[0]] == kUntouched && state[c[1]] == kUntouched && state[c[2]] == kUntouched) {
@@ -460,58 +521,54 @@ MeshData reshapeIsland(const Island& island, const GroundEdit& edit)
         pieces.assign(1, triangle);
         for (const GroundEdit::Line& face : edit.faces())
             splitTriangles(pieces, [&face](const Site& a, const Site& b) { return crossing(planar(a.position), planar(b.position), face); });
-        const auto sideOf = [](const SiteTriangle& piece) { return planar(piece[0].position + piece[1].position + piece[2].position) / 3.0f; };
-        for (SiteTriangle& piece : pieces) {
-            const glm::vec2 side = sideOf(piece);
-            for (Site& s : piece)
-                s.bed = edit.bedDistance(planar(s.position), side);
-        }
+        forLevels([](Site& s, const GroundEdit::Levels& levels) { s.bed = levels.bed; });
         splitTriangles(pieces, [](const Site& a, const Site& b) {
             return (a.bed > 0.0f) == (b.bed > 0.0f) ? -1.0f : std::clamp(a.bed / (a.bed - b.bed), 0.05f, 0.95f);
         });
-        for (SiteTriangle& piece : pieces) {
-            const glm::vec2 side = sideOf(piece);
-            for (Site& s : piece) {
-                const GroundEdit::Levels levels = edit.levels(planar(s.position), s.position.y, side);
-                s.excess = levels.raised - levels.cut;
-            }
-        }
+        forLevels([](Site& s, const GroundEdit::Levels& levels) { s.excess = levels.raised - levels.cut; });
         splitTriangles(pieces, [](const Site& a, const Site& b) {
             return (a.excess > 0.0f) == (b.excess > 0.0f) ? -1.0f : std::clamp(a.excess / (a.excess - b.excess), 0.05f, 0.95f);
         });
-        for (SiteTriangle& piece : pieces) {
-            const glm::vec2 side = sideOf(piece);
-            for (Site& s : piece) {
-                const GroundEdit::Levels levels = edit.levels(planar(s.position), s.position.y, side);
-                s.excess = levels.raised - levels.cut;
-                s.position.y = std::min(levels.raised, levels.cut);
-            }
-        }
+        forLevels([](Site& s, const GroundEdit::Levels& levels) {
+            s.excess = levels.raised - levels.cut;
+            s.position.y = std::min(levels.raised, levels.cut);
+        });
         moved.insert(moved.end(), pieces.begin(), pieces.end());
     }
 
     // Smooth normals over the new ground. The two levels at a face have different positions, so it stays sharp.
-    std::unordered_map<std::array<float, 3>, glm::vec3, FloatsHash<3>> normals;
-    const auto key = [](const glm::vec3& p) { return std::array<float, 3>{p.x, p.y, p.z}; };
+    Numbering<3> points;
+    std::vector<std::uint32_t> pointOf;
+    std::vector<glm::vec3> normals;
     for (const SiteTriangle& piece : moved) {
         const glm::vec3 n = glm::cross(piece[1].position - piece[0].position, piece[2].position - piece[0].position);
-        for (const Site& s : piece)
-            normals[key(s.position)] += n;
+        for (const Site& s : piece) {
+            const auto [number, isNew] = points.add({s.position.x, s.position.y, s.position.z});
+            if (isNew)
+                normals.emplace_back(0.0f);
+            normals[number] += n;
+            pointOf.push_back(number);
+        }
     }
     GroundPainter painter(grid.params, mesh);
-    for (const SiteTriangle& piece : moved) {
+    std::vector<Corner> finished(normals.size());
+    std::vector<char> isFinished(normals.size(), 0);
+    for (size_t t = 0; t < moved.size(); ++t) {
         Triangle triangle;
         for (size_t j = 0; j < 3; ++j) {
-            const Site& s = piece[j];
-            glm::vec3 normal;
-            if (s.gridVertex >= 0 && state[static_cast<size_t>(s.gridVertex)] == kUntouched) {
-                normal = ground.vertices[static_cast<size_t>(s.gridVertex)].normal;
-            } else {
-                normal = normals[key(s.position)];
+            const Site& s = moved[t][j];
+            const std::uint32_t point = pointOf[3 * t + j];
+            if (!isFinished[point]) {
+                isFinished[point] = 1;
+                glm::vec3 normal = normals[point];
                 const float length = glm::length(normal);
                 normal = length > 1e-12f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+                if (s.gridVertex >= 0 && state[static_cast<size_t>(s.gridVertex)] == kUntouched)
+                    normal = ground.vertices[static_cast<size_t>(s.gridVertex)].normal;
+                finished[point] = painter.corner(s.position, normal, -1.0f);
             }
-            triangle[j] = painter.corner(s.position, normal, s.excess > -0.3f ? -s.bed : -1.0f);
+            triangle[j] = finished[point];
+            triangle[j].masks[3] = s.excess > -0.3f ? -s.bed : -1.0f;
         }
         painter.paint(triangle);
     }

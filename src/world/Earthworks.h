@@ -51,9 +51,9 @@ public:
     float groundBefore(const Portal& portal, float x) const;
     float groundBehind(const Portal& portal, float x) const;
 
-    Levels levels(const glm::vec2& p, float natural, const glm::vec2& side) const override;
-    float bedDistance(const glm::vec2& p, const glm::vec2& side) const override;
     const std::vector<Line>& faces() const override { return m_faces; }
+    std::uint32_t zone(const glm::vec2& p) const override; // a bit for every portal that it is behind
+    Levels levels(const glm::vec2& p, float natural, std::uint32_t zone) const override;
 
 private:
     struct Sample {
@@ -70,14 +70,27 @@ private:
         bool buried = false;  // the ground reaches the bed here
     };
 
+    // The track between two samples, seen from above, with what levels() needs of it.
+    struct Stretch {
+        size_t first = 0; // sample index
+        glm::vec2 from{0.0f};
+        glm::vec2 along{0.0f};
+        float perLength2 = 0.0f;
+        glm::vec2 level{0.0f}; // at both ends: of the bed, or of the hill over a tunnel
+        glm::vec2 half{0.0f};  // width of the bed at both ends
+        std::uint32_t hidden = 0; // in this zone: it lies in front of that portal
+        bool buried = false;
+    };
+
     void readTrack(const TrackSamples& track, const glm::vec3& origin);
     void findTunnels();
     void addPortal(size_t sample, bool atBegin);
-    void sortIntoCells();
+    void collectStretches();
     bool blocked(size_t sample) const; // another part of the track runs where the hill would be
-    bool isBehind(size_t portal, const glm::vec2& side) const;
+    bool isBehind(size_t portal, const glm::vec2& p) const;
+    Levels levelsAt(const glm::vec2& p, std::uint32_t zone) const;
     const Portal& portal(size_t index) const { return m_tunnels[index / 2].portals[index % 2]; }
-    const std::vector<int>& cellAt(const glm::vec2& p) const;
+    const std::vector<Stretch>& cellAt(const glm::vec2& p) const;
     size_t next(size_t i) const { return i + 1 < m_samples.size() ? i + 1 : 0; }
 
     models::TunnelShape m_shape;
@@ -88,9 +101,10 @@ private:
     std::vector<Tunnel> m_tunnels;
     std::vector<Line> m_faces;
 
-    // Open stretches (by the sample they start at) that come near each square of the map.
-    static constexpr float kCell = 14.0f;
+    std::vector<std::vector<Stretch>> m_vaults; // per tunnel
+    // Open stretches that come near each square of the map.
+    static constexpr float kCell = 8.0f;
     int m_cells = 0; // per side
-    std::vector<std::vector<int>> m_open;
-    std::vector<int> m_none;
+    std::vector<std::vector<Stretch>> m_open;
+    std::vector<Stretch> m_none;
 };

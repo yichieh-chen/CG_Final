@@ -128,8 +128,8 @@ void testBenchmark()
 
     CHECK(benchmark::framesPerRun(1.0, 11) == 360);
     CHECK(benchmark::framesPerRun(2000.0, 11) == 20);
-    const int frames = benchmark::framesPerRun(40.0, 11);
-    CHECK(40.0 * 11 * (frames + benchmark::kWarmUpFrames) <= 90000.0 && frames > 150);
+    const int frames = benchmark::framesPerRun(40.0, 12);
+    CHECK(40.0 * 12 * (frames + benchmark::kWarmUpFrames) <= 90000.0 && frames > 150);
 
     benchmark::Run on{"All tricks on", 100};
     on.gpu[0] = 4.0;
@@ -137,9 +137,9 @@ void testBenchmark()
     benchmark::Run off{"All tricks off", 100};
     off.gpu[0] = 6.0;
     off.triangles = 1234567.0;
-    const std::string report = benchmark::report({"Some GPU", "4.1", 1280, 720}, {on, off});
+    const std::string report = benchmark::report({"Some GPU", "4.1", 1280, 720}, {on, off, on});
     CHECK(report.find("Some GPU") != std::string::npos && report.find("1280 x 720") != std::string::npos);
-    CHECK(report.find("+50.0 %") != std::string::npos && report.find("1234567") != std::string::npos);
+    CHECK(report.find("+50.0 %") != std::string::npos && report.find("1234567") != std::string::npos && report.find("+0.0 %") != std::string::npos);
     // Every line of a table has the same width.
     size_t width = 0;
     for (size_t begin = 0; begin < report.size();) {

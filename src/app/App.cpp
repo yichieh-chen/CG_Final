@@ -252,7 +252,8 @@ void App::runBenchmark()
     m_view.controlPoints = false;
     m_showUi = false;
     const std::vector<PerformanceTrick> tricks = performanceTricks(s.sceneRenderer, s.water.settings, m_view);
-    const int runCount = static_cast<int>(tricks.size()) + 2;
+    const int trickCount = static_cast<int>(tricks.size());
+    const int runCount = trickCount + 3; // the last one repeats the first, to show the noise
 
     // Draws a run and measures all but its first frames. False when the user closes the window.
     const auto measure = [&](benchmark::Run& run) {
@@ -306,10 +307,18 @@ void App::runBenchmark()
     }
     std::vector<benchmark::Run> runs;
     for (int i = 0; i < runCount; ++i) {
-        const bool one = i > 0 && i <= static_cast<int>(tricks.size());
-        for (int k = 0; k < static_cast<int>(tricks.size()); ++k)
-            *tricks[static_cast<size_t>(k)].on = i <= static_cast<int>(tricks.size()) && k != i - 1;
-        benchmark::Run run{i == 0 ? "All tricks on" : one ? std::string("Without: ") + tricks[static_cast<size_t>(i - 1)].name : "All tricks off", frames};
+        const bool one = i > 0 && i <= trickCount;
+        const bool allOff = i == trickCount + 1;
+        for (int k = 0; k < trickCount; ++k)
+            *tricks[static_cast<size_t>(k)].on = !allOff && k != i - 1;
+        std::string name = "All tricks on";
+        if (one)
+            name = std::string("Without: ") + tricks[static_cast<size_t>(i - 1)].name;
+        else if (allOff)
+            name = "All tricks off";
+        else if (i > 0)
+            name += ", again";
+        benchmark::Run run{name, frames};
         std::fprintf(stderr, "Run %d of %d: %s, %d frames\n", i + 1, runCount, run.name.c_str(), frames);
         if (!measure(run))
             return;

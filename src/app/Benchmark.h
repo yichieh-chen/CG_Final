@@ -39,7 +39,8 @@ struct Machine {
     int height = 0;
 };
 
-// Text that is also a Markdown table. The first run is the one that the others are compared with.
+// Text that is also a Markdown table. The first run is the one that the others are compared with, and the last
+// one repeats it.
 std::string report(const Machine& machine, const std::vector<Run>& runs);
 
 } // namespace benchmark

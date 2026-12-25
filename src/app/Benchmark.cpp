@@ -95,6 +95,7 @@ std::string report(const Machine& machine, const std::vector<Run>& runs)
     text += table(rows);
     text += "\nAverages per frame. Frame: from one picture to the next. CPU: simulation and submission.\n"
             "GPU: sum of the passes below, from GL_TIME_ELAPSED queries. GPU change: compared with the first run.\n"
+            "The last run repeats the first one. Changes as small as its change are noise.\n"
             "Draw calls and triangles: shadow map, reflection, refraction, main scene, water and caustics.\n";
     if (!timed)
         return text;

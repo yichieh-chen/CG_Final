@@ -152,20 +152,24 @@ void WorldRenderer::buildSites(const World& world)
 {
     constexpr int kPalmKinds = 4;
     constexpr int kRockKinds = 3;
-    m_scenery.resize(kPalmKinds + kRockKinds);
+    m_palms.resize(kPalmKinds);
+    m_rocks.resize(kRockKinds);
     for (int i = 0; i < kPalmKinds; ++i) {
         models::PalmParams params;
         params.height = 9.0f + 2.2f * static_cast<float>(i);
         params.lean = 0.12f + 0.09f * static_cast<float>(i);
         params.fronds = 7 + i % 3;
         params.seed = static_cast<unsigned>(i + 1);
-        m_scenery[static_cast<size_t>(i)].mesh = Mesh(models::palm(params));
+        PalmGroup& group = m_palms[static_cast<size_t>(i)];
+        group.nearby.mesh = Mesh(models::palm(params));
+        params.coarse = true;
+        group.distant.mesh = Mesh(models::palm(params));
     }
     for (int i = 0; i < kRockKinds; ++i) {
         models::RockParams params;
         params.size = 2.4f + 0.9f * static_cast<float>(i);
         params.seed = static_cast<unsigned>(i + 1);
-        InstanceGroup& group = m_scenery[static_cast<size_t>(kPalmKinds + i)];
+        InstanceGroup& group = m_rocks[static_cast<size_t>(i)];
         group.mesh = Mesh(models::rock(params));
         group.material = Material::Rock;
     }
@@ -178,7 +182,7 @@ void WorldRenderer::buildSites(const World& world)
 
         std::minstd_rand rng(site.params.seed * 7919u + 1u);
         const float reach = site.params.radius;
-        const auto scatter = [&](int count, int firstKind, int kinds, float lowest, float highest, float maxSlope, float sink) {
+        const auto scatter = [&](int count, bool palms, int kinds, float lowest, float highest, float maxSlope, float sink) {
             for (int placed = 0, tries = 0; placed < count && tries < count * 60; ++tries) {
                 const float x = randomIn(rng, -reach, reach);
                 const float z = randomIn(rng, -reach, reach);
@@ -200,13 +204,13 @@ void WorldRenderer::buildSites(const World& world)
                 m = glm::rotate(m, randomIn(rng, 0.0f, 6.2831853f), glm::vec3(0.0f, 1.0f, 0.0f));
                 m = glm::scale(m, glm::vec3(randomIn(rng, 0.8f, 1.25f)));
                 const float shade = randomIn(rng, 0.85f, 1.1f);
-                const int kind = firstKind + static_cast<int>(rng() % static_cast<unsigned>(kinds));
-                m_scenery[static_cast<size_t>(kind)].instances.push_back({m, glm::vec4(shade, shade, shade, 1.0f)});
+                const size_t kind = static_cast<size_t>(rng() % static_cast<unsigned>(kinds));
+                (palms ? m_palms[kind].all : m_rocks[kind].instances).push_back({m, glm::vec4(shade, shade, shade, 1.0f)});
                 ++placed;
             }
         };
-        scatter(site.palms, 0, kPalmKinds, 1.5f, 0.6f * site.params.height, 0.6f, 0.3f);
-        scatter(site.rocks, kPalmKinds, kRockKinds, -4.0f, 2.0f, 2.0f, 0.4f);
+        scatter(site.palms, true, kPalmKinds, 1.5f, 0.6f * site.params.height, 0.6f, 0.3f);
+        scatter(site.rocks, false, kRockKinds, -4.0f, 2.0f, 2.0f, 0.4f);
 
         if (site.lighthouseHeight > 0.0f) {
             models::LighthouseParams params;
@@ -219,7 +223,7 @@ void WorldRenderer::buildSites(const World& world)
         }
     }
     m_tunnels.resize(world.sites.size());
-    for (InstanceGroup& group : m_scenery)
+    for (InstanceGroup& group : m_rocks)
         group.mesh.setInstances(group.instances);
 }
 
@@ -278,6 +282,31 @@ void WorldRenderer::loadCreatures(int detail)
     m_creatureDetail = detail;
 }
 
+void WorldRenderer::updateDetail(const glm::vec3& eye, bool enabled)
+{
+    constexpr float kFar = 130.0f;
+    constexpr float kMargin = 8.0f; // so that a tree near the limit does not flicker between the levels
+    for (PalmGroup& group : m_palms) {
+        const bool first = group.isDistant.empty();
+        group.isDistant.resize(group.all.size(), 0);
+        bool changed = first;
+        for (size_t i = 0; i < group.all.size(); ++i) {
+            const float limit = group.isDistant[i] ? kFar - kMargin : kFar + kMargin;
+            const char distant = enabled && glm::distance(glm::vec3(group.all[i].model[3]), eye) > limit;
+            changed = changed || distant != group.isDistant[i];
+            group.isDistant[i] = distant;
+        }
+        if (!changed) // leaving the buffers alone also keeps the cached shadows valid
+            continue;
+        group.nearby.instances.clear();
+        group.distant.instances.clear();
+        for (size_t i = 0; i < group.all.size(); ++i)
+            (group.isDistant[i] ? group.distant : group.nearby).instances.push_back(group.all[i]);
+        group.nearby.mesh.setInstances(group.nearby.instances);
+        group.distant.mesh.setInstances(group.distant.instances);
+    }
+}
+
 void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
 {
     RenderItem item;
@@ -318,7 +347,12 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     add(m_seaFloor, identity, Material::Terrain).castShadow = false;
     for (size_t i = 0; i < m_islandMeshes.size(); ++i)
         add(m_islandMeshes[i], glm::translate(identity, world.sites[i].position), Material::Terrain);
-    for (const InstanceGroup& group : m_scenery)
+    updateDetail(settings.eye, settings.levelOfDetail);
+    for (const PalmGroup& group : m_palms) {
+        addGroup(group.nearby, settings.instancing);
+        addGroup(group.distant, settings.instancing);
+    }
+    for (const InstanceGroup& group : m_rocks)
         addGroup(group, settings.instancing);
     for (size_t i = 0; i < m_lighthouses.size(); ++i) {
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);

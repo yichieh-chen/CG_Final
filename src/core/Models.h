@@ -30,7 +30,8 @@ Island island(const IslandParams& params);
 // Dunes that rise up to about one unit above y, never below it. Open underneath.
 MeshData seaFloor(float halfSize, float y, unsigned seed);
 
-struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; };
+// coarse gives the same tree with far fewer triangles, for use at a distance.
+struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; bool coarse = false; };
 MeshData palm(const PalmParams& params);           // L-system
 struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp

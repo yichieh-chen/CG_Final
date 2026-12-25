@@ -198,6 +198,7 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Shadows", &t.scene.shadows);
     ImGui::Checkbox("Frustum culling", &t.scene.frustumCulling);
     ImGui::Checkbox("Instancing", &t.view.instancing);
+    ImGui::Checkbox("Level of detail", &t.view.levelOfDetail);
     ImGui::SliderInt("Subdivision", &t.view.creatureDetail, 0, 3);
     int style = static_cast<int>(p.dashStyle);
     if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))

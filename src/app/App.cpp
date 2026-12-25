@@ -438,6 +438,7 @@ void App::render()
     s.sceneRenderer.setHeadlight(light);
 
     WorldViewSettings view = m_view;
+    view.eye = frame.camera.eye;
     const bool riding = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
     view.hideTrain = riding;
     view.controlPoints = m_view.controlPoints && !riding && !m_playing;

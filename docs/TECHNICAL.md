@@ -365,7 +365,7 @@ $a$ 從 0 增加到 1。$m<0$ 的立方體整塊消失，即將消失的立方�
 | 煙團 | 蒸汽、水霧、爆炸 | 圓形的邊緣加上起伏，內部使用半球法線和分階上色。先快速膨脹，再縮小消失。 |
 | 水滴 | 落水的水花 | 依速度拉長，落回水面時會激起真正的漣漪。 |
 | 火花 | 爆炸 | 使用加法混合，依速度拉長。 |
-| 碎片 | 像素碎裂 | 方形，分段縮小。 |
+| 碎片 | 像素碎裂、寶箱和被射掉的墨汁 | 方形，分段縮小。 |
 
 火花以外的粒子由遠到近排序。Fragment shader 自己比較場景深度，並在接近物件時淡出，所以煙團和地面的交界沒有明顯的切線。
 
@@ -385,6 +385,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 | --- | --- | --- |
 | Instancing | 同一種樹、岩石和枕木只用一次 draw call。 | 切換 `Instancing`。 |
 | 視錐剔除 | 用包圍球測試 6 個平面。反射和折射 pass 另外測試 clip plane。 | 切換 `Frustum culling`，並觀察 `culled`。 |
+| 細節層次（LOD） | 棕櫚樹有 984 和 276 個三角形的兩種模型，距離鏡頭約 130 單位時切換。變近和變遠的界線相差 16 單位，所以樹不會在邊界上閃爍。 | 切換 `Level of detail`，並觀察三角形數。 |
 | 靜態陰影快取 | 連續 20 個 frame 沒有改變的物件，只畫進另一張深度貼圖一次。之後每個 frame 複製這張貼圖，再加上移動中的物件。 | 火車停止時，draw call 會再減少。 |
 | 略過深水 | 水面不透明，所以鏡頭高於水面 8 單位時，主畫面不畫水面下 8 單位以下的部分。折射 pass 仍然會畫。 | 沒有開關。`SceneRenderer::skipDeepWater` 可以關閉。 |
 | 水面網格分塊剔除 | 352×352 格的水面分成 22×22 塊，只畫視錐內的部分。分塊也讓 GPU 更容易重複使用算過的頂點。 | 沒有開關。 |
@@ -458,7 +459,8 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 | Hack rendering 1 | Instancing | `src/gfx/Mesh.cpp` | 切換 `Instancing`。 |
 | Hack rendering 2 | 視錐剔除 | `src/core/Frustum.cpp`、`SceneRenderer::draw` | 切換 `Frustum culling`。 |
 | Hack rendering 3 | 靜態陰影快取 | `SceneRenderer::updateStaticShadows` | 停下火車，觀察 draw call。 |
-| Hack rendering 4 | 水面分塊剔除、略過深水、半解析度反射 | `src/render/IndexGrid.cpp`、`Water.cpp`、`SceneRenderer.cpp` | 見第 17 節的量測。 |
+| Hack rendering 4 | 棕櫚樹的 LOD | `WorldRenderer::updateDetail` | 把鏡頭拉遠，切換 `Level of detail`。 |
+| Hack rendering 5 | 水面分塊剔除、略過深水、半解析度反射 | `src/render/IndexGrid.cpp`、`Water.cpp`、`SceneRenderer.cpp` | 見第 17 節的量測。 |
 | NPR 1 | 分階上色和邊光 | `style.glsl` | 看物件的亮面和暗面。 |
 | NPR 2 | 陰影網點 | `style.glsl` | 靠近陰影面。 |
 | NPR 3 | 螢幕空間描邊 | `post_outline.frag` | 切換 `Ink outline`，調整 `Line width`。 |
@@ -495,7 +497,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 ## 20. 已知限制
 
 - 車頭燈沒有陰影，光線會穿過牆壁。
-- 棕櫚樹和岩石的群組不會逐一剔除，也沒有依距離降低細節（LOD）。
+- 棕櫚樹和岩石的群組不會逐一剔除，岩石也沒有依距離降低細節（LOD）。
 - 水面不會反射或折射粒子。
 - 反射和折射使用螢幕空間的近似。被擋住或在畫面外的物件不會出現，畫面邊緣可能稍微失真。
 - 漂浮的物件只跟著正弦波起伏，不會跟著漣漪移動。

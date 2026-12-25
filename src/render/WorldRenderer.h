@@ -12,6 +12,8 @@ struct WorldViewSettings {
     bool hideTrain = false;          // while riding, the locomotive would block the view
     bool adaptiveRails = true;
     int creatureDetail = 2;          // Loop subdivision steps, 0..3
+    bool levelOfDetail = true;       // simpler palms at a distance from the eye
+    glm::vec3 eye{0.0f};
     bool instancing = true;          // off: one draw call per tree, tie and rock, for comparison
 };
 
@@ -31,18 +33,27 @@ private:
         std::vector<Instance> instances;
         Material material = Material::Plain;
     };
+    // The same trees in two levels of detail; each instance is in exactly one of them.
+    struct PalmGroup {
+        InstanceGroup nearby;
+        InstanceGroup distant;
+        std::vector<Instance> all;
+        std::vector<char> isDistant;
+    };
 
     void buildSites(const World& world);
     void rebuildTrack(const World& world, bool adaptive);
     void rebuildTunnels(const World& world, size_t site);
     void loadCreatures(int detail);
+    void updateDetail(const glm::vec3& eye, bool enabled);
     void addGroup(const InstanceGroup& group, bool instancing);
 
     RenderList m_list;
     Mesh m_seaFloor;
     std::vector<models::Island> m_islands;
     std::vector<Mesh> m_islandMeshes;
-    std::vector<InstanceGroup> m_scenery;
+    std::vector<PalmGroup> m_palms;
+    std::vector<InstanceGroup> m_rocks;
     std::vector<Mesh> m_lighthouses;
     std::vector<glm::mat4> m_lighthouseTransforms;
     Mesh m_lamp;

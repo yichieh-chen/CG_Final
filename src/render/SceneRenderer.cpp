@@ -384,25 +384,3 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     if (clip)
         glDisable(GL_CLIP_DISTANCE0);
 }
-
-void SceneRenderer::selectInstances(const std::vector<Instance>& all, const Mesh& bounds, const PassView& view,
-                                    const std::vector<float>& maxDistances, std::vector<std::vector<Instance>>& levels)
-{
-    levels.resize(maxDistances.size());
-    for (std::vector<Instance>& level : levels)
-        level.clear();
-
-    const Frustum frustum(view.projection * view.view, view.clipPlane);
-    for (const Instance& instance : all) {
-        const BoundingSphere sphere = transformSphere(instance.model, bounds.boundsCenter(), bounds.boundsRadius());
-        const float distance = glm::distance(sphere.center, view.eye);
-        size_t level = 0;
-        while (level < maxDistances.size() && distance > maxDistances[level])
-            ++level;
-        if (level == maxDistances.size() || (frustumCulling && !frustum.intersectsSphere(sphere.center, sphere.radius))) {
-            ++m_stats.culled;
-            continue;
-        }
-        levels[level].push_back(instance);
-    }
-}

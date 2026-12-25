@@ -114,12 +114,14 @@ MeshData palm(const PalmParams& params)
             const glm::vec3 next = turtle.position + turtle.axes[2] * trunkStep;
             const float foot = segment == 0 ? 1.35f : 0.8f;
             mesh.append(tube({turtle.position - turtle.axes[2] * (0.12f * trunkStep), next},
-                             {trunkRadius * taper * foot, trunkRadius * taper * 1.12f}, 8, segment % 2 == 0 ? bark : barkDark));
+                             {trunkRadius * taper * foot, trunkRadius * taper * 1.12f}, params.coarse ? 4 : 8, segment % 2 == 0 ? bark : barkDark));
             turtle.position = next;
             ++segment;
             break;
         }
         case 'O': {
+            if (params.coarse)
+                break;
             const glm::vec3 out = -turtle.axes[1];
             mesh.append(ellipsoid(glm::vec3(0.036f * params.height), 7, nut),
                         place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
@@ -149,9 +151,10 @@ MeshData palm(const PalmParams& params)
             const float t = (static_cast<float>(section) + 0.6f) / kLeafSections;
             const float width = leafWidth * std::pow(std::sin(glm::pi<float>() * std::pow(t, 0.75f)), 0.7f) + 0.01f;
             const glm::vec3 step = turtle.axes[2] * (leafStep * stretch);
-            if (section > 0)
+            if (section > 0 && !params.coarse)
                 blade.push_back({turtle.position, turtle.axes[0], turtle.axes[1], width * 0.6f});
-            blade.push_back({turtle.position + step * 0.8f, turtle.axes[0], turtle.axes[1], width});
+            if (!params.coarse || section % 2 == 1) // plain edges, half the sections
+                blade.push_back({turtle.position + step * 0.8f, turtle.axes[0], turtle.axes[1], width});
             turtle.position += step;
             ++section;
             break;

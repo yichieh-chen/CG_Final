@@ -107,6 +107,7 @@ void testAllModels()
     }
     for (unsigned seed = 1; seed <= 12; ++seed) {
         shapes.push_back({"palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed}); }, 1500});
+        shapes.push_back({"coarse palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed, true}); }, 500});
         shapes.push_back({"rock", [seed] { return models::rock({4.0f, 0.05f * static_cast<float>(seed), seed}); }, 500});
         shapes.push_back({"island", [seed] { return models::island({15.0f + 5.0f * static_cast<float>(seed), 14.0f, 18.0f, seed, 96}).mesh; }, 25000});
     }

@@ -7,12 +7,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace {
 
 constexpr int kShadowSize = 2048;
 constexpr int kRockTextureSize = 256;
 constexpr int kCookieSize = 512;
+
+constexpr int kStillFrames = 20; // before a caster counts as standing still
+constexpr float kDeepWater = 8.0f; // deeper than any wave trough
 
 enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit };
 
@@ -180,11 +184,29 @@ glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, float& texelWorld)
     return glm::ortho(center.x - half, center.x + half, center.y - half, center.y + half, -boxHi.z - 1.0f, -boxLo.z + 1.0f) * view;
 }
 
+// Same key = same shadow. FNV-1a over what decides the shape.
+std::uint64_t casterKey(const RenderItem& item)
+{
+    std::uint64_t key = 14695981039346656037ull;
+    const auto add = [&key](std::uint32_t value) { key = (key ^ value) * 1099511628211ull; };
+    add(static_cast<std::uint32_t>(item.mesh->revision()));
+    add(static_cast<std::uint32_t>(item.mesh->revision() >> 32));
+    add(item.instanced ? 1u : 0u);
+    if (!item.instanced) {
+        std::uint32_t bits[16];
+        std::memcpy(bits, &item.model[0][0], sizeof(bits));
+        for (const std::uint32_t value : bits)
+            add(value);
+    }
+    return key;
+}
+
 } // namespace
 
 SceneRenderer::SceneRenderer()
     : m_sceneShader("scene.vert", "scene.frag"), m_shadowShader("shadow.vert", "shadow.frag"),
-      m_shadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), m_rockNormal(makeRockNormalTexture()),
+      m_shadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24),
+      m_staticShadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), m_rockNormal(makeRockNormalTexture()),
       m_headlightCookie(makeHeadlightCookie())
 {
     glBindTexture(GL_TEXTURE_2D, m_shadowMap.depth().id());
@@ -204,13 +226,63 @@ void SceneRenderer::drawItem(const RenderItem& item)
     m_stats.triangles += static_cast<long long>(item.mesh->triangleCount()) * (item.instanced ? item.mesh->instanceCount() : 1);
 }
 
+void SceneRenderer::drawCaster(const RenderItem& item)
+{
+    m_shadowShader.set("uDissolve", item.dissolve);
+    drawItem(item);
+}
+
+bool SceneRenderer::isCached(const RenderItem& item) const
+{
+    return item.dissolve == 0.0f && m_cachedCasters.count(casterKey(item)) > 0;
+}
+
+void SceneRenderer::updateStaticShadows(const std::vector<const RenderItem*>& casters)
+{
+    std::unordered_map<std::uint64_t, int> ages;
+    bool outdated = m_lightMatrix != m_staticLightMatrix;
+    for (const RenderItem* item : casters) {
+        if (item->dissolve > 0.0f)
+            continue;
+        const std::uint64_t key = casterKey(*item);
+        const auto known = m_casterAges.find(key);
+        const int age = known == m_casterAges.end() ? 0 : std::min(known->second + 1, kStillFrames);
+        ages[key] = age;
+        outdated = outdated || (age == kStillFrames && m_cachedCasters.count(key) == 0);
+    }
+    for (const std::uint64_t key : m_cachedCasters)
+        outdated = outdated || ages.count(key) == 0;
+    m_casterAges = std::move(ages);
+    if (!outdated)
+        return;
+
+    m_staticLightMatrix = m_lightMatrix;
+    m_cachedCasters.clear();
+    m_staticShadowMap.bind();
+    glClear(GL_DEPTH_BUFFER_BIT);
+    for (const RenderItem* item : casters) {
+        if (item->dissolve > 0.0f)
+            continue;
+        const std::uint64_t key = casterKey(*item);
+        if (m_casterAges[key] == kStillFrames) {
+            m_cachedCasters.insert(key);
+            drawCaster(*item);
+        }
+    }
+}
+
 void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext& frame)
 {
     if (!shadows)
         return;
     m_lightMatrix = fitLightMatrix(frame.sunDirection, m_shadowTexelWorld);
 
-    m_shadowMap.bind();
+    std::vector<const RenderItem*> casters;
+    for (const RenderItem& item : items) {
+        if (item.castShadow && item.mesh && !item.mesh->empty() && item.dissolve < 1.0f && !(item.instanced && item.mesh->instanceCount() == 0))
+            casters.push_back(&item);
+    }
+
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
@@ -218,15 +290,24 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     glEnable(GL_DEPTH_CLAMP); // casters outside the fitted box still cast
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 2.0f);
-    glClear(GL_DEPTH_BUFFER_BIT);
 
     m_shadowShader.use();
     m_shadowShader.set("uLightMatrix", m_lightMatrix);
-    for (const RenderItem& item : items) {
-        if (!item.castShadow || !item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0))
-            continue;
-        m_shadowShader.set("uDissolve", item.dissolve);
-        drawItem(item);
+    if (cacheStaticShadows) {
+        updateStaticShadows(casters);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_staticShadowMap.id());
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_shadowMap.id());
+        glBlitFramebuffer(0, 0, kShadowSize, kShadowSize, 0, 0, kShadowSize, kShadowSize, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        m_shadowMap.bind();
+    } else {
+        m_cachedCasters.clear();
+        m_casterAges.clear();
+        m_shadowMap.bind();
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    for (const RenderItem* item : casters) {
+        if (!isCached(*item))
+            drawCaster(*item);
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDisable(GL_DEPTH_CLAMP);
@@ -235,9 +316,12 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
 void SceneRenderer::draw(const RenderList& items, const PassView& view, const FrameContext& frame, const Texture* caustics)
 {
     const glm::mat4 viewProjection = view.projection * view.view;
-    const Frustum frustum(viewProjection, view.clipPlane);
+    glm::vec4 clipPlane = view.clipPlane;
+    if (skipDeepWater && clipPlane == glm::vec4(0.0f) && view.eye.y > kWaterLevel + kDeepWater)
+        clipPlane = glm::vec4(0.0f, 1.0f, 0.0f, kDeepWater - kWaterLevel);
+    const Frustum frustum(viewProjection, clipPlane);
     const bool ortho = view.projection[3][3] == 1.0f;
-    const bool clip = view.clipPlane != glm::vec4(0.0f);
+    const bool clip = clipPlane != glm::vec4(0.0f);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
@@ -251,7 +335,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.use();
     s.set("uView", view.view);
     s.set("uProjection", view.projection);
-    s.set("uClipPlane", view.clipPlane);
+    s.set("uClipPlane", clipPlane);
     s.set("uEye", view.eye);
     s.set("uViewBack", glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
     s.set("uOrtho", ortho ? 1 : 0);

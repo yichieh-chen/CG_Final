@@ -1,5 +1,6 @@
 #include "render/Water.h"
 
+#include "core/Frustum.h"
 #include "gfx/Mesh.h"
 #include "render/GlStateScope.h"
 #include "render/HeightMapSequence.h"
@@ -15,8 +16,15 @@
 namespace {
 
 constexpr int kSurfaceCells = 352;
-constexpr int kCausticCells = 400;
+constexpr int kCausticCells = 288;
+constexpr int kCellsPerTile = 16; // divides both grids
+constexpr float kCausticInterval = 1.0f / 31.0f; // seconds; the height maps change 30 times a second as well
 constexpr int kCausticSize = 1024;
+// Spacing of the surface grid: a * LINEAR + (1 - LINEAR) * a^POWER, for a from 0 at the origin to 1.
+// Cells grow slowly near the origin, where the track is, and fast towards the horizon.
+constexpr float kGridLinearPart = 0.34f;
+constexpr float kGridPower = 6.0f;
+constexpr float kHighestWave = 14.0f; // generous, for culling
 constexpr int kWaveCount = 6;
 constexpr float kPi = 3.14159265f;
 // The swell dies out where the grid gets too coarse to carry it.
@@ -63,6 +71,13 @@ const std::array<std::string, kWaveCount>& waveUniformNames()
     return names;
 }
 
+// Along one axis, from the grid coordinate -1..1 to world units; the same formula as in water.vert.
+float surfaceCoordinate(float u)
+{
+    const float a = std::abs(u);
+    return std::copysign(kWaterHalfSize * (kGridLinearPart * a + (1.0f - kGridLinearPart) * std::pow(a, kGridPower)), u);
+}
+
 // A camera below the surface looks at the water from its other side.
 bool isUnderwater(const WaterSettings& settings, const FrameContext& frame)
 {
@@ -107,8 +122,8 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
 struct Water::Impl {
     WaterSim ripples;
     HeightMapSequence heightMap;
-    IndexGrid surfaceGrid{kSurfaceCells};
-    IndexGrid causticGrid{kCausticCells};
+    IndexGrid surfaceGrid{kSurfaceCells, kCellsPerTile};
+    IndexGrid causticGrid{kCausticCells, kCellsPerTile};
     Framebuffer rawCaustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
     Framebuffer caustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
     Framebuffer reflection;
@@ -118,6 +133,7 @@ struct Water::Impl {
     Shader causticsBlurShader{"fullscreen.vert", "caustics_blur.frag"};
     const Texture* sky = nullptr;
     bool causticsLit = true; // false once the texture holds the neutral value
+    float causticsTime = -1.0f; // of the last update
 
     Impl();
     // Uniforms and textures of water_surface.glsl; units 0 and 1.
@@ -153,6 +169,10 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
 {
     if (!settings.caustics && !causticsLit)
         return;
+    const float age = frame.time - causticsTime;
+    if (settings.caustics && causticsLit && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
+        return;
+    causticsTime = frame.time;
     const GlStateScope restore;
     if (!settings.caustics) {
         caustics.bind();
@@ -253,7 +273,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
 
 void Water::draw(const FrameContext& frame)
 {
-    const Impl& impl = *m_impl;
+    Impl& impl = *m_impl;
     if (!impl.sky)
         throw std::logic_error("Water::setSky must be called before draw");
 
@@ -270,6 +290,8 @@ void Water::draw(const FrameContext& frame)
     impl.bindSurface(shader, settings, frame.time);
     shader.set("uGridCells", kSurfaceCells);
     shader.set("uHalfSize", kWaterHalfSize);
+    shader.set("uLinearPart", kGridLinearPart);
+    shader.set("uPower", kGridPower);
     const glm::mat4 viewProjection = camera.projection * camera.view;
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
@@ -296,7 +318,15 @@ void Water::draw(const FrameContext& frame)
         impl.refraction.color().bind(4);
         impl.refraction.depth().bind(5);
     }
-    impl.surfaceGrid.draw();
+
+    const Frustum frustum(viewProjection);
+    const int tiles = impl.surfaceGrid.tilesPerSide();
+    const auto edge = [tiles](int i) { return surfaceCoordinate(2.0f * static_cast<float>(i) / static_cast<float>(tiles) - 1.0f); };
+    impl.surfaceGrid.draw([&](int column, int row) {
+        const glm::vec3 lo(edge(column), -kHighestWave, edge(row));
+        const glm::vec3 hi(edge(column + 1), kHighestWave, edge(row + 1));
+        return frustum.intersectsSphere(0.5f * (lo + hi), 0.5f * glm::distance(lo, hi));
+    });
 }
 
 const Texture& Water::causticsTexture() const

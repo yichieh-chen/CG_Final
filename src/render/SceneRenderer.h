@@ -4,6 +4,11 @@
 #include "gfx/Shader.h"
 #include "render/RenderTypes.h"
 
+#include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
 struct SceneStats {
     int drawCalls = 0;
     int culled = 0;
@@ -27,6 +32,9 @@ public:
 
     bool frustumCulling = true;
     bool shadows = true;
+    bool cacheStaticShadows = true; // off: draw every caster into the shadow map each frame
+    // The water is opaque, so a main view from above needs nothing far below its surface.
+    bool skipDeepWater = true;
     glm::vec3 dissolveGlow{5.0f, 1.6f, 0.35f};
 
     void setHeadlight(const Headlight& light) { m_headlight = light; }
@@ -47,10 +55,18 @@ public:
 
 private:
     void drawItem(const RenderItem& item);
+    void drawCaster(const RenderItem& item);
+    // Brings the picture of the casters that stand still up to date.
+    void updateStaticShadows(const std::vector<const RenderItem*>& casters);
+    bool isCached(const RenderItem& item) const;
 
     Shader m_sceneShader;
     Shader m_shadowShader;
     Framebuffer m_shadowMap;
+    Framebuffer m_staticShadowMap;
+    glm::mat4 m_staticLightMatrix{0.0f};
+    std::unordered_map<std::uint64_t, int> m_casterAges; // frames that a caster has stayed the same, by casterKey()
+    std::unordered_set<std::uint64_t> m_cachedCasters;   // drawn into m_staticShadowMap
     Texture m_rockNormal;
     Texture m_headlightCookie;
     Headlight m_headlight;

@@ -4,6 +4,8 @@
 
 #include <glad/gl.h>
 
+#include <cstdint>
+
 struct Instance {
     glm::mat4 model{1.0f};
     glm::vec4 color{1.0f}; // multiplies the vertex colour
@@ -31,6 +33,8 @@ public:
     int instanceCount() const { return m_instanceCount; }
     const glm::vec3& boundsCenter() const { return m_center; } // bounding sphere, model space
     float boundsRadius() const { return m_radius; }
+    // Unique per content: changes with every new mesh and every setInstances(), 0 only when empty.
+    std::uint64_t revision() const { return m_revision; }
 
 private:
     GLuint m_vao = 0;
@@ -42,6 +46,7 @@ private:
     int m_instanceCount = 0;
     glm::vec3 m_center{0.0f};
     float m_radius = 0.0f;
+    std::uint64_t m_revision = 0;
 };
 
 // Draws one triangle that covers the viewport; use with fullscreen.vert.

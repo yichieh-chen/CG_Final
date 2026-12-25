@@ -268,7 +268,8 @@ SceneRenderer::SceneRenderer()
     : m_sceneShader("scene.vert", "scene.frag"), m_shadowShader("shadow.vert", "shadow.frag"),
       m_shadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24),
       m_staticShadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), m_rockNormal(makeRockNormalTexture()),
-      m_brickRelief(makeBrickTexture()),      m_headlightCookie(makeHeadlightCookie())
+      m_brickRelief(makeBrickTexture()),
+      m_headlightCookie(makeHeadlightCookie())
 {
     glBindTexture(GL_TEXTURE_2D, m_shadowMap.depth().id());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);

@@ -1,8 +1,8 @@
 // "Dusk comic" look: flat bands, halftone dots in the shade, purple shadows.
 // Every lit surface goes through these functions. Colours are linear RGB.
 
-const vec3 WATER_DEEP = vec3(0.050, 0.015, 0.130);
-const vec3 WATER_SHALLOW = vec3(0.420, 0.090, 0.190);
+const vec3 WATER_DEEP = vec3(0.070, 0.018, 0.170);
+const vec3 WATER_SHALLOW = vec3(0.560, 0.100, 0.200);
 const vec3 FOAM_COLOR = vec3(1.000, 0.860, 0.640);
 const vec3 SHADE_INK = vec3(0.022, 0.006, 0.055);
 

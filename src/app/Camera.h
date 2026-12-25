@@ -26,10 +26,10 @@ private:
     void constrainOrbit();
     glm::vec3 orbitOffset() const; // unit vector from the target to the eye
 
-    glm::vec3 m_target{0.0f, 10.0f, 0.0f};
-    float m_yaw = 0.7f; // radians
-    float m_pitch = 0.45f;
-    float m_distance = 180.0f;
+    glm::vec3 m_target{0.0f, 24.0f, 0.0f};
+    float m_yaw = 3.3f; // radians; looks towards the setting sun
+    float m_pitch = 0.20f;
+    float m_distance = 190.0f;
 
     glm::vec2 m_topCenter{0.0f}; // x, z
     float m_topHalfHeight = 130.0f;

@@ -112,7 +112,7 @@ void main()
             float depth = max(vWorld.y - hit.y, 0.0);
             float path = depth / steepness;
             vec3 body = mix(WATER_SHALLOW, WATER_DEEP, smoothstep(0.0, 16.0, depth));
-            transmitted = mix(transmitted, body, 1.0 - exp(-0.05 * path - 0.02 * depth));
+            transmitted = mix(transmitted, body, 1.0 - exp(-0.09 * path - 0.05 * depth));
             float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vWorld.xz * 0.15));
             // The distance term keeps foam off wave faces with nothing close behind them.
             float gap = max(vWorld.y - straight.y, 0.2 * distance(straight, vWorld));
@@ -157,5 +157,5 @@ void main()
 
     fragColor = vec4(color, 1.0);
     // Without the fine detail, which edge detection would turn into noise.
-    fragNormal = vec4(side * normalize(vec3(-broad.y, 1.0, -broad.z)) * 0.5 + 0.5, 1.0);
+    fragNormal = vec4(side * normalize(vec3(-broad.y, 1.0, -broad.z)) * 0.5 + 0.5, 1.0 - smoothstep(0.4, 0.6, rim)); // no ink on the horizon
 }

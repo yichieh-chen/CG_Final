@@ -4,7 +4,7 @@
 #include "render/GlStateScope.h"
 
 namespace {
-constexpr int kCubeSize = 512;
+constexpr int kCubeSize = 1024;
 }
 
 Sky::Sky()

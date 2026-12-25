@@ -19,6 +19,7 @@ uniform bool uOrtho;
 uniform vec3 uEye;
 uniform vec3 uViewBack;
 uniform vec3 uSunDirection;
+uniform vec3 uAim; // see aimOpening()
 
 float viewDistance(float depth)
 {
@@ -41,6 +42,10 @@ void main()
     float scene = viewDistance(texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r);
     float gap = scene - viewDistance(gl_FragCoord.z);
     coverage *= smoothstep(0.0, 0.8 * vRadius, gap);
+    // Smoke of the own engine opens like the cars do; what happens at the target stays.
+    vec3 fromEye = vCenter + vRadius * (vAxisX * vCorner.x + vAxisY * vCorner.y) - uEye;
+    float opening = aimOpening(uAim, fromEye) * (1.0 - smoothstep(45.0, 65.0, length(fromEye)));
+    coverage *= 1.0 - halftone(gl_FragCoord.xy, 8.0, opening);
     if (coverage <= 0.0)
         discard;
 

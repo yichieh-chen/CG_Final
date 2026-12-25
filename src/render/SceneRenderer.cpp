@@ -366,6 +366,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uHeadlightCookie", kCookieUnit);
     m_headlightCookie.bind(kCookieUnit);
     s.set("uDissolveGlow", dissolveGlow);
+    const bool mainView = view.eye == frame.camera.eye && view.clipPlane == glm::vec4(0.0f);
 
     for (const RenderItem& item : items) {
         if (!item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0))
@@ -379,6 +380,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         }
         s.set("uMaterial", static_cast<int>(item.material));
         s.set("uDissolve", item.dissolve);
+        s.set("uAim", item.seeThrough && mainView ? frame.aim : glm::vec3(0.0f));
         drawItem(item);
     }
     if (clip)

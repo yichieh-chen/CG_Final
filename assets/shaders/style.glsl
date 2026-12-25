@@ -16,6 +16,13 @@ float halftone(vec2 fragCoord, float cell, float amount)
     return smoothstep(radius + aa, radius - aa, d) * step(0.001, amount);
 }
 
+// How far something in the way of the player's aim opens up, 0 to 1: used as the amount of a
+// dot screen, it gives a soft round window. aim is a unit vector from the eye, or zero for none.
+float aimOpening(vec3 aim, vec3 fromEye)
+{
+    return aim == vec3(0.0) ? 0.0 : smoothstep(0.982, 0.997, dot(aim, normalize(fromEye)));
+}
+
 // n, v, l are unit vectors from the surface; shadow is 0 (in shadow) to 1.
 vec3 styleShade(vec3 albedo, vec3 n, vec3 v, vec3 l, float shadow, vec2 fragCoord)
 {

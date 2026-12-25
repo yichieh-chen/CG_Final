@@ -376,6 +376,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     const Mesh& rider = m_riders[static_cast<size_t>(std::lround(m_hands * static_cast<float>(m_riders.size() - 1)))];
 
     const int cars = world.train.carCount();
+    const size_t firstOfTrain = m_list.size();
     for (int car = 0; car < cars; ++car) {
         if (car == 0 && settings.hideTrain)
             continue;
@@ -392,6 +393,8 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
                 add(rider, glm::translate(pose.body, seat), Material::Plain);
         }
     }
+    for (size_t i = firstOfTrain; i < m_list.size(); ++i)
+        m_list[i].seeThrough = true;
 
     for (const Prop& prop : world.props) {
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);

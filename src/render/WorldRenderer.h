@@ -58,7 +58,8 @@ private:
         bool visible = true;
     };
     struct TunnelMeshes {
-        Mesh stones;
+        Mesh rock; // around the portals
+        Mesh bones;
         Mesh lining;
         Mesh floor;
     };

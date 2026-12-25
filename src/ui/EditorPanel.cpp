@@ -278,7 +278,7 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Bloom", &p.bloom);
     ImGui::Checkbox("Shadows", &t.scene.shadows);
-    ImGui::Checkbox("Parallax bricks", &t.scene.parallax);
+    ImGui::Checkbox("Parallax rock", &t.scene.parallax);
     int style = static_cast<int>(p.dashStyle);
     if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
         p.dashStyle = static_cast<DashStyle>(style);

@@ -57,30 +57,36 @@ public:
 // The mesh of the island with those changes. Only triangles near them are built again.
 MeshData reshapeIsland(const Island& island, const GroundEdit& edit);
 
-// The cross-section of a railway tunnel and the stones of its portals. x is across
+// The cross-section of a railway tunnel and the rock around its portals. x is across
 // the track, y is the height above the top of the rails.
 struct TunnelShape {
     float halfWidth = 6.4f;
     float springing = 4.6f; // the walls end and the half circle of the vault begins
     float floor = -1.35f;
-    int stones = 13;        // in the arch; odd, so that one of them is the keystone
-    float ring = 1.9f;      // length of the arch stones
-    float courseHeight = 1.5f;
-    float blockLength = 2.7f;
-    float parapet = 13.8f;  // top of the wall above the arch
+    float ring = 1.9f;      // least width of the rock beside the opening
+    float parapet = 13.8f;  // top of the rock above the opening
     float shoulder = 4.2f;  // half the width of its level part; from there it falls towards the sides
     float rake = 1.0f;      // by this much per unit
 
     float crown() const { return springing + halfWidth; }
     float wallTop(float x) const { return parapet - rake * std::max(std::abs(x) - shoulder, 0.0f); }
 };
-// How far the wall must reach to one side (-1 or 1) to disappear in the ground in front of it.
+// How far the rock face must reach to one side (-1 or 1) to disappear in the ground in front of it.
 float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side);
-// Arch, side blocks, wall and coping. Stands in the plane z = 0, faces +Z and continues
-// into the ground. roll turns the arch, but not the wall, for a track that leans.
+// A rough rock face around the opening. Stands in the plane z = 0, faces +Z and continues
+// into the ground. roll turns the opening, but not the face, for a track that leans.
 MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed);
+// A pair of whale ribs over the track. The section is one of those that tunnelLining() takes.
+struct RibSpot {
+    glm::mat4 section{1.0f};
+    glm::vec2 feet{0.0f}; // height of the ground on the left and on the right, above the rails
+    float size = 1.0f;
+    bool inside = false;  // of the tunnel: it lies against the wall
+};
+// The ribs and the spine that joins them, in the order of the spots.
+MeshData whaleBones(const TunnelShape& shape, const std::vector<RibSpot>& spots);
 // The inside of the tunnel through upright cross-sections (x across, y up, z along the track).
-// uv are lengths along the track and up the wall, for Material::Brick. The colour of a vertex
+// uv are lengths along the track and up the wall, for Material::Cave. The colour of a vertex
 // is the direction of u, made longer by the daylight that arrives there: 1 = dark, 2 = at the portal.
 MeshData tunnelLining(const TunnelShape& shape, const std::vector<glm::mat4>& sections);
 MeshData tunnelFloor(const TunnelShape& shape, const std::vector<glm::mat4>& sections);

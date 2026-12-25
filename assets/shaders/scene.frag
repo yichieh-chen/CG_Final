@@ -8,7 +8,7 @@ const int MATERIAL_TERRAIN = 1;
 const int MATERIAL_ROCK = 2;
 const int MATERIAL_METAL = 3;
 const int MATERIAL_EMISSIVE = 4;
-const int MATERIAL_BRICK = 5;
+const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
 
 in vec3 vWorldPosition;
@@ -42,9 +42,9 @@ uniform vec3 uCausticsArea; // centre x and z, half size
 
 uniform sampler2D uRockNormal;
 
-uniform sampler2D uBrickRelief; // rgb: tangent-space normal, a: height, 1 = the surface of the mesh
-uniform vec2 uBrickSize;        // the texture holds 4 by 8 bricks of this size
-uniform float uBrickDepth;
+uniform sampler2D uCaveRelief; // rgb: tangent-space normal, a: height, 1 = the surface of the mesh
+uniform float uCaveTile;       // side of the square that the texture covers
+uniform float uCaveDepth;
 uniform bool uParallax;
 
 uniform mat4 uHeadlightMatrix;
@@ -143,13 +143,13 @@ vec3 rockNormal(vec3 p, vec3 n)
 struct Relief {
     vec3 normal;    // world space
     vec3 albedo;
-    float sun;      // 0 where other bricks keep the light away
+    float sun;      // 0 where other stones keep the light away
     float headlight;
 };
 
-float brickHeight(vec2 uv, float lod)
+float caveHeight(vec2 uv, float lod)
 {
-    return textureLod(uBrickRelief, uv / (uBrickSize * vec2(4.0, 8.0)), lod).a;
+    return textureLod(uCaveRelief, uv / uCaveTile, lod).a;
 }
 
 // Follows a ray from a point in the relief towards a light. Soft at its edge, but still a shape of its own.
@@ -158,23 +158,23 @@ float reliefLight(vec2 uv, float height, vec3 toLight, float depth, float lod)
     if (toLight.z <= 0.0)
         return 0.0;
     const int STEPS = 14;
-    // A light that grazes the wall would cast endless shadows; stop them at a length that still reads as one brick.
+    // A light that grazes the wall would cast endless shadows; stop them at a length that still reads as one stone.
     vec2 run = toLight.xy * min(depth * (1.0 - height) / max(toLight.z, 0.02), 1.6 / max(length(toLight.xy), 0.001));
     float blocked = 0.0;
     for (int i = 1; i < STEPS; ++i) {
         float t = float(i) / float(STEPS);
-        blocked = max(blocked, brickHeight(uv + run * t, lod) - mix(height, 1.0, t));
+        blocked = max(blocked, caveHeight(uv + run * t, lod) - mix(height, 1.0, t));
     }
     return 1.0 - smoothstep(0.02, 0.09, blocked);
 }
 
 // Parallax occlusion mapping: marches along the view ray through the height map, in units of the
-// wall, until the ray is below the bricks. t, b and n are the tangent frame of the wall; u runs along t.
-Relief brickRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
+// wall, until the ray is below the stones. t, b and n are the tangent frame of the wall; u runs along t.
+Relief caveRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
 {
     // The unmoved uv is smooth over the wall, so its derivatives have none of the jumps that
-    // the marched one has at the edge of every brick. They choose the mipmap for all lookups.
-    vec2 texels = vec2(textureSize(uBrickRelief, 0)) / (uBrickSize * vec2(4.0, 8.0));
+    // the marched one has at the edge of every stone. They choose the mipmap for all lookups.
+    vec2 texels = vec2(textureSize(uCaveRelief, 0)) / uCaveTile;
     vec2 dx = dFdx(uv) * texels;
     vec2 dy = dFdy(uv) * texels;
     float lod = 0.5 * log2(max(min(dot(dx, dx), dot(dy, dy)), 1e-8)); // the finer axis: walls are seen at flat angles
@@ -183,41 +183,39 @@ Relief brickRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
 
     vec3 view = vec3(dot(v, t), dot(v, b), dot(v, n));
     float near = uParallax ? 1.0 - smoothstep(45.0, 80.0, dist) : 0.0;
-    float depth = uBrickDepth * near;
+    float depth = uCaveDepth * near;
     float height = 1.0;
     if (depth > 0.0) {
-        // Shift of uv from the surface down to the deepest joint, limited where the view grazes the wall.
+        // Shift of uv from the surface down to the deepest crack, limited where the view grazes the wall.
         vec2 run = -view.xy * min(depth / max(view.z, 0.02), 2.4 / max(length(view.xy), 0.001));
         int steps = int(mix(10.0, 44.0, clamp(length(run) / 2.4, 0.0, 1.0)) * mix(0.4, 1.0, near));
         float layer = 1.0 / float(steps);
         float ray = 1.0;
-        float below = brickHeight(uv, lod) - ray; // positive once the ray is inside a brick
+        float below = caveHeight(uv, lod) - ray; // positive once the ray is inside a stone
         float before = below;
         int i = 0;
         for (; i < steps && below < 0.0; ++i) {
             before = below;
             ray -= layer;
-            below = brickHeight(uv + run * (1.0 - ray), lod) - ray;
+            below = caveHeight(uv + run * (1.0 - ray), lod) - ray;
         }
         if (i > 0)
             ray += layer * below / max(below - before, 1e-4); // where the two straight lines meet
         uv += run * (1.0 - ray);
         height = ray;
     } else {
-        height = brickHeight(uv, lod);
+        height = caveHeight(uv, lod);
     }
 
     Relief r;
-    vec3 bump = textureLod(uBrickRelief, uv / (uBrickSize * vec2(4.0, 8.0)), lod).xyz * 2.0 - 1.0;
+    vec3 bump = textureLod(uCaveRelief, uv / uCaveTile, lod).xyz * 2.0 - 1.0;
     r.normal = normalize(bump.x * t + bump.y * b + bump.z * n);
 
-    float course = floor(uv.y / uBrickSize.y);
-    float column = floor(uv.x / uBrickSize.x + 0.5 * mod(course, 2.0));
-    float tone = hash12(vec2(column, course) + 3.7);
-    vec3 brick = mix(vec3(0.50, 0.17, 0.115), vec3(0.33, 0.095, 0.115), step(0.55, tone)) * (0.80 + 0.45 * fract(tone * 7.0));
-    // Three clear tones: the face, the darker sides that only parallax can show, and an inky joint.
-    brick *= mix(0.42, 1.0, smoothstep(0.50, 0.68, bump.z));
-    r.albedo = mix(vec3(0.050, 0.018, 0.070), brick, smoothstep(0.17, 0.24, height));
+    // The height of a stone also gives its tone, so every stone has one of its own. Three clear steps:
+    // the face, the darker sides that only parallax can show, and an inky crack.
+    vec3 stone = mix(vec3(0.190, 0.095, 0.150), vec3(0.400, 0.235, 0.225), smoothstep(0.50, 0.92, height));
+    stone *= mix(0.45, 1.0, smoothstep(0.55, 0.74, bump.z));
+    r.albedo = mix(vec3(0.045, 0.016, 0.070), stone, smoothstep(0.17, 0.26, height));
 
     r.sun = r.headlight = 1.0;
     if (depth > 0.0) {
@@ -331,11 +329,11 @@ void main()
             albedo *= mix(0.85, 1.08, smoothstep(0.42, 0.50, triplanarNoise(vLocalPosition * 0.35, triplanarWeights(local))));
         }
         float shadow = sunVisibility(surfaceNormal);
-        if (uMaterial == MATERIAL_BRICK) {
+        if (uMaterial == MATERIAL_CAVE) {
             // The vertex colour is the direction along the wall, longer where daylight gets in.
             vec3 along = normalize(albedo - dot(albedo, surfaceNormal) * surfaceNormal);
             daylight = mix(0.30, 1.0, clamp(length(albedo) - 1.0, 0.0, 1.0));
-            Relief relief = brickRelief(vUv, along, cross(surfaceNormal, along), surfaceNormal, v, distance(uEye, vWorldPosition));
+            Relief relief = caveRelief(vUv, along, cross(surfaceNormal, along), surfaceNormal, v, distance(uEye, vWorldPosition));
             n = relief.normal;
             albedo = relief.albedo;
             shadow *= relief.sun;

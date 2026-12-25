@@ -317,6 +317,74 @@ std::vector<glm::mat4> Earthworks::sections(const Tunnel& tunnel) const
     return result;
 }
 
+bool Earthworks::ribFits(size_t sample, models::RibSpot& spot) const
+{
+    constexpr float kLongestLeg = 9.0f; // below the rails
+    constexpr float kBeach = 0.6f;      // above the sea
+    const Sample& s = m_samples[sample];
+    if (s.tunnel || !s.nearby || !s.regular)
+        return false;
+    const float across = (m_shape.halfWidth + 0.8f) * spot.size - 1.0f;
+    for (int side = 0; side < 2; ++side) {
+        const float x = side == 0 ? -across : across;
+        const glm::vec3 p(spot.section * glm::vec4(x, 0.0f, 0.0f, 1.0f));
+        const float ground = height(planar(p));
+        spot.feet[side] = (ground - p.y) / spot.section[1].y;
+        if (ground < kBeach || spot.feet[side] < -kLongestLeg)
+            return false;
+    }
+    // Another part of the track may pass close by.
+    const auto count = static_cast<float>(m_samples.size());
+    for (size_t i = 0; i < m_samples.size(); ++i) {
+        const float gap = std::abs(static_cast<float>(i) - static_cast<float>(sample));
+        const glm::vec3 d = m_samples[i].position - s.position;
+        if (std::min(gap, count - gap) * m_spacing > 20.0f && glm::length(planar(d)) < 16.0f && d.y < 18.0f && d.y > -14.0f)
+            return false;
+    }
+    return true;
+}
+
+std::vector<models::RibSpot> Earthworks::ribs(const Tunnel& tunnel) const
+{
+    constexpr int kOutside = 4;       // at most, on each side
+    constexpr float kFirst = 2.6f;    // in front of the rock face
+    constexpr float kSpacing = 4.6f;
+    constexpr float kInside = 7.0f;   // apart
+    const size_t count = m_samples.size();
+    const auto spotAt = [&](size_t sample, float size, bool inside) {
+        models::RibSpot spot;
+        spot.section = tunnelSection(m_frames[sample]);
+        spot.feet = glm::vec2(m_shape.floor);
+        spot.size = size;
+        spot.inside = inside;
+        return spot;
+    };
+    // They grow towards the outside.
+    const auto outside = [&](size_t portal, bool forwards) {
+        std::vector<models::RibSpot> result;
+        for (int k = 0; k < kOutside; ++k) {
+            const auto steps = static_cast<size_t>(std::lround((kFirst + kSpacing * static_cast<float>(k)) / m_spacing));
+            const size_t sample = (portal + (forwards ? steps : count - steps % count)) % count;
+            models::RibSpot spot = spotAt(sample, 1.0f + 0.05f * static_cast<float>(k), false);
+            if (!ribFits(sample, spot))
+                break;
+            result.push_back(spot);
+        }
+        return result;
+    };
+    std::vector<models::RibSpot> result = outside(tunnel.first, false);
+    std::reverse(result.begin(), result.end());
+    const float length = static_cast<float>(tunnel.count - 1) * m_spacing;
+    const int inside = std::max(static_cast<int>(length / kInside) - 1, 1);
+    for (int k = 1; k <= inside; ++k) {
+        const auto n = static_cast<size_t>(std::lround(length * static_cast<float>(k) / static_cast<float>(inside + 1) / m_spacing));
+        result.push_back(spotAt((tunnel.first + n) % count, 0.8f, true));
+    }
+    const std::vector<models::RibSpot> after = outside((tunnel.first + tunnel.count - 1) % count, true);
+    result.insert(result.end(), after.begin(), after.end());
+    return result;
+}
+
 bool Earthworks::isBehind(size_t index, const glm::vec2& p) const
 {
     const Portal& at = portal(index);

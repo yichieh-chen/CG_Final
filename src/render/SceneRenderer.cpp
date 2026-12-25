@@ -23,14 +23,14 @@ const glm::vec3 kSceneLo(-240.0f, kSeaFloorY, -245.0f);
 const glm::vec3 kSceneHi(215.0f, kHighest, 165.0f);
 constexpr int kRockTextureSize = 256;
 constexpr int kCookieSize = 512;
-constexpr int kBrickTextureSize = 512;
-const glm::vec2 kBrickSize(2.3f, 0.85f); // one brick with its joint, in world units
-constexpr float kBrickDepth = 0.42f;      // from the highest brick to the deepest joint
+constexpr int kCaveTextureSize = 512;
+constexpr float kCaveTile = 9.0f;   // side of the square that the texture covers, in world units
+constexpr float kCaveDepth = 0.75f; // from the highest stone to the bottom of the cracks
 
 constexpr int kStillFrames = 20; // before a caster counts as standing still
 constexpr float kDeepWater = 8.0f; // deeper than any wave trough
 
-enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit, kNearShadowUnit, kHeadlightShadowUnit, kBrickUnit };
+enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit, kNearShadowUnit, kHeadlightShadowUnit, kCaveUnit };
 
 float hash(int x, int y, int seed)
 {
@@ -85,51 +85,64 @@ float rockHeight(float u, float v)
     return height + 0.35f * tilingNoise(u, v, 8, 6) + 0.18f * tilingNoise(u, v, 24, 7) + 0.08f * tilingNoise(u, v, 64, 8);
 }
 
-// Bricks in running bond, 4 by 8 of them in the texture: rounded and chipped edges, faces that lean
-// a little, and every brick set at its own height. 0 is the deepest joint, 1 the highest face.
-float brickHeight(float u, float v)
+// Stones of all shapes with cracks between them: cells around scattered points, each a face that leans
+// a little at a height of its own. 0 is the bottom of the deepest crack, 1 the highest stone.
+float caveHeight(float u, float v)
 {
-    constexpr int across = 4;
-    constexpr int courses = 8;
-    const int course = static_cast<int>(v * courses) % courses;
-    const float x = u * across + 0.5f * static_cast<float>(course % 2);
-    const int column = static_cast<int>(x) % across;
-    const glm::vec2 local((x - std::floor(x) - 0.5f) * kBrickSize.x, (v * courses - std::floor(v * courses) - 0.5f) * kBrickSize.y);
-
-    // Distance to the edge of a box with round corners, made uneven.
-    constexpr float round = 0.12f;
-    const glm::vec2 half = 0.5f * kBrickSize - 0.055f;
-    const glm::vec2 q = glm::abs(local) - half + round;
-    float inside = round - glm::length(glm::max(q, glm::vec2(0.0f))) - std::min(std::max(q.x, q.y), 0.0f);
-    inside -= 0.10f * tilingNoise(u, v, 32, 21) * tilingNoise(u, v, 12, 22);
-
-    const glm::vec2 tilt(hash(column, course, 23) - 0.5f, hash(column, course, 24) - 0.5f);
-    const float set = hash(column, course, 25);
-    float face = 0.66f + 0.26f * set + 0.10f * tilt.x * local.x + 0.18f * tilt.y * local.y;
-    face += set > 0.86f ? 0.08f : 0.0f;
-    face -= 0.05f * tilingNoise(u, v, 40, 26) + 0.10f * smooth(0.62f, 0.75f, tilingNoise(u, v, 24, 27)); // pits
-    const float joint = 0.16f * tilingNoise(u, v, 48, 28);
-    return glm::clamp(glm::mix(joint, face, smooth(0.0f, 0.10f, inside)), 0.0f, 1.0f);
+    constexpr int cells = 5;
+    // Bent coordinates keep the edges of the stones from being straight.
+    const float x = u * cells + 0.35f * (tilingNoise(u, v, 12, 21) - 0.5f);
+    const float y = v * cells + 0.35f * (tilingNoise(u, v, 12, 22) - 0.5f);
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    float nearest = 1e9f, second = 1e9f;
+    float face = 0.0f;
+    glm::vec2 toNearest(0.0f), toSecond(0.0f);
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int cx = (ix + dx + 2 * cells) % cells;
+            const int cy = (iy + dy + 2 * cells) % cells;
+            const glm::vec2 toPoint(static_cast<float>(ix + dx) + 0.1f + 0.8f * hash(cx, cy, 23) - x, static_cast<float>(iy + dy) + 0.1f + 0.8f * hash(cx, cy, 24) - y);
+            const float distance = glm::length(toPoint);
+            if (distance < nearest) {
+                second = nearest;
+                toSecond = toNearest;
+                nearest = distance;
+                toNearest = toPoint;
+                const glm::vec2 tilt(hash(cx, cy, 25) - 0.5f, hash(cx, cy, 26) - 0.5f);
+                face = 0.62f + 0.33f * hash(cx, cy, 27) - 0.42f * glm::dot(tilt, toPoint);
+            } else if (distance < second) {
+                second = distance;
+                toSecond = toPoint;
+            }
+        }
+    }
+    // Distance to the edge between the two nearest points.
+    const float apart = std::max(glm::distance(toNearest, toSecond), 1e-3f);
+    const float inside = 0.5f * (second * second - nearest * nearest) / apart;
+    face -= 0.05f * tilingNoise(u, v, 40, 28) + 0.09f * smooth(0.60f, 0.75f, tilingNoise(u, v, 20, 29)); // pits
+    const float crack = 0.14f * tilingNoise(u, v, 48, 30);
+    return glm::clamp(glm::mix(crack, face, smooth(0.02f, 0.13f, inside)), 0.0f, 1.0f);
 }
 
 // Tangent-space normal in rgb, height in a.
-Texture makeBrickTexture()
+Texture makeCaveTexture()
 {
-    constexpr int size = kBrickTextureSize;
+    constexpr int size = kCaveTextureSize;
     std::vector<float> heights(static_cast<size_t>(size) * size);
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x)
-            heights[static_cast<size_t>(y) * size + x] = brickHeight((static_cast<float>(x) + 0.5f) / size, (static_cast<float>(y) + 0.5f) / size);
+            heights[static_cast<size_t>(y) * size + x] = caveHeight((static_cast<float>(x) + 0.5f) / size, (static_cast<float>(y) + 0.5f) / size);
     }
     const auto at = [&](int x, int y) {
         return heights[static_cast<size_t>((y + size) % size) * size + static_cast<size_t>((x + size) % size)];
     };
-    const glm::vec2 texel = glm::vec2(4.0f, 8.0f) * kBrickSize / static_cast<float>(size);
+    constexpr float texel = kCaveTile / static_cast<float>(size);
     std::vector<std::uint8_t> pixels(heights.size() * 4);
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
-            const glm::vec3 n = glm::normalize(glm::vec3(kBrickDepth * (at(x - 1, y) - at(x + 1, y)) / (2.0f * texel.x),
-                                                         kBrickDepth * (at(x, y - 1) - at(x, y + 1)) / (2.0f * texel.y), 1.0f));
+            const glm::vec3 n = glm::normalize(glm::vec3(kCaveDepth * (at(x - 1, y) - at(x + 1, y)) / (2.0f * texel),
+                                                         kCaveDepth * (at(x, y - 1) - at(x, y + 1)) / (2.0f * texel), 1.0f));
             std::uint8_t* pixel = &pixels[(static_cast<size_t>(y) * size + x) * 4];
             for (int c = 0; c < 3; ++c)
                 pixel[c] = static_cast<std::uint8_t>((n[c] * 0.5f + 0.5f) * 255.0f + 0.5f);
@@ -298,7 +311,7 @@ std::uint64_t casterKey(const RenderItem& item)
 SceneRenderer::SceneRenderer()
     : m_sceneShader("scene.vert", "scene.frag"), m_shadowShader("shadow.vert", "shadow.frag"),
       m_headlightShadow(kHeadlightShadowSize, kHeadlightShadowSize, {}, GL_DEPTH_COMPONENT24),
-      m_rockNormal(makeRockNormalTexture()), m_brickRelief(makeBrickTexture()),
+      m_rockNormal(makeRockNormalTexture()), m_caveRelief(makeCaveTexture()),
       m_headlightCookie(makeHeadlightCookie())
 {
     useAsShadowMap(m_headlightShadow.depth());
@@ -501,11 +514,11 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
 
     s.set("uRockNormal", kRockUnit);
     m_rockNormal.bind(kRockUnit);
-    s.set("uBrickRelief", kBrickUnit);
-    s.set("uBrickSize", kBrickSize);
-    s.set("uBrickDepth", kBrickDepth);
+    s.set("uCaveRelief", kCaveUnit);
+    s.set("uCaveTile", kCaveTile);
+    s.set("uCaveDepth", kCaveDepth);
     s.set("uParallax", parallax ? 1 : 0);
-    m_brickRelief.bind(kBrickUnit);
+    m_caveRelief.bind(kCaveUnit);
 
     const Headlight& light = m_headlight;
     s.set("uHeadlightMatrix", glm::perspective(2.0f * light.halfAngle, 1.0f, 0.1f, light.range)

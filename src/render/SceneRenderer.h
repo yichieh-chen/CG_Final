@@ -32,7 +32,7 @@ public:
 
     bool frustumCulling = true;
     bool shadows = true;
-    bool parallax = true; // of the bricks in tunnels; off: only a normal map
+    bool parallax = true; // of the rock in tunnels; off: only a normal map
     bool cacheStaticShadows = true; // off: draw every caster into the shadow map each frame
     // The water is opaque, so a main view from above needs nothing far below its surface.
     bool skipDeepWater = true;
@@ -77,7 +77,7 @@ private:
     std::unordered_map<std::uint64_t, int> m_casterAges; // frames that a caster has stayed the same, by casterKey()
     std::unordered_set<std::uint64_t> m_cachedCasters;   // drawn into SunShadow::still
     Texture m_rockNormal;
-    Texture m_brickRelief;
+    Texture m_caveRelief;
     Texture m_headlightCookie;
     Headlight m_headlight;
     SceneStats m_stats;

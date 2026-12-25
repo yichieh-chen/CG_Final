@@ -45,6 +45,8 @@ public:
     const std::vector<Tunnel>& tunnels() const { return m_tunnels; }
     const models::TunnelShape& shape() const { return m_shape; }
     std::vector<glm::mat4> sections(const Tunnel& tunnel) const; // relative to the island
+    // Where the whale ribs stand: along the tunnel, and in front of both portals as far as there is ground.
+    std::vector<models::RibSpot> ribs(const Tunnel& tunnel) const;
 
     float height(const glm::vec2& p) const; // of the new ground
     // Whether something of this size can stand on the ground there without reaching into the track.
@@ -91,6 +93,7 @@ private:
     void collectStretches();
     bool blocked(size_t sample) const; // another part of the track runs where the hill would be
     bool isBehind(size_t portal, const glm::vec2& p) const;
+    bool ribFits(size_t sample, models::RibSpot& spot) const; // on open track; fills in its feet
     Levels levelsAt(const glm::vec2& p, std::uint32_t zone) const;
     const Portal& portal(size_t index) const { return m_tunnels[index / 2].portals[index % 2]; }
     const std::vector<Stretch>& cellAt(const glm::vec2& p) const;

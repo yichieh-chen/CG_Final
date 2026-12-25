@@ -1,11 +1,14 @@
 #include "core/ModelKit.h"
 #include "core/Models.h"
-#include "core/Rng.h"
+#include "core/Noise.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <utility>
 
 namespace models {
 
@@ -13,101 +16,44 @@ using namespace kit;
 
 namespace {
 
-const glm::vec3 kSandstone = srgb(0xDDB496);
-const glm::vec3 kArchStone = srgb(0xEBC8A6);
-const glm::vec3 kMortar = srgb(0x4A2D4E);
+const glm::vec3 kStone = srgb(0xA9958A); // as the cliffs of the islands
+const glm::vec3 kDarkStone = srgb(0x7E6B70);
+const glm::vec3 kBone = srgb(0xFFF1D6);
+const glm::vec3 kOldBone = srgb(0xDDB793);
 const glm::vec3 kGravel = srgb(0x6B5560);
 
-constexpr float kJoint = 0.05f;   // half the gap between two stones
-constexpr float kChamfer = 0.12f;
-constexpr float kBuried = 0.8f;   // how deep the wall goes into the ground
+constexpr float kBuried = 0.8f; // how deep the rock goes into the ground
 
-using Polygon = std::vector<glm::vec2>; // convex, counter-clockwise
+// The curve of one rib, from the spine at the top over the side and down to the ground.
+struct RibCurve {
+    float radius = 0.0f; // of the half circle
+    float centre = 0.0f; // its height
+    float foot = 0.0f;
+    float inward = 0.0f; // how far the foot returns towards the track
+    float lean = 0.0f;   // how far the foot trails behind
 
-// The part of the polygon where dot(normal, p) <= limit.
-Polygon clip(const Polygon& polygon, const glm::vec2& normal, float limit)
-{
-    Polygon result;
-    for (size_t i = 0; i < polygon.size(); ++i) {
-        const glm::vec2& a = polygon[i];
-        const glm::vec2& b = polygon[(i + 1) % polygon.size()];
-        const float da = glm::dot(normal, a) - limit, db = glm::dot(normal, b) - limit;
-        if (da <= 0.0f)
-            result.push_back(a);
-        if ((da < 0.0f && db > 0.0f) || (da > 0.0f && db < 0.0f))
-            result.push_back(glm::mix(a, b, da / (da - db)));
+    glm::vec3 at(float t) const
+    {
+        constexpr float kBend = 0.62f; // from here on the rib goes straight down
+        if (t < kBend) {
+            const float angle = glm::half_pi<float>() * (1.0f - t / kBend);
+            return {radius * std::cos(angle), centre + radius * std::sin(angle), -lean * t * t};
+        }
+        const float u = (t - kBend) / (1.0f - kBend);
+        return {radius - inward * u * u, glm::mix(centre, foot, u), -lean * t * t};
     }
-    return result;
-}
+};
 
-float areaOf(const Polygon& polygon)
+// A joint of the spine, seen along +Z: a waisted body with a fin and two wings.
+MeshData vertebra(float size)
 {
-    float twice = 0.0f;
-    for (size_t i = 0; i < polygon.size(); ++i) {
-        const glm::vec2& a = polygon[i];
-        const glm::vec2& b = polygon[(i + 1) % polygon.size()];
-        twice += a.x * b.y - a.y * b.x;
-    }
-    return 0.5f * twice;
-}
-
-// Moves every side inwards by the distance.
-Polygon inset(const Polygon& polygon, float distance)
-{
-    Polygon result = polygon;
-    for (size_t i = 0; i < polygon.size(); ++i) {
-        const glm::vec2 along = glm::normalize(polygon[(i + 1) % polygon.size()] - polygon[i]);
-        const glm::vec2 outward(along.y, -along.x);
-        result = clip(result, outward, glm::dot(outward, polygon[i]) - distance);
-    }
-    return result;
-}
-
-// Drops corners that lie so close together that a chamfer would turn inside out.
-Polygon simplified(const Polygon& polygon)
-{
-    Polygon result;
-    for (const glm::vec2& p : polygon) {
-        if (result.empty() || glm::distance(result.back(), p) > 0.02f)
-            result.push_back(p);
-    }
-    while (result.size() > 1 && glm::distance(result.front(), result.back()) <= 0.02f)
-        result.pop_back();
-    return result;
-}
-
-void addFace(MeshData& mesh, const Polygon& polygon, float z, bool front, const glm::vec3& color)
-{
-    std::vector<glm::vec3> corners;
-    for (const glm::vec2& p : polygon)
-        corners.emplace_back(p, z);
-    if (!front)
-        std::reverse(corners.begin(), corners.end());
-    addPolygon(mesh, corners, color);
-}
-
-// A cut stone: the outline from z = back to z = front, with chamfered edges in front.
-void addStone(MeshData& mesh, const Polygon& outline, float back, float front, const glm::vec3& color)
-{
-    const Polygon body = simplified(outline);
-    if (body.size() < 3 || areaOf(body) < 0.15f)
-        return;
-    const Polygon face = simplified(inset(body, kChamfer));
-    const bool chamfered = face.size() == body.size();
-    const float edge = chamfered ? front - kChamfer : front;
-    for (size_t i = 0; i < body.size(); ++i) {
-        const size_t j = (i + 1) % body.size();
-        addPolygon(mesh, {{body[i], back}, {body[j], back}, {body[j], edge}, {body[i], edge}}, color);
-        if (chamfered)
-            addPolygon(mesh, {{body[i], edge}, {body[j], edge}, {face[j], front}, {face[i], front}}, color);
-    }
-    addFace(mesh, chamfered ? face : body, front, true, color);
-    addFace(mesh, body, back, false, color);
-}
-
-glm::vec3 varied(const glm::vec3& color, Rng& rng)
-{
-    return color * rng.range(0.86f, 1.08f) * glm::vec3(1.0f, rng.range(0.96f, 1.02f), rng.range(0.94f, 1.04f));
+    MeshData mesh = tube({{0.0f, 0.0f, -0.95f}, {0.0f, 0.0f, -0.6f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.6f}, {0.0f, 0.0f, 0.95f}},
+                         {0.72f, 0.84f, 0.60f, 0.84f, 0.72f}, 9, kBone);
+    mesh.append(prism({{-0.55f, 0.4f}, {0.45f, 0.4f}, {0.05f, 1.9f}, {-0.45f, 1.75f}}, 0.34f, kBone), place(glm::vec3(0.0f), {0.0f, 90.0f, 0.0f}));
+    appendPair(mesh, bevelBox({0.62f, 0.16f, 0.32f}, 0.08f, kBone), place({1.05f, 0.18f, 0.0f}, {0.0f, 0.0f, 18.0f}));
+    MeshData scaled;
+    scaled.append(mesh, glm::scale(glm::mat4(1.0f), glm::vec3(size)));
+    return scaled;
 }
 
 } // namespace
@@ -123,110 +69,135 @@ float portalReach(const TunnelShape& shape, const std::function<float(float x)>&
 
 MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed)
 {
-    MeshData mesh;
-    Rng rng(seed);
-    const glm::vec2 across(std::cos(roll), std::sin(roll)); // axes of the arch
+    const glm::vec2 across(std::cos(roll), std::sin(roll)); // axes of the opening
     const glm::vec2 upward(-across.y, across.x);
-    const auto onArch = [&](const glm::vec2& p) { return p.x * across + p.y * upward; };
-    const glm::vec2 center = onArch({0.0f, shape.springing});
-    const float inner = shape.halfWidth - 0.12f; // covers the edge of the brickwork
-    const float outer = shape.halfWidth + shape.ring;
+    const auto leaning = [&](const glm::vec2& p) { return p.x * across + p.y * upward; };
+    const float inner = shape.halfWidth - 0.12f; // covers the edge of the lining
     const float left = -portalReach(shape, ground, -1.0f), right = portalReach(shape, ground, 1.0f);
-
-    // The arch: wedges around the centre, the keystone longer and further out than the others.
-    const int stones = std::max(shape.stones | 1, 3);
-    const float turn = glm::pi<float>() / static_cast<float>(stones);
-    for (int i = 0; i < stones; ++i) {
-        const bool keystone = i == stones / 2;
-        const float from = turn * static_cast<float>(i), to = from + turn;
-        const float low = keystone ? inner - 0.3f : inner;
-        const float high = keystone ? outer + 0.75f : outer;
-        Polygon wedge;
-        for (int k = 0; k <= 2; ++k)
-            wedge.push_back(high * glm::vec2(std::cos(glm::mix(from, to, 0.5f * static_cast<float>(k))), std::sin(glm::mix(from, to, 0.5f * static_cast<float>(k)))));
-        for (const float a : {to, from})
-            wedge.push_back(low * glm::vec2(std::cos(a), std::sin(a)));
-        for (glm::vec2& p : wedge)
-            p = center + p.x * across + p.y * upward;
-        addStone(mesh, inset(wedge, kJoint), keystone ? -1.0f : -0.9f, keystone ? 1.55f : 1.15f, varied(kArchStone, rng));
-    }
-
-    // Side blocks, long and short in turn, from below the floor up to the arch.
-    const float foot = shape.floor - 0.4f;
-    const int blocks = std::max(static_cast<int>(std::lround((shape.springing - foot) / shape.courseHeight)), 1);
-    const float height = (shape.springing - foot) / static_cast<float>(blocks);
-    for (const float side : {-1.0f, 1.0f}) {
-        for (int i = 0; i < blocks; ++i) {
-            const float y = foot + height * static_cast<float>(i);
-            const float end = outer + ((i + blocks) % 2 == 0 ? 0.75f : 0.05f);
-            Polygon block;
-            for (const glm::vec2& p : {glm::vec2(inner, y), glm::vec2(end, y), glm::vec2(end, y + height), glm::vec2(inner, y + height)})
-                block.push_back(onArch({side * p.x, p.y}));
-            if (side < 0.0f)
-                std::reverse(block.begin(), block.end());
-            addStone(mesh, inset(block, kJoint), -0.9f, 1.15f, varied(kArchStone, rng));
-        }
-    }
-
-    // The wall: courses of blocks, cut off along its sloping top and around the opening.
     float lowest = shape.floor;
     for (float x = left; x <= right; x += 0.5f)
         lowest = std::min(lowest, ground(x));
     lowest -= kBuried;
-    const float slopeLength = std::sqrt(1.0f + shape.rake * shape.rake);
-    const glm::vec2 slope = glm::vec2(shape.rake, 1.0f) / slopeLength;
-    const float slopeLimit = (shape.parapet + shape.rake * shape.shoulder) / slopeLength;
-    const float hidden = shape.halfWidth + 0.5f * shape.ring; // the arch covers the rough inner ends of the courses
-    const int firstCourse = static_cast<int>(std::floor((lowest - shape.floor) / shape.courseHeight));
-    for (int course = firstCourse; shape.floor + shape.courseHeight * static_cast<float>(course) < shape.parapet; ++course) {
-        const float low = shape.floor + shape.courseHeight * static_cast<float>(course), high = low + shape.courseHeight;
-        float x = left - rng.range(0.0f, shape.blockLength);
-        while (x < right) {
-            const float next = x + shape.blockLength * rng.range(0.75f, 1.25f);
-            const float middle = 0.5f * (x + next);
-            const float nearGround = std::min({ground(x), ground(middle), ground(next)});
-            Polygon block = {{x, low}, {next, low}, {next, high}, {x, high}};
-            x = next;
-            if (high < nearGround - kBuried)
-                continue;
-            block = clip(block, {0.0f, 1.0f}, shape.parapet);
-            block = clip(block, slope, slopeLimit);
-            block = clip(block, {-slope.x, slope.y}, slopeLimit);
-            if (high > shape.floor + 0.1f) {
-                const glm::vec2 p = glm::vec2(middle, 0.5f * (low + high)) - center;
-                const glm::vec2 local(glm::dot(p, across), glm::dot(p, upward));
-                const glm::vec2 away = local.y > 0.0f ? glm::normalize(p) : (local.x < 0.0f ? -across : across);
-                block = clip(block, -away, -glm::dot(away, center) - hidden);
-            } else if (std::abs(middle) < hidden) { // the threshold leans with the track
-                block = clip(block, upward, shape.floor - 0.1f);
-            }
-            block = simplified(block);
-            if (block.size() < 3 || areaOf(block) < 0.1f)
-                continue;
-            addFace(mesh, block, 0.42f, true, kMortar);
-            addFace(mesh, block, -0.45f, false, kSandstone);
-            addStone(mesh, inset(block, kJoint), 0.3f, 0.7f + rng.range(-0.06f, 0.08f), varied(kSandstone, rng));
+
+    // The rim of the opening from the left foot over the top to the right one, and the way outwards from each point.
+    constexpr int kSideSteps = 5, kArcSteps = 18;
+    std::vector<std::pair<glm::vec2, glm::vec2>> rim;
+    for (int i = 0; i < kSideSteps; ++i)
+        rim.push_back({{-inner, glm::mix(lowest, shape.springing, static_cast<float>(i) / static_cast<float>(kSideSteps))}, {-1.0f, 0.0f}});
+    for (int i = 0; i <= kArcSteps; ++i) {
+        const float angle = glm::pi<float>() * (1.0f - static_cast<float>(i) / static_cast<float>(kArcSteps));
+        const glm::vec2 d(std::cos(angle), std::sin(angle));
+        rim.push_back({glm::vec2(0.0f, shape.springing) + inner * d, d});
+    }
+    for (int i = kSideSteps - 1; i >= 0; --i)
+        rim.push_back({{inner, rim[static_cast<size_t>(i)].first.y}, {1.0f, 0.0f}});
+
+    // Rings of points around it, out to the top and the ends of the rock face.
+    const auto covered = [&](const glm::vec2& p) { return p.y < shape.wallTop(p.x) + 0.55f && p.x > left - 1.0f && p.x < right + 1.0f; };
+    const auto noise = [&](const glm::vec2& p, float scale, unsigned which) { return valueNoise(glm::vec3(p * scale, 0.0f), seed + which); };
+    struct Ring {
+        float part;  // of the way from the rim to the border
+        float depth; // of the front, before the noise
+        bool front;
+    };
+    constexpr float kBack = -0.9f;
+    const std::array<Ring, 9> rings = {{{0.0f, kBack, false}, {0.0f, 0.75f, true}, {0.10f, 1.35f, true}, {0.27f, 1.25f, true}, {0.46f, 1.0f, true},
+                                        {0.68f, 0.9f, true}, {0.88f, 0.75f, true}, {1.0f, 0.45f, true}, {1.0f, kBack, false}}};
+    std::vector<std::vector<glm::vec3>> grid(rings.size() + 1);
+    for (const auto& [local, direction] : rim) {
+        const glm::vec2 from = leaning(local), way = leaning(direction);
+        float near = 0.0f, far = 60.0f;
+        for (int i = 0; i < 24; ++i) {
+            const float middle = 0.5f * (near + far);
+            (covered(from + middle * way) ? near : far) = middle;
         }
+        for (size_t r = 0; r < rings.size(); ++r) {
+            const Ring& ring = rings[r];
+            glm::vec2 p = from + ring.part * near * way;
+            float depth = ring.depth;
+            if (ring.front) {
+                const glm::vec2 sample = p + 7.0f * static_cast<float>(r);
+                depth += 0.75f * noise(p, 0.45f, 0) + 0.35f * noise(p, 1.3f, 1);
+                const float room = ring.part < 1.0f ? 0.5f : 0.4f; // never into the opening, and never below the ground behind
+                p += way * room * (0.5f + 0.5f * noise(sample, 0.9f, 2));
+                if (ring.part > 0.0f && ring.part < 1.0f)
+                    p += glm::vec2(-way.y, way.x) * 0.45f * noise(sample, 0.8f, 3);
+            }
+            grid[r].push_back({p, std::max(depth, kBack + 0.2f * (ring.front ? 1.0f : 0.0f))});
+        }
+        grid[rings.size()].push_back({from + std::max(near - 2.0f, 0.3f) * way, kBack}); // closes the back of the lip
     }
 
-    // Coping stones along the top, and a larger one where each side of the wall ends.
-    const auto cope = [&](const glm::vec2& from, const glm::vec2& to) {
-        const float length = glm::distance(from, to);
-        const glm::vec2 along = (to - from) / length;
-        const glm::vec2 over(-along.y, along.x);
-        const int count = std::max(static_cast<int>(std::lround(length / 2.4f)), 1);
-        for (int i = 0; i < count; ++i) {
-            const glm::vec2 a = from + along * (length * static_cast<float>(i) / static_cast<float>(count));
-            const glm::vec2 b = from + along * (length * static_cast<float>(i + 1) / static_cast<float>(count));
-            addStone(mesh, inset({a - 0.25f * over, b - 0.25f * over, b + 0.5f * over, a + 0.5f * over}, kJoint), -0.8f, 1.05f, varied(kArchStone, rng));
+    MeshData mesh;
+    for (size_t r = 0; r + 1 < grid.size(); ++r) {
+        for (size_t i = 0; i + 1 < rim.size(); ++i) {
+            const glm::vec3 a = grid[r][i], b = grid[r][i + 1], c = grid[r + 1][i + 1], d = grid[r + 1][i];
+            const float tone = 0.5f + 0.5f * noise(glm::vec2(0.25f * (a + b + c + d)), 0.55f, 4);
+            const glm::vec3 color = glm::mix(kDarkStone, kStone, r < 2 ? 0.35f * tone : glm::smoothstep(0.1f, 0.6f, tone));
+            addPolygon(mesh, {a, b, c}, color);
+            addPolygon(mesh, {a, c, d}, color);
         }
-    };
-    cope({-shape.shoulder, shape.parapet}, {shape.shoulder, shape.parapet});
-    cope({left, shape.wallTop(left)}, {-shape.shoulder, shape.parapet});
-    cope({shape.shoulder, shape.parapet}, {right, shape.wallTop(right)});
-    for (const float x : {left, right}) {
-        const glm::vec2 p(x, shape.wallTop(x));
-        addStone(mesh, {p + glm::vec2(-1.0f, -2.6f), p + glm::vec2(1.0f, -2.6f), p + glm::vec2(1.0f, 0.75f), p + glm::vec2(-1.0f, 0.75f)}, -1.0f, 1.3f, varied(kArchStone, rng));
+    }
+    // The threshold under the rails.
+    const glm::vec2 sill[2] = {leaning({-inner, shape.floor - 0.1f}), leaning({inner, shape.floor - 0.1f})};
+    addPolygon(mesh, {{sill[0].x, lowest, 0.6f}, {sill[1].x, lowest, 0.6f}, {sill[1], 0.6f}, {sill[0], 0.6f}}, kDarkStone);
+    addPolygon(mesh, {{sill[0], 0.6f}, {sill[1], 0.6f}, {sill[1], kBack}, {sill[0], kBack}}, kDarkStone);
+    creaseNormals(mesh, 22.0f);
+    return mesh;
+}
+
+MeshData whaleBones(const TunnelShape& shape, const std::vector<RibSpot>& spots)
+{
+    constexpr int kPoints = 17;
+    constexpr int kSides = 8;
+    MeshData mesh;
+    std::vector<glm::vec3> spine;
+    std::vector<float> sizes;
+    for (const RibSpot& spot : spots) {
+        RibCurve curve;
+        curve.radius = spot.inside ? shape.halfWidth - 0.2f : (shape.halfWidth + 0.8f) * spot.size;
+        curve.centre = shape.springing * (spot.inside ? 1.0f : spot.size);
+        curve.inward = spot.inside ? 0.0f : 1.1f;
+        curve.lean = spot.inside ? 0.6f : 2.4f;
+        const float thick = 0.62f * spot.size;
+        for (int side = 0; side < 2; ++side) {
+            curve.foot = spot.feet[side] - kBuried;
+            std::vector<glm::vec3> points;
+            std::vector<float> radii;
+            for (int i = 0; i < kPoints; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(kPoints - 1);
+                glm::vec3 p = curve.at(t);
+                p.x *= side == 0 ? -1.0f : 1.0f;
+                points.emplace_back(spot.section * glm::vec4(p, 1.0f));
+                // Thick and rounded at the spine, slim in the middle, a little wider at the end.
+                radii.push_back(thick * (0.62f + 0.42f * std::exp(-14.0f * t) + 0.26f * std::sin(glm::pi<float>() * std::min(1.25f * t, 1.0f)) + 0.12f * t * t));
+            }
+            MeshData rib = tube(points, radii, kSides, kBone);
+            for (Vertex& v : rib.vertices)
+                v.color = glm::mix(kBone, kOldBone, glm::smoothstep(0.45f, 1.0f, v.uv.y / (3.2f * curve.radius))); // stained near the ground
+            mesh.append(rib);
+        }
+        spine.emplace_back(spot.section * glm::vec4(0.0f, curve.centre + curve.radius + (spot.inside ? -0.1f : 0.35f), 0.0f, 1.0f));
+        sizes.push_back(spot.size);
+    }
+
+    // The spine: a joint over every pair of ribs and smaller ones between them.
+    constexpr float kJointLength = 2.35f;
+    for (size_t i = 0; i < spine.size(); ++i) {
+        const glm::vec3 along = glm::normalize(spine[std::min(i + 1, spine.size() - 1)] - spine[i > 0 ? i - 1 : 0] + glm::vec3(0.0f, 1e-4f, 0.0f));
+        const auto put = [&](const glm::vec3& p, const glm::vec3& direction, float size) {
+            const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), direction));
+            mesh.append(vertebra(size), glm::mat4(glm::vec4(right, 0.0f), glm::vec4(glm::cross(direction, right), 0.0f), glm::vec4(direction, 0.0f), glm::vec4(p, 1.0f)));
+        };
+        put(spine[i], along, 1.05f * sizes[i]);
+        if (i + 1 == spine.size())
+            break;
+        const float length = glm::distance(spine[i], spine[i + 1]);
+        const int between = std::max(static_cast<int>(std::lround(length / kJointLength)) - 1, 0);
+        for (int k = 1; k <= between; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(between + 1);
+            put(glm::mix(spine[i], spine[i + 1], t), glm::normalize(spine[i + 1] - spine[i]), 0.85f * glm::mix(sizes[i], sizes[i + 1], t));
+        }
     }
     return mesh;
 }

@@ -262,14 +262,15 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
     tunnels.clear();
     for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
-        MeshData stones;
+        MeshData rock;
         for (const Earthworks::Portal& portal : tunnel.portals) {
             const auto ground = [&](float x) { return works.groundBefore(portal, x); };
-            stones.append(models::tunnelPortal(works.shape(), portal.roll, ground, 11u), portal.matrix());
+            rock.append(models::tunnelPortal(works.shape(), portal.roll, ground, 11u), portal.matrix());
         }
         const std::vector<glm::mat4> sections = works.sections(tunnel);
         TunnelMeshes meshes;
-        meshes.stones = Mesh(stones);
+        meshes.rock = Mesh(rock);
+        meshes.bones = Mesh(models::whaleBones(works.shape(), works.ribs(tunnel)));
         meshes.lining = Mesh(models::tunnelLining(works.shape(), sections));
         meshes.floor = Mesh(models::tunnelFloor(works.shape(), sections));
         tunnels.push_back(std::move(meshes));
@@ -462,8 +463,9 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (size_t i = 0; i < m_tunnels.size(); ++i) {
         const glm::mat4 island = glm::translate(identity, world.sites[i].position);
         for (const TunnelMeshes& tunnel : m_tunnels[i]) {
-            add(tunnel.stones, island, Material::Plain);
-            add(tunnel.lining, island, Material::Brick);
+            add(tunnel.rock, island, Material::Rock);
+            add(tunnel.bones, island, Material::Plain);
+            add(tunnel.lining, island, Material::Cave);
             add(tunnel.floor, island, Material::Plain);
         }
     }

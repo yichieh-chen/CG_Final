@@ -67,11 +67,11 @@ bool entersBox(std::vector<glm::vec3> polygon, const glm::vec3& lo, const glm::v
     return !polygon.empty();
 }
 
-// The train is 6 units wide and 9.3 units high. Masonry is upright, but the train is not.
+// The train is 6 units wide and 9.3 units high. What is built is upright, but the train is not.
 constexpr float kRoomBottom = -0.7f;
 constexpr float kRoomTop = 9.3f;
 constexpr float kRoomHalf = 4.2f;
-constexpr float kRoomInMasonry = 3.1f;
+constexpr float kRoomInTunnel = 3.1f;
 
 int trianglesInRoom(const MeshData& mesh, const glm::vec3& origin, const TrackSamples& samples, const std::vector<size_t>& which, float half)
 {
@@ -188,7 +188,7 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
                 cover = std::min(cover, works.height(planar(p)) - p.y);
             }
         }
-        // The wall of a portal hides the step in the ground.
+        // The rock around a portal hides the step in the ground.
         float highest = -100.0f, gap = 0.0f;
         for (const Earthworks::Portal& portal : tunnel.portals) {
             const auto before = [&](float x) { return works.groundBefore(portal, x); };
@@ -197,7 +197,7 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
                 const float reach = models::portalReach(shape, before, x < 0.0f ? -1.0f : 1.0f);
                 if (std::abs(x) < 4.5f)
                     highest = std::max(highest, front);
-                // The wall ends with a block, which is a unit longer and higher.
+                // The rock goes a unit further and higher.
                 if (std::abs(back - front) > 0.12f) {
                     const float top = std::abs(x) > reach + 1.0f ? -100.0f : shape.wallTop(x) + 0.5f;
                     gap = std::max(gap, std::max(back, front) - top);
@@ -210,18 +210,18 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
         CHECK(highest < -1.0f);
         CHECK(gap <= allowedGap);
 
-        MeshData masonry;
+        MeshData built = models::whaleBones(shape, works.ribs(tunnel));
         for (const Earthworks::Portal& portal : tunnel.portals) {
             const auto before = [&](float x) { return works.groundBefore(portal, x); };
-            masonry.append(models::tunnelPortal(shape, portal.roll, before, 11u), portal.matrix());
+            built.append(models::tunnelPortal(shape, portal.roll, before, 11u), portal.matrix());
         }
-        masonry.append(models::tunnelLining(shape, sections));
-        masonry.append(models::tunnelFloor(shape, sections));
-        checkFaces(masonry);
+        built.append(models::tunnelLining(shape, sections));
+        built.append(models::tunnelFloor(shape, sections));
+        checkFaces(built);
         std::vector<size_t> inside;
-        for (size_t n = 0; n < tunnel.count + 6; ++n)
-            inside.push_back((tunnel.first + samples.frames.size() + n - 3) % samples.frames.size());
-        CHECK(trianglesInRoom(masonry, site.origin, samples, inside, kRoomInMasonry) == 0);
+        for (size_t n = 0; n < tunnel.count + 32; ++n) // and as far as the ribs go
+            inside.push_back((tunnel.first + samples.frames.size() + n - 16) % samples.frames.size());
+        CHECK(trianglesInRoom(built, site.origin, samples, inside, kRoomInTunnel) == 0);
     }
 
     // Where a palm may stand, it keeps clear of the train.

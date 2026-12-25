@@ -20,8 +20,8 @@ vec3 skyBands(vec3 dir, vec3 sunDir)
     float azimuth = atan(dir.x, dir.z);
     float sunSide = towardsSun(dir, sunDir);
 
-    // Hand-cut bands: the edge of each one waves a little.
-    float level = (max(dir.y, 0.0) * 2.0 + 0.025 * sin(azimuth * 5.0) + 0.012 * sin(azimuth * 13.0 + 2.0)) * 6.0 - 1.1 * sunSide;
+    // Hand-cut bands: the edge of each one waves a little. They continue below the horizon, where the sea ends early for a high camera.
+    float level = (dir.y * 2.0 + 0.025 * sin(azimuth * 5.0) + 0.012 * sin(azimuth * 13.0 + 2.0)) * 6.0 - 1.1 * sunSide;
     float w = clamp(1.5 * fwidth(level), 1e-5, 1.0);
     float cell = floor(level + 0.5 * w);
     float band = clamp((cell + min((level + 0.5 * w - cell) / w, 1.0)) / 6.0, 0.0, 1.0); // floor(level + 1) with sloping risers

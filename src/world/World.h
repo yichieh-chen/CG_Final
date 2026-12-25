@@ -2,6 +2,7 @@
 
 #include "core/MarchingCubes.h"
 #include "core/Models.h"
+#include "world/Flock.h"
 #include "world/Track.h"
 #include "world/Train.h"
 
@@ -33,6 +34,7 @@ struct World {
 
     Track track;
     Train train;
+    Flock flock;
     std::vector<IslandSite> sites;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;

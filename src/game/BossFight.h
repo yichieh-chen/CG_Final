@@ -4,6 +4,7 @@
 #include "game/GameMode.h"
 #include "game/Tentacle.h"
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -38,11 +39,27 @@ private:
     void playEvents(GameContext& context, const BossLogic::Events& events);
     void emitWave(GameContext& context);
     void emitUpheaval(GameContext& context, float dt);
+    void aimTentacles(const World& world);
     void moveTentacles(GameContext& context, float dt);
+    // Lets a front arm rear up over its place on the rails, come down on it and let go.
+    void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
     void addProps(World& world);
 
     BossLogic m_logic;
     std::vector<Tentacle> m_tentacles;
+    struct Strike {
+        bool aimed = false;
+        glm::vec3 rest{0.0f};  // root of the arm when it has nothing to hit
+        glm::vec3 base{0.0f};  // and close enough to its place on the rails
+        float s = 0.0f;        // of that place on the track
+        glm::vec3 rail{0.0f};
+        glm::vec3 raised{0.0f}; // where the hand waits above it
+        float share = 0.0f;    // of the inverse kinematics
+        float height = 1.0f;   // 1 = raised, 0 = on the rail
+    };
+    static constexpr size_t kFrontTentacles = 4; // the ones that slam
+    std::array<Strike, kFrontTentacles> m_strikes;
+    bool m_aimed = false; // for this attack
     glm::vec3 m_tentacleHome{0.0f}; // where the boss was when they grew
     float m_effectTimer = 0.0f;
     float m_flash = 0.0f;    // after a hit

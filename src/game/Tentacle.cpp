@@ -1,7 +1,9 @@
 #include "game/Tentacle.h"
 
-#include "core/Frame.h"
+#include "core/IkChain.h"
 #include "core/Sweep.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +16,9 @@ const glm::vec3 kBelly(0.880f, 0.690f, 0.350f);
 const glm::vec3 kSucker(0.870f, 0.130f, 0.045f);
 const glm::vec3 kSuckerHole(0.190f, 0.008f, 0.020f);
 constexpr float kTwoPi = 6.28318531f;
+constexpr float kMaxBend = 0.23f; // between two rings while reaching; it keeps the arm round
+constexpr float kFreeBend = 0.45f; // more than the poses ever have
+constexpr float kGrip = 0.45f;    // extra bend per ring beyond the hand
 
 float radiusShare(float along)
 {
@@ -28,6 +33,16 @@ std::vector<glm::vec2> circle(int sides)
         profile.push_back({std::cos(a), std::sin(a)});
     }
     return profile;
+}
+
+// Turns v by the smallest rotation that takes one unit vector to the other.
+glm::vec3 carried(const glm::vec3& v, const glm::vec3& from, const glm::vec3& to)
+{
+    const glm::vec3 axis = glm::cross(from, to);
+    const float c = glm::dot(from, to);
+    if (c < -0.999f)
+        return v; // half a turn has no smallest rotation; it does not happen between two rings
+    return v + glm::cross(axis, v) + glm::cross(axis, glm::cross(axis, v)) / (1.0f + c);
 }
 
 // A short cup: wall, rim and a dark hole.
@@ -87,6 +102,35 @@ void Tentacle::update(const TentaclePose& target, float direction, float rate, f
     rebuildCurve();
 }
 
+void Tentacle::reachFor(const glm::vec3& goal, float share)
+{
+    m_goal = goal;
+    m_share = share;
+}
+
+void Tentacle::moveRoot(const glm::vec3& to, float maxStep)
+{
+    const glm::vec3 way = to - m_root;
+    const float distance = glm::length(way);
+    m_root = distance > maxStep ? m_root + way * (maxStep / distance) : to;
+}
+
+float Tentacle::reach() const
+{
+    return m_length * static_cast<float>(kHand) / static_cast<float>(kRings - 1);
+}
+
+TentaclePose Tentacle::archTo(const glm::vec3& goal) const
+{
+    const glm::vec3 chord = goal - m_root;
+    const float half = std::min(arcHalfAngle(glm::length(chord) / reach()), 2.4f);
+    // The chord points halfway between the directions at the two ends of the arc. Each segment
+    // takes the direction of the arc at its middle.
+    const float angle = std::atan2(glm::length(glm::vec2(chord.x, chord.z)), chord.y);
+    const float perRing = 2.0f * half / static_cast<float>(kHand);
+    return {1.0f, angle - half + 0.5f * perRing, perRing * static_cast<float>(kRings - 1), 0.0f, 0.05f};
+}
+
 void Tentacle::rebuildCurve()
 {
     const glm::vec3 outward(std::sin(m_direction), 0.0f, std::cos(m_direction));
@@ -94,8 +138,8 @@ void Tentacle::rebuildCurve()
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const float step = m_length / static_cast<float>(kRings - 1);
 
-    m_points.resize(kRings);
-    m_inner.resize(kRings);
+    m_path.resize(kRings);
+    std::vector<glm::vec3> tangents(kRings); // from each ring to the next one
     // Sunk, the whole arm hangs below the surface.
     glm::vec3 position = m_root - up * (1.0f - m_pose.emerge) * (m_length + 4.0f);
     for (int i = 0; i < kRings; ++i) {
@@ -105,10 +149,52 @@ void Tentacle::rebuildCurve()
                             wave * std::sin(6.0f * t - 2.1f * m_time + m_phase);
         const float yaw = 0.8f * wave * std::sin(4.5f * t - 1.6f * m_time + 1.7f * m_phase);
         const glm::vec3 heading = std::cos(yaw) * outward + std::sin(yaw) * side;
-        const glm::vec3 tangent = std::cos(angle) * up + std::sin(angle) * heading;
-        m_points[static_cast<size_t>(i)] = position;
-        m_inner[static_cast<size_t>(i)] = std::cos(angle) * heading - std::sin(angle) * up;
-        position += step * tangent;
+        tangents[static_cast<size_t>(i)] = std::cos(angle) * up + std::sin(angle) * heading;
+        m_path[static_cast<size_t>(i)].position = position;
+        position += step * tangents[static_cast<size_t>(i)];
+    }
+    if (m_share > 0.0f)
+        reachWith(tangents, side);
+
+    // The suckers start on the outer side and are carried along without any twist.
+    for (size_t i = 0; i < m_path.size(); ++i) {
+        Frame& f = m_path[i];
+        f.tangent = glm::normalize(i == 0 ? tangents[0] : i + 1 == m_path.size() ? tangents[i - 1] : tangents[i - 1] + tangents[i]);
+        const glm::vec3 inner = i == 0 ? glm::cross(side, f.tangent) : carried(m_path[i - 1].up, m_path[i - 1].tangent, f.tangent);
+        f.up = glm::normalize(inner - glm::dot(inner, f.tangent) * f.tangent);
+        f.right = glm::cross(f.up, f.tangent);
+    }
+}
+
+void Tentacle::reachWith(std::vector<glm::vec3>& tangents, const glm::vec3& side)
+{
+    std::vector<glm::vec3> joints(kHand + 1);
+    for (size_t i = 0; i < joints.size(); ++i)
+        joints[i] = m_path[i].position;
+    const float step = m_length / static_cast<float>(kRings - 1);
+    // Moving the goal instead of mixing two curves keeps the length of the arm in between.
+    const glm::vec3 goal = glm::mix(joints.back(), m_goal, m_share);
+    IkSettings settings;
+    settings.maxBend = glm::mix(kFreeBend, kMaxBend, m_share); // so that it takes hold without a jolt
+    solveChain(joints, std::vector<float>(kHand, step), goal, settings);
+
+    const glm::vec3 wasLast = tangents[kHand - 1];
+    glm::vec3 inner = glm::cross(side, glm::normalize(joints[1] - joints[0]));
+    for (size_t i = 0; i < kHand; ++i) {
+        const glm::vec3 tangent = glm::normalize(joints[i + 1] - joints[i]);
+        if (i > 0)
+            inner = carried(inner, tangents[i - 1], tangent);
+        tangents[i] = tangent;
+        m_path[i + 1].position = joints[i + 1];
+    }
+    // What is beyond the hand stays attached in its own shape and closes around the goal.
+    const glm::vec3 hinge = glm::normalize(glm::cross(tangents[kHand - 1], inner));
+    for (size_t i = kHand; i < static_cast<size_t>(kRings); ++i) {
+        const float grip = m_share * kGrip * static_cast<float>(i + 1 - kHand);
+        const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), grip, hinge);
+        tangents[i] = glm::vec3(turn * glm::vec4(carried(tangents[i], wasLast, tangents[kHand - 1]), 0.0f));
+        if (i + 1 < static_cast<size_t>(kRings))
+            m_path[i + 1].position = m_path[i].position + step * tangents[i];
     }
 }
 
@@ -116,28 +202,19 @@ glm::vec3 Tentacle::point(float along) const
 {
     const float x = glm::clamp(along, 0.0f, 1.0f) * static_cast<float>(kRings - 1);
     const size_t i = std::min(static_cast<size_t>(x), static_cast<size_t>(kRings - 2));
-    return glm::mix(m_points[i], m_points[i + 1], x - static_cast<float>(i));
+    return glm::mix(m_path[i].position, m_path[i + 1].position, x - static_cast<float>(i));
 }
 
 MeshData Tentacle::mesh() const
 {
-    std::vector<Frame> path(kRings);
     std::vector<float> scale(kRings);
-    for (size_t i = 0; i < path.size(); ++i) {
-        const size_t before = i > 0 ? i - 1 : 0;
-        const size_t after = std::min(i + 1, path.size() - 1);
-        Frame& f = path[i];
-        f.position = m_points[i];
-        f.tangent = glm::normalize(m_points[after] - m_points[before]);
-        f.up = glm::normalize(m_inner[i] - glm::dot(m_inner[i], f.tangent) * f.tangent);
-        f.right = glm::cross(f.up, f.tangent);
+    for (size_t i = 0; i < scale.size(); ++i)
         scale[i] = m_radius * radiusShare(static_cast<float>(i) / static_cast<float>(kRings - 1));
-    }
-    MeshData mesh = sweep(circle(kSides), path, false, kSkin, scale);
+    MeshData mesh = sweep(circle(kSides), m_path, false, kSkin, scale);
 
     // Paint the belly and the stripes. The sweep stores two vertices per profile edge, ring by ring.
     constexpr size_t kStride = 2 * static_cast<size_t>(kSides);
-    for (size_t i = 0; i < path.size() * kStride; ++i) {
+    for (size_t i = 0; i < m_path.size() * kStride; ++i) {
         const float t = static_cast<float>(i / kStride) / static_cast<float>(kRings - 1);
         const size_t face = (i % kStride) / 2; // the last one looks along +y
         if (face <= 1 || face + 3 >= static_cast<size_t>(kSides))
@@ -149,7 +226,7 @@ MeshData Tentacle::mesh() const
     for (int i = 0; i < kSuckerPairs; ++i) {
         const float t = 0.10f + 0.82f * static_cast<float>(i) / static_cast<float>(kSuckerPairs - 1);
         const auto ring = static_cast<size_t>(t * static_cast<float>(kRings - 1));
-        const Frame& f = path[ring];
+        const Frame& f = m_path[ring];
         const float radius = scale[ring];
         for (const float turn : {-0.42f, 0.42f}) {
             const glm::vec3 normal = std::cos(turn) * f.up + std::sin(turn) * f.right;

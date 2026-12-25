@@ -1,5 +1,8 @@
 #include "render/WorldRenderer.h"
 
+#include "core/Sweep.h"
+#include "world/TrainParts.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -10,6 +13,11 @@ namespace {
 
 const glm::vec3 kInkColor(0.075f, 0.018f, 0.170f);
 constexpr float kInkCell = 0.4f;
+
+bool sameInstances(const std::vector<Instance>& a, const std::vector<Instance>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Instance& x, const Instance& y) { return x.model == y.model && x.color == y.color; });
+}
 
 float randomIn(std::minstd_rand& rng, float lo, float hi)
 {
@@ -54,13 +62,23 @@ WorldRenderer::WorldRenderer(const World& world)
       m_controlPoint(models::sphere(2.0f, 16, glm::vec3(1.0f))),
       m_controlUp(models::cylinder(0.35f, 0.35f, 5.0f, 8, glm::vec3(1.0f))),
       m_locomotive(models::locomotive()),
-      m_caboose(models::caboose()),
-      m_bogie(models::bogie())
+      m_caboose(models::caboose())
 {
     m_passengerCars[0] = Mesh(models::passengerCar({0.80f, 0.62f, 0.36f}));
     m_passengerCars[1] = Mesh(models::passengerCar({0.62f, 0.09f, 0.12f}));
-    for (size_t i = 0; i < m_riders.size(); ++i)
-        m_riders[i] = Mesh(models::rider(static_cast<float>(i) / static_cast<float>(m_riders.size() - 1)));
+    const std::array<MeshData, kTrainParts> parts{{models::bogie(), models::wheelset(), models::driveWheelset(), models::driveFrame(),
+                                                   models::sideRod(), models::mainRod(), models::pistonRod(),
+                                                   models::riderBody(), models::riderUpperArms(), models::riderForearms()}};
+    for (size_t i = 0; i < parts.size(); ++i) {
+        m_trainParts[i].mesh = Mesh(parts[i]);
+        m_trainParts[i].material = i < kRiderBody ? Material::Metal : Material::Plain;
+    }
+
+    const std::array<MeshData, 3> gull{{models::gullBody(), models::gullInnerWing(), models::gullOuterWing()}};
+    for (size_t i = 0; i < gull.size(); ++i) {
+        m_gullParts[i].mesh = Mesh(gull[i]);
+        m_gullParts[i].castShadow = false; // too small and too high up to be worth a pass of their own
+    }
 
     const auto model = [this](ModelId id) -> Mesh& { return m_models[static_cast<size_t>(id)]; };
     model(ModelId::Treasure) = Mesh(models::treasure());
@@ -291,6 +309,7 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
     RenderItem item;
     item.mesh = &group.mesh;
     item.material = group.material;
+    item.castShadow = group.castShadow;
     if (instancing) {
         item.instanced = true;
         m_list.push_back(item);
@@ -301,6 +320,84 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
         item.tint = instance.color;
         m_list.push_back(item);
     }
+}
+
+void WorldRenderer::addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing)
+{
+    if (!sameInstances(group.instances, instances)) { // a standing train keeps its cached shadow
+        group.instances = std::move(instances);
+        group.mesh.setInstances(group.instances);
+    }
+    addGroup(group, instancing);
+}
+
+void WorldRenderer::addTrain(const World& world, const WorldViewSettings& settings)
+{
+    const auto add = [this](const Mesh& mesh, const glm::mat4& model, Material material) {
+        RenderItem item;
+        item.mesh = &mesh;
+        item.model = model;
+        item.material = material;
+        m_list.push_back(item);
+    };
+    std::array<std::vector<Instance>, kTrainParts> parts;
+    const auto place = [&parts](TrainPart part, const glm::mat4& model) { parts[part].push_back({model, glm::vec4(1.0f)}); };
+
+    const int cars = world.train.carCount();
+    for (int car = 0; car < cars; ++car) {
+        if (car == 0 && settings.hideTrain)
+            continue;
+        const TrainCarPose pose = world.train.carPose(world.track, car);
+        const RunningGear gear = runningGear(pose, car == 0);
+        place(kBogie, pose.frontBogie);
+        for (size_t i = 0; i < gear.wheelsets.size(); ++i)
+            place(car == 0 && i >= 2 ? kDriveWheelset : kWheelset, gear.wheelsets[i]);
+        if (car == 0) {
+            add(m_locomotive, pose.body, Material::Metal);
+            place(kDriveFrame, pose.body);
+            for (size_t side = 0; side < 2; ++side) {
+                place(kSideRod, gear.sideRods[side]);
+                place(kMainRod, gear.mainRods[side]);
+                place(kPistonRod, gear.pistonRods[side]);
+            }
+            continue;
+        }
+        place(kBogie, pose.rearBogie);
+        if (car == cars - 1) {
+            add(m_caboose, pose.body, Material::Plain);
+            continue;
+        }
+        add(m_passengerCars[car % 2], pose.body, Material::Plain);
+        for (size_t i = 0; i < models::kPassengerSeats.size(); ++i) {
+            // The hands go up row by row, from the front of the train to its end, and wave there.
+            constexpr float kDelay = 0.5f; // share of the time that it takes to reach the last row
+            const float row = (static_cast<float>(car - 1) + static_cast<float>(i / 2) / 3.0f) / static_cast<float>(cars - 2);
+            const float raised = glm::smoothstep(0.0f, 1.0f, (world.train.handsUp() - kDelay * row) / (1.0f - kDelay));
+            const float waving = 0.07f * raised * std::sin(9.0f * world.time + 2.4f * static_cast<float>(i) + 1.1f * static_cast<float>(car));
+            const glm::mat4 seat = glm::translate(pose.body, models::kPassengerSeats[i]);
+            const RiderPose arms = riderPose(seat, raised + waving);
+            place(kRiderBody, seat);
+            place(kUpperArms, arms.upperArms);
+            place(kForearms, arms.forearms);
+        }
+    }
+    for (size_t i = 0; i < parts.size(); ++i)
+        addMoving(m_trainParts[i], parts[i], settings.instancing);
+}
+
+void WorldRenderer::addFlock(const World& world, bool instancing)
+{
+    std::array<std::vector<Instance>, 3> parts;
+    for (const Gull& gull : world.flock.gulls()) {
+        const GullPose pose = gullPose(gull);
+        parts[0].push_back({pose.body, glm::vec4(1.0f)});
+        for (size_t side = 0; side < 2; ++side) {
+            parts[1].push_back({pose.innerWings[side], glm::vec4(1.0f)});
+            parts[2].push_back({pose.outerWings[side], glm::vec4(1.0f)});
+        }
+    }
+    for (size_t i = 0; i < parts.size(); ++i)
+        addMoving(m_gullParts[i], parts[i], instancing);
 }
 
 const RenderList& WorldRenderer::build(const World& world, const WorldViewSettings& settings)
@@ -353,29 +450,8 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         }
     }
 
-    // Raise the riders' hands gradually.
-    const float dt = glm::clamp(world.time - m_lastTime, 0.0f, 0.1f);
-    m_lastTime = world.time;
-    m_hands += glm::clamp((world.train.descending() ? 1.0f : 0.0f) - m_hands, -2.5f * dt, 2.5f * dt);
-    const Mesh& rider = m_riders[static_cast<size_t>(std::lround(m_hands * static_cast<float>(m_riders.size() - 1)))];
-
-    const int cars = world.train.carCount();
-    for (int car = 0; car < cars; ++car) {
-        if (car == 0 && settings.hideTrain)
-            continue;
-        const TrainCarPose pose = world.train.carPose(world.track, car);
-        add(m_bogie, pose.frontBogie, Material::Metal);
-        add(m_bogie, pose.rearBogie, Material::Metal);
-        if (car == 0) {
-            add(m_locomotive, pose.body, Material::Metal);
-        } else if (car == cars - 1) {
-            add(m_caboose, pose.body, Material::Plain);
-        } else {
-            add(m_passengerCars[car % 2], pose.body, Material::Plain);
-            for (const glm::vec3& seat : models::kPassengerSeats)
-                add(rider, glm::translate(pose.body, seat), Material::Plain);
-        }
-    }
+    addTrain(world, settings);
+    addFlock(world, settings.instancing);
 
     for (const Prop& prop : world.props) {
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);

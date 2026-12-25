@@ -108,13 +108,43 @@ constexpr std::array<glm::vec3, 6> kPassengerSeats{{     // rider() origins
 MeshData passengerCar(const glm::vec3& color);
 constexpr glm::vec3 kCabooseTurret{0.0f, 7.45f, 1.9f};   // roof pad for turretBase()
 MeshData caboose();
-MeshData bogie();                                  // wheels for a 5 unit gauge, origin on the rail plane
-MeshData rider(float handsUp);                     // seated, origin at the hips; 0 = hands down, 1 = hands up
+MeshData bogie();                                  // frame without wheels, origin on the rail plane
+// Running gear for a 5 unit gauge. Wheels turn around X; the poses of all parts are in world/TrainParts.
+constexpr float kWheelRadius = 0.92f;
+constexpr float kBogieAxle = 1.15f;                // in front of and behind the middle of a bogie
+constexpr float kDriveRadius = 1.25f;
+constexpr std::array<float, 2> kDriveAxles{{-0.9f, -3.8f}}; // z on the locomotive
+constexpr float kCrankRadius = 0.55f;
+constexpr float kMainRodLength = 1.9f;
+constexpr float kCylinderRise = 0.35f;             // axis of the cylinder above the axles
+constexpr float kCylinderBack = 2.1f;              // z of its rear end
+constexpr float kSideRodX = 3.2f;                  // mirrored on the other side
+constexpr float kMainRodX = 3.42f;
+MeshData wheelset();
+MeshData driveWheelset();                          // cranks: right one up, left one forwards
+MeshData driveFrame();                             // cylinders and guides, in the frame of the locomotive
+MeshData sideRod();                                // the rods reach from the origin along +Z
+MeshData mainRod();
+MeshData pistonRod();                              // origin at the crosshead
+// A seated rider in parts, origin at the hips. Both arms are one mesh because they move together:
+// they point along +Z and turn around X.
+constexpr glm::vec3 kRiderShoulder{0.0f, 1.15f, 0.05f}; // on the body
+constexpr glm::vec3 kRiderElbow{0.0f, 0.0f, 0.66f};    // on the upper arms
+MeshData riderBody();
+MeshData riderUpperArms();
+MeshData riderForearms();
 constexpr glm::vec3 kTurretPivot{0.0f, 1.8f, 0.0f}; // where the barrel's origin goes on the base
 constexpr glm::vec3 kMuzzle{0.0f, 0.0f, 4.0f};     // on the barrel
 MeshData turretBase();
 MeshData turretBarrel();                           // points along +Z, pitches around the origin
 MeshData gunBarrels();                             // the bundle inside it, spins around +Z
+
+// A gull in parts, about 8 units from tip to tip. The right wing reaches along +X and turns around Z.
+constexpr glm::vec3 kGullShoulder{0.6f, 0.3f, 0.15f};  // on the body
+constexpr glm::vec3 kGullWrist{1.9f, 0.0f, 0.0f};      // on the inner wing
+MeshData gullBody();
+MeshData gullInnerWing();
+MeshData gullOuterWing();
 
 // Enemies and pickups. level = number of subdivision steps from the control cage.
 MeshData seaMonster(int level);                    // about 10 units tall, waterline at y = 0

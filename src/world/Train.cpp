@@ -12,6 +12,7 @@ constexpr float kDriveAcceleration = 20.0f; // of the chain, the brakes and the 
 constexpr float kMinSpeed = 4.0f;
 constexpr float kClimbSlope = 0.05f;
 constexpr float kMaxStep = 1.0f / 120.0f;
+constexpr float kHandsRate = 1.2f; // per second
 
 constexpr float kCarPitch = Train::kCarLength + Train::kCarGap;
 // From a car's rear bogie to the next car's front bogie.
@@ -65,6 +66,8 @@ struct CarFrames {
     Frame front;
     Frame rear;
     Frame body;
+    float frontS = 0.0f; // not wrapped
+    float rearS = 0.0f;
 };
 
 CarFrames carFrames(const Track& track, float headS, int car)
@@ -76,6 +79,8 @@ CarFrames carFrames(const Track& track, float headS, int car)
         rearS = behind(track, frontS, Train::kBogieSpacing);
     }
     CarFrames c;
+    c.frontS = frontS;
+    c.rearS = rearS;
     c.front = track.frameAt(frontS);
     c.rear = track.frameAt(rearS);
     c.body = orient(0.5f * (c.front.position + c.rear.position), c.front.position - c.rear.position,
@@ -100,7 +105,10 @@ float Train::meanHeight(const Track& track, float s) const
 
 void Train::moveTo(const Track& track, float s)
 {
+    const float before = m_s;
     m_s = track.arcLengthAt(track.paramAt(s));
+    const double laps = std::round((s - m_s) / std::max(track.length(), 1e-3f));
+    m_rolled += static_cast<double>(m_s) - static_cast<double>(before) + laps * static_cast<double>(track.length());
     // Two thresholds, so that the riders do not wave on every small bump.
     const float slope = track.frameAt(m_s - 0.5f * kBogieSpacing).tangent.y;
     m_descending = slope < (m_descending ? -0.1f : -0.25f);
@@ -113,6 +121,14 @@ void Train::place(const Track& track, float s)
     m_acceleration = 0.0f;
     m_descending = false;
     moveTo(track, s);
+    m_rolled = m_s;
+}
+
+void Train::relabel(const Track& track, float s)
+{
+    const double rolled = m_rolled;
+    moveTo(track, s);
+    m_rolled = rolled;
 }
 
 void Train::nudge(const Track& track, float distance)
@@ -122,6 +138,8 @@ void Train::nudge(const Track& track, float distance)
 
 void Train::update(const Track& track, float dt)
 {
+    if (dt > 0.0f)
+        m_handsUp = approach(m_handsUp, m_descending ? 1.0f : 0.0f, kHandsRate * dt);
     if (!running || !(dt > 0.0f) || !(track.length() > 0.0f))
         return;
     const float before = m_speed;
@@ -190,6 +208,8 @@ TrainCarPose Train::carPose(const Track& track, int car) const
     pose.frontBogie = c.front.matrix();
     pose.rearBogie = c.rear.matrix();
     pose.center = c.body.position + 3.5f * c.body.up;
+    pose.frontRolled = m_rolled + static_cast<double>(c.frontS - m_s);
+    pose.rearRolled = m_rolled + static_cast<double>(c.rearS - m_s);
     return pose;
 }
 

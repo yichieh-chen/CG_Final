@@ -33,6 +33,7 @@ private:
         Mesh mesh;
         std::vector<Instance> instances;
         Material material = Material::Plain;
+        bool castShadow = true;
     };
     // The same trees in two levels of detail; each instance is in exactly one of them.
     struct PalmGroup {
@@ -64,6 +65,10 @@ private:
     void loadCreatures(int detail);
     void updateDetail(const glm::vec3& eye, bool enabled);
     void addGroup(const InstanceGroup& group, bool instancing);
+    // Puts the instances in place and adds the group; the buffer stays as it is when nothing moved.
+    void addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing);
+    void addTrain(const World& world, const WorldViewSettings& settings);
+    void addFlock(const World& world, bool instancing);
 
     RenderList m_list;
     Mesh m_seaFloor;
@@ -90,10 +95,10 @@ private:
     Mesh m_locomotive;
     Mesh m_passengerCars[2];
     Mesh m_caboose;
-    Mesh m_bogie;
-    std::array<Mesh, 5> m_riders; // hands down to hands up
-    float m_hands = 0.0f;
-    float m_lastTime = 0.0f;
+    // Parts that every car has several of. The rods are drawn twice, once mirrored.
+    enum TrainPart { kBogie, kWheelset, kDriveWheelset, kDriveFrame, kSideRod, kMainRod, kPistonRod, kRiderBody, kUpperArms, kForearms, kTrainParts };
+    std::array<InstanceGroup, kTrainParts> m_trainParts;
+    std::array<InstanceGroup, 3> m_gullParts; // body, inner wings, outer wings
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
     std::vector<Mesh> m_dynamic;

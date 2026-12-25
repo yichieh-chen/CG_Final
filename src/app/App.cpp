@@ -332,6 +332,7 @@ void App::updateEditing(const Ray& ray)
             const glm::vec3 p = ray.at(*t);
             m_scene->water.addDrop({p.x, p.z}, 3.0f, -3.0f);
             m_scene->particles.splash(p, 1.2f);
+            m_scene->world.flock.scare(p, 80.0f);
         }
     }
     if (m_dragging && m_view.selectedPoint >= 0) {
@@ -362,6 +363,7 @@ void App::updateEditMode(float dt)
     world.train.boost += ((m_dashing ? 25.0f : 0.0f) - world.train.boost) * std::min(4.0f * dt, 1.0f);
     m_post.dashStrength += ((m_dashing ? 1.0f : 0.0f) - m_post.dashStrength) * std::min(6.0f * dt, 1.0f);
     world.train.update(world.track, dt);
+    world.flock.update(world, dt);
     m_scene->water.update(dt);
     m_scene->particles.update(dt);
     emitSteam(dt);
@@ -378,6 +380,7 @@ void App::updatePlayMode(float dt)
     GameContext context = gameContext();
     s.game.update(context, gameInput(), dt); // also while paused, for a restart
     if (running) {
+        s.world.flock.update(s.world, dt);
         s.water.update(dt);
         s.particles.update(dt);
         emitSteam(dt);

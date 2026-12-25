@@ -403,7 +403,7 @@ void BossLogic::movePoint(World& world, const glm::vec3& position)
     point.position = position;
     const float param = track.paramAt(world.train.position());
     track.setPoint(m_break.index, point);
-    world.train.nudge(track, track.arcLengthAt(param) - world.train.position());
+    world.train.relabel(track, track.arcLengthAt(param));
     m_trainPosition = world.train.position();
 
     const float center = track.arcLengthAt(static_cast<float>(m_break.index));

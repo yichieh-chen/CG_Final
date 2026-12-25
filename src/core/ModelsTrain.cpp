@@ -225,68 +225,184 @@ MeshData caboose()
     return mesh;
 }
 
+namespace {
+
+constexpr float kWheelFace = 2.96f; // outer side of a wheel; the rail head is below its tread
+constexpr float kFaceDepth = 0.12f; // of the dish that the spokes stand in
+
+// One wheel around +Y with its outer face at y = 0: tread on the rail head, flange on the inner
+// side hanging below it. Spokes make its turning visible.
+MeshData spokedWheel(float radius, int segments, int spokes, const glm::vec3& spokeColor)
+{
+    const float rim = radius - 0.2f;
+    const float flange = radius + 0.18f;
+    MeshData mesh = lathe({{rim - 0.06f, kFaceDepth}, {rim, 0.06f}, {radius, 0.06f}, {radius, 0.72f}, {flange, 0.76f}, {flange, 0.9f}, {0.0f, 0.9f}},
+                          segments, kIron);
+    mesh.append(cylinder(0.3f, 0.24f, 0.2f, 10, kBrass), place({0.0f, 0.12f, 0.0f}, {180.0f, 0.0f, 0.0f}));
+    const float length = 0.5f * (rim - 0.1f);
+    for (int i = 0; i < spokes; ++i) {
+        const float turn = 360.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(spokes);
+        mesh.append(box({length, 0.05f, 0.075f}, spokeColor), place({0.0f, 0.0f, 0.0f}, {0.0f, turn, 0.0f}) * place({length + 0.12f, 0.08f, 0.0f}));
+    }
+    return mesh;
+}
+
+glm::mat4 onAxle()
+{
+    return place({kWheelFace, 0.0f, 0.0f}, {0.0f, 0.0f, 90.0f}); // the wheel's +X looks up
+}
+
+// Side view of a bar with an eye at each end: (0, 0) and (length, 0).
+std::vector<glm::vec2> rodOutline(float length, float eye, float halfHeight)
+{
+    constexpr int kSteps = 9;
+    std::vector<glm::vec2> outline;
+    const float open = std::asin(halfHeight / eye); // where the bar leaves the eye
+    for (const bool far : {false, true}) {
+        for (int i = 0; i <= kSteps; ++i) {
+            const float a = glm::mix(open, glm::two_pi<float>() - open, static_cast<float>(i) / kSteps) + (far ? glm::pi<float>() : 0.0f);
+            outline.emplace_back((far ? length : 0.0f) + eye * std::cos(a), eye * std::sin(a));
+        }
+    }
+    return outline;
+}
+
+MeshData rod(float length, float eye, float halfHeight)
+{
+    MeshData mesh;
+    mesh.append(prism(rodOutline(length, eye, halfHeight), 0.16f, kSteel), outlineAlongZ({0.0f, 0.0f, 0.0f}));
+    for (const float z : {0.0f, length})
+        mesh.append(cylinder(0.5f * eye, 0.5f * eye, 0.24f, 8, kBrass), place({0.12f, 0.0f, z}, {0.0f, 0.0f, 90.0f}));
+    return mesh;
+}
+
+} // namespace
+
 MeshData bogie()
 {
-    constexpr float kRadius = 0.92f;
-    constexpr float kAxle = 1.15f;
     MeshData mesh;
-    // Tread on the rail head, flange on the inner side hanging below it.
-    const MeshData tread = lathe({{0.30f, 0.0f}, {0.30f, 0.12f}, {0.62f, 0.12f}, {0.68f, 0.2f}, {kRadius, 0.2f},
-                                  {kRadius, 0.72f}, {1.1f, 0.76f}, {1.1f, 0.9f}, {0.0f, 0.9f}},
-                                 16, kIron);
-    MeshData wheel;
-    wheel.append(tread);
-    wheel.append(lathe({{0.7f, 0.0f}, {0.78f, 0.0f}, {0.78f, 0.25f}, {0.7f, 0.25f}, {0.7f, 0.0f}}, 16, kCream), place({0.0f, 0.06f, 0.0f}));
-    wheel.append(lathe({{0.28f, 0.0f}, {0.28f, 0.2f}, {0.0f, 0.2f}}, 10, kBrass), place({0.0f, -0.06f, 0.0f}));
-    for (float z : {-kAxle, kAxle}) {
-        appendPair(mesh, wheel, place({2.96f, kRadius, z}, {0.0f, 0.0f, 90.0f}));
-        mesh.append(cylinder(0.17f, 0.17f, 4.4f, 8, kSteel), place({2.2f, kRadius, z}, {0.0f, 0.0f, 90.0f}));
-    }
     appendPair(mesh, bevelBox({0.2f, 0.3f, 1.75f}, 0.08f, kCharcoal), place({1.6f, 1.05f, 0.0f}));
     mesh.append(bevelBox({1.75f, 0.24f, 0.45f}, 0.08f, kCharcoal), place({0.0f, 1.3f, 0.0f}));
     mesh.append(cylinder(0.65f, 0.65f, 0.45f, 14, kSteel), place({0.0f, 1.4f, 0.0f}));
     return mesh;
 }
 
-MeshData rider(float handsUp)
+MeshData wheelset()
 {
-    handsUp = glm::clamp(handsUp, 0.0f, 1.0f);
-    const glm::vec3 skin = srgb(0xFFC79A);
-    const glm::vec3 shirt = srgb(0x2FA7A0);
+    MeshData mesh;
+    appendPair(mesh, spokedWheel(kWheelRadius, 18, 6, kCream), onAxle());
+    mesh.append(cylinder(0.17f, 0.17f, 4.4f, 8, kSteel), place({2.2f, 0.0f, 0.0f}, {0.0f, 0.0f, 90.0f}));
+    return mesh;
+}
+
+MeshData driveWheelset()
+{
+    MeshData wheel = spokedWheel(kDriveRadius, 24, 9, kRed);
+    // A counterweight opposite the crank, and the crank with its pin.
+    const float rim = kDriveRadius - 0.2f;
+    std::vector<glm::vec2> weight;
+    for (int i = 0; i <= 8; ++i) {
+        const float a = glm::pi<float>() + glm::mix(-0.85f, 0.85f, static_cast<float>(i) / 8.0f);
+        weight.emplace_back(std::cos(a) * rim, std::sin(a) * rim);
+    }
+    wheel.append(prism(weight, 0.14f, kCream), place({0.0f, 0.06f, 0.0f}, {90.0f, 0.0f, 0.0f}));
+    wheel.append(box({0.5f * kCrankRadius + 0.12f, 0.09f, 0.18f}, kCharcoal), place({0.5f * kCrankRadius, 0.0f, 0.0f}));
+    const float reach = kMainRodX + 0.14f - kWheelFace;
+    wheel.append(cylinder(0.12f, 0.12f, reach, 10, kSteel), place({kCrankRadius, -reach, 0.0f}));
+
+    MeshData mesh;
+    mesh.append(wheel, onAxle());
+    // The left crank runs a quarter turn ahead, so that the engine never stops with both pistons at a dead point.
+    mesh.append(mirroredX(wheel), place({0.0f, 0.0f, 0.0f}, {90.0f, 0.0f, 0.0f}) * place({-kWheelFace, 0.0f, 0.0f}, {0.0f, 0.0f, -90.0f}));
+    mesh.append(cylinder(0.22f, 0.22f, 4.4f, 8, kSteel), place({2.2f, 0.0f, 0.0f}, {0.0f, 0.0f, 90.0f}));
+    return mesh;
+}
+
+MeshData driveFrame()
+{
+    MeshData mesh;
+    const float axis = kDriveRadius + kCylinderRise;
+    appendPair(mesh, bevelBox({0.2f, 0.34f, 2.4f}, 0.08f, kCharcoal), place({1.7f, 1.35f, 0.5f * (kDriveAxles[0] + kDriveAxles[1])}));
+    // Cylinder below its steam chest, and the bars that guide the crosshead.
+    MeshData side;
+    side.append(cylinder(0.44f, 0.44f, 1.5f, 18, kRed), place({kMainRodX, axis, kCylinderBack + 0.1f}) * alongZ());
+    for (const float z : {kCylinderBack, kCylinderBack + 1.5f})
+        side.append(cylinder(0.5f, 0.5f, 0.2f, 18, kBrass), place({kMainRodX, axis, z}) * alongZ());
+    side.append(bevelBox({0.62f, 0.32f, 0.72f}, 0.07f, kCharcoal), place({kMainRodX - 0.32f, axis + 0.68f, kCylinderBack + 0.85f}));
+    constexpr float kGuideBack = 0.1f;
+    const float guide = 0.5f * (kCylinderBack - kGuideBack);
+    for (const float y : {-0.24f, 0.24f})
+        side.append(box({0.1f, 0.05f, guide}, kSteel), place({kMainRodX, axis + y, kGuideBack + guide}));
+    side.append(bevelBox({0.45f, 0.62f, 0.07f}, 0.03f, kCharcoal), place({kMainRodX - 0.3f, axis + 0.33f, kGuideBack}));
+    appendPair(mesh, side, glm::mat4(1.0f));
+    return mesh;
+}
+
+MeshData sideRod()
+{
+    return rod(kDriveAxles[0] - kDriveAxles[1], 0.24f, 0.1f);
+}
+
+MeshData mainRod()
+{
+    return rod(kMainRodLength, 0.26f, 0.12f);
+}
+
+MeshData pistonRod()
+{
+    MeshData mesh = bevelBox({0.17f, 0.19f, 0.26f}, 0.05f, kBrass);
+    mesh.append(cylinder(0.09f, 0.09f, kCylinderBack - kDriveAxles[0] - kMainRodLength + kCrankRadius + 0.35f, 8, kSteel), alongZ());
+    return mesh;
+}
+
+namespace {
+
+const glm::vec3 kSkin = srgb(0xFFC79A);
+const glm::vec3 kShirt = srgb(0x2FA7A0);
+
+} // namespace
+
+MeshData riderBody()
+{
     const glm::vec3 trousers = srgb(0x34507A);
     const glm::vec3 cap = srgb(0xF6C445);
     const glm::vec3 ink = srgb(0x2B2230);
 
     MeshData mesh;
-    mesh.append(lathe({{0.0f, 0.0f}, {0.5f, 0.05f}, {0.62f, 0.35f}, {0.58f, 1.0f}, {0.42f, 1.35f}, {0.0f, 1.5f}}, 14, shirt));
-    mesh.append(ellipsoid({0.66f, 0.62f, 0.62f}, 16, skin), place({0.0f, 1.98f, 0.02f}));
+    mesh.append(lathe({{0.0f, 0.0f}, {0.5f, 0.05f}, {0.62f, 0.35f}, {0.58f, 1.0f}, {0.42f, 1.35f}, {0.0f, 1.5f}}, 14, kShirt));
+    mesh.append(ellipsoid({0.66f, 0.62f, 0.62f}, 16, kSkin), place({0.0f, 1.98f, 0.02f}));
     mesh.append(lathe({{0.7f, 0.0f}, {0.7f, 0.1f}, {0.6f, 0.4f}, {0.35f, 0.6f}, {0.0f, 0.66f}}, 16, cap), place({0.0f, 2.2f, -0.02f}, {-14.0f, 0.0f, 0.0f}));
     mesh.append(ellipsoid({0.46f, 0.08f, 0.45f}, 12, cap), place({0.0f, 2.42f, 0.64f}, {-8.0f, 0.0f, 0.0f}));
     appendPair(mesh, ellipsoid({0.1f, 0.15f, 0.06f}, 8, ink), place({0.24f, 2.06f, 0.58f}));
-    // A grin (flat on top) that opens with the excitement.
-    std::vector<glm::vec2> grin;
+    std::vector<glm::vec2> grin; // flat on top
     for (int i = 0; i <= 6; ++i) {
         const float a = glm::pi<float>() * (1.0f + static_cast<float>(i) / 6.0f);
-        grin.emplace_back(std::cos(a) * 0.2f, std::sin(a) * 0.2f);
+        grin.emplace_back(std::cos(a) * 0.2f, std::sin(a) * 0.18f);
     }
-    mesh.append(prism(grin, 0.16f, srgb(0x9C2F3C)),
-                glm::scale(place({0.0f, 1.82f, 0.57f}, {8.0f, 0.0f, 0.0f}), glm::vec3(1.0f, glm::mix(0.55f, 1.2f, handsUp), 1.0f)));
+    mesh.append(prism(grin, 0.16f, srgb(0x9C2F3C)), place({0.0f, 1.82f, 0.57f}, {8.0f, 0.0f, 0.0f}));
 
     appendPair(mesh, tube({{0.28f, 0.2f, 0.1f}, {0.3f, 0.28f, 1.0f}, {0.3f, -0.45f, 1.15f}}, {0.27f, 0.25f, 0.2f}, 8, trousers), glm::mat4(1.0f));
     appendPair(mesh, bevelBox({0.2f, 0.14f, 0.32f}, 0.06f, ink), place({0.3f, -0.5f, 1.25f}));
+    return mesh;
+}
 
-    // The arm swings forward and up; the elbow straightens on the way.
-    const auto direction = [](float pitchDegrees, float spread) {
-        const float a = glm::radians(pitchDegrees);
-        return glm::normalize(glm::vec3(spread, std::sin(a), std::cos(a)));
-    };
-    const glm::vec3 shoulder(0.5f, 1.15f, 0.05f);
-    const glm::vec3 elbow = shoulder + direction(glm::mix(-52.0f, 82.0f, handsUp), 0.35f) * 0.62f;
-    const glm::vec3 hand = elbow + direction(glm::mix(5.0f, 96.0f, handsUp), glm::mix(-0.15f, 0.2f, handsUp)) * 0.68f;
-    appendPair(mesh, tube({shoulder, elbow}, {0.22f, 0.19f}, 8, shirt), glm::mat4(1.0f));
-    appendPair(mesh, ellipsoid(glm::vec3(0.19f), 8, shirt), place(elbow));
-    appendPair(mesh, tube({elbow, hand}, {0.17f, 0.14f}, 8, skin), glm::mat4(1.0f));
-    appendPair(mesh, ellipsoid(glm::vec3(0.22f), 8, skin), place(hand));
+MeshData riderUpperArms()
+{
+    MeshData mesh;
+    const glm::vec3 shoulder(0.5f, 0.0f, 0.0f);
+    const glm::vec3 elbow(0.74f, 0.0f, kRiderElbow.z);
+    appendPair(mesh, tube({shoulder, elbow}, {0.22f, 0.19f}, 8, kShirt), glm::mat4(1.0f));
+    appendPair(mesh, ellipsoid(glm::vec3(0.19f), 8, kShirt), place(elbow));
+    return mesh;
+}
+
+MeshData riderForearms()
+{
+    MeshData mesh;
+    const glm::vec3 elbow(0.74f, 0.0f, 0.0f);
+    const glm::vec3 hand(0.98f, 0.0f, 0.88f);
+    appendPair(mesh, tube({elbow, hand}, {0.17f, 0.14f}, 8, kSkin), glm::mat4(1.0f));
+    appendPair(mesh, ellipsoid(glm::vec3(0.22f), 8, kSkin), place(hand));
     return mesh;
 }
 

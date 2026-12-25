@@ -90,9 +90,18 @@ void testAllModels()
         {"passengerCar", [&] { return models::passengerCar(color); }, 3000},
         {"caboose", models::caboose, 3000},
         {"bogie", models::bogie, 2000},
-        {"rider down", [] { return models::rider(0.0f); }, 1500},
-        {"rider halfway", [] { return models::rider(0.5f); }, 1500},
-        {"rider up", [] { return models::rider(1.0f); }, 1500},
+        {"wheelset", models::wheelset, 1500},
+        {"driveWheelset", models::driveWheelset, 2000},
+        {"driveFrame", models::driveFrame, 1000},
+        {"sideRod", models::sideRod, 200},
+        {"mainRod", models::mainRod, 200},
+        {"pistonRod", models::pistonRod, 200},
+        {"riderBody", models::riderBody, 1000},
+        {"riderUpperArms", models::riderUpperArms, 400},
+        {"riderForearms", models::riderForearms, 400},
+        {"gullBody", models::gullBody, 700},
+        {"gullInnerWing", models::gullInnerWing, 100},
+        {"gullOuterWing", models::gullOuterWing, 100},
         {"turretBase", models::turretBase, 1500},
         {"turretBarrel", models::turretBarrel, 1500},
         {"treasure", models::treasure, 1500},
@@ -252,24 +261,6 @@ void testAnchors()
     for (const glm::vec3& seat : models::kPassengerSeats)
         CHECK(std::abs(topAt(car, seat + glm::vec3(0.1f, 0.0f, 0.03f)) - seat.y) < 0.02f);
     CHECK(std::abs(topAt(models::caboose(), models::kCabooseTurret + glm::vec3(0.1f, 0.0f, 0.03f)) - models::kCabooseTurret.y) < 0.02f);
-
-    // The arms move continuously and end up overhead.
-    const MeshData down = models::rider(0.0f);
-    MeshData before = down;
-    for (int i = 1; i <= 50; ++i) {
-        const MeshData now = models::rider(static_cast<float>(i) / 50.0f);
-        CHECK(triangles(now) == triangles(before));
-        for (size_t k = 0; k < now.indices.size(); ++k)
-            CHECK(glm::length(now.vertices[now.indices[k]].position - before.vertices[before.indices[k]].position) < 0.12f);
-        before = now;
-    }
-    const auto top = [](const MeshData& mesh) {
-        float y = -100.0f;
-        for (const Vertex& v : mesh.vertices)
-            y = std::max(y, v.position.y);
-        return y;
-    };
-    CHECK(top(before) >= top(down));
 }
 
 } // namespace

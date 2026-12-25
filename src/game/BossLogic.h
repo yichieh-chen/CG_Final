@@ -39,7 +39,7 @@ public:
 
     enum class Hit { Miss, Body, WeakSpot };
 
-    void start(World& world);
+    void start(World& world, float health = 24.0f); // health: damage on the weak spots
     void stop(World& world); // gives back the track that existed at start()
     Events update(World& world, const GameInput& input, float swell, float dt);
     Hit hit(const glm::vec3& position, float radius, float damage);
@@ -54,6 +54,8 @@ public:
     glm::mat4 headTransform() const;
     float yaw() const { return m_yaw; }
     bool weakSpotsOpen() const { return m_state == State::Recover && m_openLeft > 0.0f; }
+    std::optional<glm::vec3> hint() const;  // what the player should act on: the glowing point or a weak spot
+    std::optional<glm::vec3> focus() const; // where the view should lead: the same, its goal, or else the head
 
     const Wave& wave() const { return m_wave; }
     bool trackBroken() const { return m_break.active; }
@@ -88,10 +90,19 @@ private:
         float cost = 0.0f; // for the place alone, wherever the train is
     };
 
+    struct Glimpse {
+        glm::mat4 car{1.0f};
+        glm::vec3 gun{0.0f};
+        glm::vec2 heading{0.0f}; // unit length, or shorter on a steep track
+    };
+
     static std::vector<Spot> findSpots(const World& world);
-    static float viewCost(const World& world, const glm::vec2& spot, float delay);
+    static std::vector<Glimpse> lookAhead(const World& world, float delay);
+    static float viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot);
     static Spot bestSpot(const World& world, const std::vector<Spot>& spots, float delay);
     bool wantsToMove(const World& world) const;
+    bool timeToMove(const World& world, float dt);
+    void dive();
     void surface(const World& world, const Spot& spot, float riseTime);
 
     void enterState(State state);
@@ -109,12 +120,15 @@ private:
     float m_stateTime = 0.0f;
     int m_phase = 0;
     int m_attacks = 0; // in this phase
+    float m_fullHealth = 1.0f;
     float m_health = 0.0f;
     float m_openLeft = 0.0f;
 
     std::vector<Spot> m_spots;
     Spot m_spot; // the one at m_home
     bool m_moved = false; // since the last attack
+    float m_stay = 0.0f;   // seconds since it came up here
+    float m_lookIn = 0.0f; // until it compares places again
     float m_riseTime = 1.0f;
     float m_diveFrom = 0.0f;
     glm::vec3 m_home{0.0f};

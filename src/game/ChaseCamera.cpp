@@ -51,27 +51,53 @@ void ChaseCamera::followHeading(const glm::mat4& car, float blend)
     m_heading += blend * wrapAngle(std::atan2(along.x, along.z) - m_heading);
 }
 
+float ChaseCamera::angleTo(const glm::vec3& point) const
+{
+    const glm::vec3 line = point - m_eye;
+    return wrapAngle(std::atan2(line.x, line.z) - m_heading - m_turn);
+}
+
+// Turns until the point is within the comfort angle of the middle of the picture.
+void ChaseCamera::lead(const glm::vec3& interest, float comfort, float dt)
+{
+    constexpr float kLeadRate = 1.2f;
+    const float off = angleTo(interest);
+    const float beyond = std::max(std::abs(off) - comfort, 0.0f);
+    m_turn = wrapAngle(m_turn + std::copysign(std::min(beyond, 0.8f), off) * m_lead * kLeadRate * dt);
+}
+
 void ChaseCamera::reset(const glm::vec3& gun, const glm::mat4& car)
 {
-    m_turn = m_tilt = 0.0f;
+    m_turn = m_tilt = m_lead = 0.0f;
     m_pitch = -0.2f;
     followHeading(car, 1.0f);
     m_eye = wantedEye(gun);
 }
 
-void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::vec3& aim, const Terrain& terrain, bool frozen, float dt)
+void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::vec3& aim, const Terrain& terrain, bool frozen, float dt,
+                         const std::optional<glm::vec3>& interest)
 {
     if (!frozen) {
         followHeading(car, ease(3.0f, dt));
         const float yaw = wrapAngle(std::atan2(aim.x, aim.z) - m_heading - m_turn);
         const float beyond = std::max(std::abs(yaw) - kDeadZone, 0.0f);
         m_turn = wrapAngle(m_turn + std::copysign(std::min(beyond, 0.7f), yaw) * kTurnRate * dt);
+        if (interest) {
+            const bool steersAway = beyond > 0.0f && yaw * angleTo(*interest) < 0.0f;
+            m_lead += ease(steersAway ? 12.0f : 1.5f, dt) * ((steersAway ? 0.0f : 1.0f) - m_lead);
+            lead(*interest, 0.3f, dt);
+        } else {
+            m_lead = 0.0f;
+        }
 
         // A higher track looks further down; the pointer adds a little on top.
         const float above = std::atan(std::max(gun.y - 8.0f, 0.0f) / 130.0f);
         const float pointer = std::asin(glm::clamp(aim.y, -1.0f, 1.0f)) - m_pitch;
         m_tilt += ease(3.0f, dt) * (glm::clamp(0.35f * pointer, -0.2f, 0.2f) - m_tilt);
         m_pitch += ease(4.0f, dt) * (-0.2f - above + m_tilt - m_pitch);
+    } else if (interest) {
+        m_lead = 1.0f;
+        lead(*interest, 0.5f, dt);
     }
 
     glm::vec3 wanted = wantedEye(gun);

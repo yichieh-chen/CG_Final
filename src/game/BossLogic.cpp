@@ -1,10 +1,12 @@
 #include "game/BossLogic.h"
 
+#include "game/Turret.h"
 #include "render/WaterSim.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -23,10 +25,11 @@ constexpr float kRiseTime = 4.5f;
 constexpr float kDiveTime = 1.6f;
 constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
+constexpr float kShortestStay = 10.0f; // seconds between coming up and diving again
+constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
 
-constexpr float kMaxHealth = 24.0f; // damage on the weak spots
-constexpr float kBodyShare = 0.2f;
+constexpr float kBodyShare = 0.2f; // of the damage on a weak spot
 
 constexpr float kSunk = -48.0f; // hides the whole head
 constexpr float kWaveSpeed = WaterSim::kWaveSpeed;
@@ -73,6 +76,20 @@ bool insideEllipsoid(const glm::vec3& p, const glm::vec3& center, const glm::vec
     return glm::length((p - center) / (radii + margin)) < 1.0f;
 }
 
+// Turret::minPitch(), which is too slow for comparing all places.
+float lowestPitch(float yaw)
+{
+    constexpr int kSteps = 72;
+    static const std::array<float, kSteps> table = [] {
+        std::array<float, kSteps> t{};
+        for (int i = 0; i < kSteps; ++i)
+            t[static_cast<size_t>(i)] = Turret::minPitch(kTwoPi * static_cast<float>(i) / kSteps);
+        return t;
+    }();
+    const long step = std::lround(yaw / kTwoPi * kSteps);
+    return table[static_cast<size_t>((step + kSteps) % kSteps)];
+}
+
 } // namespace
 
 std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
@@ -110,40 +127,61 @@ std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
     return spots;
 }
 
-// How badly the train sees a boss there during the next attack: hidden, far away or behind it.
-float BossLogic::viewCost(const World& world, const glm::vec2& spot, float delay)
+// Where the gun will be during the next attack if the train keeps its speed.
+std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, float delay)
 {
-    constexpr float kGunHeight = 8.0f; // above the rails
-    constexpr float kBossHeight = 24.0f;
-    constexpr float kGoodDistance = 80.0f;
-    constexpr int kSamples = 6;
-    constexpr float kInterval = 2.5f; // seconds
-
-    float cost = 0.0f;
+    constexpr int kSamples = 7;
+    constexpr float kInterval = 1.5f; // seconds; together about as long as the shortest stay
+    const Train& train = world.train;
+    const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
+    std::vector<Glimpse> glimpses;
     for (int i = 0; i < kSamples; ++i) {
         const float time = delay + kInterval * static_cast<float>(i);
-        const Frame frame = world.track.frameAt(wrap(world.train.position() + time * world.train.speed(), world.track.length()));
-        const glm::vec2 eye = flat(frame.position);
+        const Frame frame = world.track.frameAt(gun + time * train.speed());
+        const glm::vec2 heading = flat(frame.tangent);
+        const glm::mat4 car = frame.matrix();
+        glimpses.push_back({car, Turret::pivot(car), heading / std::max(glm::length(heading), 0.1f)});
+    }
+    return glimpses;
+}
+
+// How badly the player sees and reaches a boss at the spot: hidden, far away, not in the direction
+// of travel, where the view points by itself, or below what the gun can point at over the roof of
+// its car, for example on the way up. The numbers balance one against the other.
+float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot)
+{
+    constexpr float kBossHeight = 24.0f;
+    constexpr float kMouthHeight = 14.0f;
+
+    float cost = 0.0f;
+    for (const Glimpse& glimpse : glimpses) {
+        const glm::vec2 eye = flat(glimpse.gun);
         const glm::vec2 line = spot - eye;
         const float distance = std::max(glm::length(line), 1.0f);
-        cost += 0.4f * std::abs(distance - kGoodDistance);
-        cost += 25.0f * std::max(-glm::dot(flat(frame.tangent), line / distance), 0.0f);
+        cost += 0.4f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
+        // Nothing up to 50 degrees to either side, half of it at 90, all from 130 degrees.
+        cost += 70.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
+        const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight, spot.y) - glimpse.gun);
+        const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
+        const float below = lowestPitch(std::atan2(local.x, local.z)) - std::asin(glm::clamp(local.y, -1.0f, 1.0f));
+        cost += 50.0f * glm::smoothstep(-0.05f, 0.15f, below);
         for (const IslandSite& site : world.sites) {
             const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);
             const bool crosses = glm::distance(eye + t * line, flat(site.position)) < 0.8f * site.params.radius;
-            if (crosses && glm::mix(frame.position.y + kGunHeight, kBossHeight, t) < site.params.height)
+            if (crosses && glm::mix(glimpse.gun.y, kBossHeight, t) < site.params.height)
                 cost += 80.0f;
         }
     }
-    return cost / static_cast<float>(kSamples);
+    return cost / static_cast<float>(glimpses.size());
 }
 
 BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>& spots, float delay)
 {
+    const std::vector<Glimpse> glimpses = lookAhead(world, delay);
     Spot best;
     float bestCost = std::numeric_limits<float>::max();
     for (const Spot& spot : spots) {
-        const float cost = spot.cost + viewCost(world, spot.position, delay);
+        const float cost = spot.cost + viewCost(world, glimpses, spot.position);
         if (cost < bestCost) {
             bestCost = cost;
             best = spot;
@@ -160,10 +198,30 @@ glm::vec3 BossLogic::findHome(const World& world, float delay)
 
 bool BossLogic::wantsToMove(const World& world) const
 {
-    constexpr float kWorthIt = 20.0f;
+    constexpr float kWorthIt = 15.0f;
     const float delay = kDiveTime + kSurfaceTime;
     const Spot best = bestSpot(world, m_spots, delay);
-    return best.cost + viewCost(world, best.position, delay) + kWorthIt < m_spot.cost + viewCost(world, m_spot.position, 0.0f);
+    const float there = best.cost + viewCost(world, lookAhead(world, delay), best.position);
+    const float here = m_spot.cost + viewCost(world, lookAhead(world, 0.0f), m_spot.position);
+    return there + kWorthIt < here;
+}
+
+// It leaves when the train has passed by, but gives the player time to fight it first.
+bool BossLogic::timeToMove(const World& world, float dt)
+{
+    m_lookIn -= dt;
+    if (m_stay < kShortestStay || m_lookIn > 0.0f)
+        return false;
+    m_lookIn = 0.25f; // comparing all places in every step would be a waste
+    return wantsToMove(world);
+}
+
+void BossLogic::dive()
+{
+    m_moved = true;
+    m_diveFrom = m_lift;
+    m_openLeft = 0.0f;
+    enterState(State::Diving);
 }
 
 void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
@@ -174,17 +232,18 @@ void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
     m_yaw = std::atan2(toTrain.x, toTrain.z);
     m_pitch = m_roll = 0.0f;
     m_lift = kSunk;
+    m_stay = 0.0f;
     m_riseTime = riseTime;
     enterState(State::Rising);
 }
 
-void BossLogic::start(World& world)
+void BossLogic::start(World& world, float health)
 {
     stop(world);
     *this = BossLogic();
     m_savedPoints = world.track.points();
     m_savedType = world.track.curveType();
-    m_health = kMaxHealth;
+    m_health = m_fullHealth = health;
     m_trainPosition = world.train.position();
     world.gapBegin = world.gapEnd = 0.0f;
     m_spots = findSpots(world);
@@ -235,7 +294,7 @@ float BossLogic::stateProgress() const
 
 float BossLogic::healthFraction() const
 {
-    return m_state == State::Inactive ? 0.0f : m_health / kMaxHealth;
+    return m_state == State::Inactive ? 0.0f : m_health / m_fullHealth;
 }
 
 glm::mat4 BossLogic::headTransform() const
@@ -244,6 +303,26 @@ glm::mat4 BossLogic::headTransform() const
     m = glm::rotate(m, m_yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     m = glm::rotate(m, m_pitch, glm::vec3(1.0f, 0.0f, 0.0f));
     return glm::rotate(m, m_roll, glm::vec3(0.0f, 0.0f, 1.0f));
+}
+
+std::optional<glm::vec3> BossLogic::hint() const
+{
+    if (m_break.active)
+        return m_break.point;
+    if (weakSpotsOpen())
+        return glm::vec3(headTransform() * glm::vec4(kMouth, 1.0f));
+    return std::nullopt;
+}
+
+std::optional<glm::vec3> BossLogic::focus() const
+{
+    if (m_dragging)
+        return m_break.original.position;
+    if (const std::optional<glm::vec3> point = hint())
+        return point;
+    if (m_state == State::Inactive || m_state == State::Diving)
+        return std::nullopt;
+    return m_home + glm::vec3(0.0f, 19.0f, 0.0f); // also while it is still coming up
 }
 
 void BossLogic::moveHead(const World& world, float swell, float dt)
@@ -501,6 +580,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
     if (m_state == State::Inactive)
         return events;
     m_stateTime += dt;
+    m_stay += dt;
     m_openLeft = std::max(m_openLeft - dt, 0.0f);
     if (!input.fire)
         m_holdUntilRelease = false;
@@ -519,18 +599,17 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
     case State::Rising:
         if (m_stateTime >= m_riseTime) {
             events.roar = true;
+            m_stay = 0.0f;
             enterState(State::Idle);
         }
         break;
     case State::Idle:
         if (m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
             break;
-        if (!m_moved && m_attacks > 0 && wantsToMove(world)) {
-            m_moved = true;
-            m_diveFrom = m_lift;
+        if (timeToMove(world, dt)) {
+            dive();
             events.dived = true;
-            enterState(State::Diving);
-        } else {
+        } else if (!m_break.active && !m_wave.running) {
             const float expected = kPhases[m_phase].telegraph + kSlamTime + 0.7f * kMaxWaveTime;
             m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
             events.roar = true;
@@ -556,8 +635,12 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Recover:
-        if (!m_wave.running && !m_break.active && m_openLeft <= 0.0f)
+        if (m_openLeft <= 0.0f) {
             enterState(State::Idle);
+        } else if (m_stateTime >= kLeastOpen && timeToMove(world, dt)) {
+            dive();
+            events.dived = true;
+        }
         break;
     case State::Dying:
         if (m_stateTime >= kDyingTime) {
@@ -623,10 +706,10 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
     const bool weak = onWeakSpot && weakSpotsOpen();
     m_health -= damage * (weak ? 1.0f : kBodyShare);
     // Each phase shows at least one attack before it can end.
-    const float phaseEnd = kMaxHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
+    const float phaseEnd = m_fullHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
     if (m_health <= phaseEnd) {
         if (m_attacks == 0) {
-            m_health = std::max(phaseEnd, 0.01f * kMaxHealth);
+            m_health = std::max(phaseEnd, 0.01f * m_fullHealth);
         } else if (m_phase + 1 < kPhaseCount) {
             m_health = phaseEnd;
             ++m_phase;

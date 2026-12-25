@@ -48,16 +48,21 @@ const char* actName(SeaTrainRules::Act act)
     return "";
 }
 
-const char* actAdvice(SeaTrainRules::Act act)
+std::string actAdvice(const SeaTrainRules& rules)
 {
-    switch (act) {
+    switch (rules.act()) {
     case SeaTrainRules::Act::Treasure: return "Shoot floating chests. Drive through the ones on the rails!";
-    case SeaTrainRules::Act::Monsters: return "Three hits each. Shoot their ink out of the air!";
-    case SeaTrainRules::Act::Boss: return "Follow the marker. Drag the glowing point to mend the track!";
+    case SeaTrainRules::Act::Monsters:
+        return std::to_string(rules.settings().monsterHealth) + " bullets each. Shoot their ink out of the air!";
+    case SeaTrainRules::Act::Boss: return "Shoot its mouth after each wave. Drag the glowing point to mend the track!";
     case SeaTrainRules::Act::Results: break;
     }
     return "";
 }
+
+constexpr const char* kControls[] = {
+    "MOUSE  aim, hold left to fire", "W / S  faster, slower", "SHIFT  dash", "SPACE  pause", "1 2 3  views", "F11  full screen",
+};
 
 } // namespace
 
@@ -104,7 +109,7 @@ struct SeaTrainHud::Canvas {
             x -= extent.x;
         ImFont* font = ImGui::GetFont();
         const int first = list->VtxBuffer.Size;
-        const float border = std::max(0.075f * size, 1.5f);
+        const float border = std::max(std::min(0.075f * size, 5.0f * u), 1.5f);
         constexpr int kDirections = 12;
         for (int i = 0; i < kDirections; ++i) {
             const float a = 6.2831853f * static_cast<float>(i) / kDirections;
@@ -163,11 +168,14 @@ struct SeaTrainHud::Canvas {
     }
 };
 
-SeaTrainHud::Action SeaTrainHud::draw(const State& state, float width, float height)
+SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty, float width, float height)
 {
-    const Canvas canvas{ImGui::GetBackgroundDrawList(), width, height, height / 720.0f, state.view.view, state.view.projection};
+    const float unit = std::min(height / 720.0f, width / 1100.0f); // the lines are up to 1100 wide
+    const Canvas canvas{ImGui::GetBackgroundDrawList(), width, height, unit, state.view.view, state.view.projection};
     const Canvas& c = canvas;
 
+    if (state.title)
+        return drawTitle(c, state, difficulty);
     if (state.rules.act() == SeaTrainRules::Act::Results)
         return drawResults(c, state);
 
@@ -184,9 +192,9 @@ SeaTrainHud::Action SeaTrainHud::draw(const State& state, float width, float hei
     drawArrows(c, state);
     drawPopups(c, state);
     drawStatus(c, state);
-    drawBanner(c, state);
     if (state.paused)
         return drawPause(c);
+    drawBanner(c, state);
     if (!state.rules.ending())
         drawCrosshair(c, state);
     return Action::None;
@@ -216,7 +224,7 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
         for (int i = 0; i < 3; ++i) {
             const ImVec2 dot(p.position.x + static_cast<float>(i - 1) * 15.0f * c.u, p.position.y);
             c.list->AddCircleFilled(dot, 7.0f * c.u, kInk, 16);
-            c.list->AddCircleFilled(dot, 4.6f * c.u, 4 * i < monster.health ? kRed : kDark, 16);
+            c.list->AddCircleFilled(dot, 4.6f * c.u, i * state.rules.settings().monsterHealth < 3 * monster.health ? kRed : kDark, 16);
         }
     }
     for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {
@@ -250,7 +258,7 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
         const float beat = 1.0f + 0.12f * std::sin(10.0f * state.time);
         c.arrow(at, p.direction, size * beat * c.u, color);
         if (label)
-            c.text(at.x - 34.0f * c.u * p.direction.x, at.y - 34.0f * c.u * p.direction.y - 13.0f * c.u, 26.0f * c.u, color, label, Canvas::Align::Center);
+            c.text(at.x, at.y + (p.direction.y > 0.5f ? -58.0f : 28.0f) * c.u, 24.0f * c.u, color, label, Canvas::Align::Center);
     };
     const SeaTrainRules& rules = state.rules;
     if (rules.act() == SeaTrainRules::Act::Treasure) {
@@ -274,7 +282,9 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
     for (const SeaTrainRules::Projectile& ink : rules.ink())
         point(ink.motion.position, 16.0f, kRed, nullptr);
     if (state.bossHint)
-        point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : nullptr);
+        point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT");
+    else if (state.bossFocus)
+        point(*state.bossFocus, 24.0f, kOrange, "DRAGON");
 }
 
 void SeaTrainHud::drawPopups(const Canvas& c, const State& state) const
@@ -338,9 +348,8 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
     if (rules.roundTime() < 14.0f) {
         const float alpha = std::min(14.0f - rules.roundTime(), 1.0f);
         const float x = c.width - 30.0f * u;
-        const char* lines[] = {"MOUSE  aim, hold to fire", "W / S  faster, slower", "SHIFT  dash", "SPACE  pause", "1 2 3  views"};
-        float y = c.height - 28.0f * u - 24.0f * u * static_cast<float>(std::size(lines));
-        for (const char* line : lines) {
+        float y = c.height - 28.0f * u - 24.0f * u * static_cast<float>(std::size(kControls));
+        for (const char* line : kControls) {
             c.text(x, y, 19.0f * u, kPaper, line, Canvas::Align::Right, alpha);
             y += 24.0f * u;
         }
@@ -358,7 +367,7 @@ void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
         c.text(middle, 0.3f * c.height, 96.0f * u, lost ? kRed : kGold, word, Canvas::Align::Center);
         return;
     }
-    constexpr float kShown = 3.2f;
+    constexpr float kShown = 4.0f;
     const float t = rules.actTime();
     if (t > kShown)
         return;
@@ -382,7 +391,7 @@ void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
     char title[64];
     std::snprintf(title, sizeof(title), "ACT %d   %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
     c.text(middle + offset, y + 10.0f * u, 54.0f * u, kPaper, title, Canvas::Align::Center, alpha);
-    c.text(middle + offset, y + 69.0f * u, 24.0f * u, kPaper, actAdvice(rules.act()), Canvas::Align::Center, alpha);
+    c.text(middle + offset, y + 69.0f * u, 24.0f * u, kPaper, actAdvice(rules).c_str(), Canvas::Align::Center, alpha);
 }
 
 void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const
@@ -405,6 +414,8 @@ void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const
     // The barrel turns more slowly than the mouse; the ring closes in when it has caught up.
     if (!state.rules.onTarget())
         c.list->AddCircle(p, 36.0f * u, withAlpha(kPaper, 0.6f), 40, 2.5f * u);
+    if (state.rules.tooLow() && locked) // or the bullets would seem to miss for no reason
+        c.text(p.x, p.y + 42.0f * u, 19.0f * u, kPaper, "TOO LOW FOR THE GUN", Canvas::Align::Center);
 
     if (state.hitMarker > 0.0f) {
         const float r = (20.0f + 16.0f * (1.0f - state.hitMarker)) * u;
@@ -432,7 +443,7 @@ bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, fl
     ImGui::PushStyleColor(ImGuiCol_Button, color);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kPaper);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, kGold);
-    ImGui::PushFont(nullptr, textSize);
+    ImGui::PushFont(nullptr, textSize / ImGui::GetStyle().FontScaleDpi); // the canvas has the size of the window already
     ImGui::Begin(label, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
     const bool pressed = ImGui::Button(label, size);
     ImGui::End();
@@ -443,6 +454,67 @@ bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, fl
 }
 
 } // namespace
+
+SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, Difficulty& difficulty) const
+{
+    const float u = c.u;
+    const float left = 64.0f * u;
+    // Shade behind the lettering, in dots that shrink towards the scene.
+    constexpr float kCell = 15.0f;
+    const float shade = 620.0f * u;
+    for (int row = 0; static_cast<float>(row) * 0.5f * kCell * u < c.height + kCell * u; ++row) {
+        for (float x = row % 2 ? 0.5f * kCell * u : 0.0f; x < shade; x += kCell * u) {
+            const float size = 0.78f * kCell * u * std::sqrt(1.0f - x / shade);
+            c.list->AddCircleFilled(ImVec2(x, static_cast<float>(row) * 0.5f * kCell * u), size, IM_COL32(46, 22, 64, 255), 12);
+        }
+    }
+
+    const float bob = 3.0f * u * std::sin(1.8f * state.time);
+    c.text(left - 6.0f * u, 34.0f * u + bob, 132.0f * u, kGold, "SEA TRAIN");
+    c.text(left + 4.0f * u, 172.0f * u, 25.0f * u, kPaper, "Chests, monsters and one angry sea dragon");
+
+    // Difficulty: three buttons, each with its best score.
+    const int count = static_cast<int>(kDifficulties.size());
+    int chosen = static_cast<int>(difficulty);
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
+        chosen = std::max(chosen - 1, 0);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow))
+        chosen = std::min(chosen + 1, count - 1);
+    const ImVec2 size(152.0f * u, 50.0f * u);
+    const float top = 232.0f * u;
+    char buffer[96];
+    for (int i = 0; i < count; ++i) {
+        const float x = left + static_cast<float>(i) * (size.x + 14.0f * u);
+        const bool active = i == chosen;
+        if (hudButton(kDifficulties[static_cast<size_t>(i)].name, ImVec2(x, top), size, 25.0f * u, active ? kGold : IM_COL32(150, 128, 160, 255)))
+            chosen = i;
+        const int best = state.best ? state.best->of(static_cast<Difficulty>(i)) : 0;
+        const std::string label = best > 0 ? "BEST " + std::to_string(best) : "NO SCORE YET";
+        c.text(x + 0.5f * size.x, top + size.y + 8.0f * u, 18.0f * u, active ? kGold : kPaper, label.c_str(), Canvas::Align::Center);
+    }
+    difficulty = static_cast<Difficulty>(chosen);
+    const DifficultySettings& settings = settingsOf(difficulty);
+    std::snprintf(buffer, sizeof(buffer), "%d bullets per monster, ink speed %.0f %%, armour %.0f %%", settings.monsterHealth,
+                  static_cast<double>(100.0f * settings.inkSpeed), static_cast<double>(100.0f * settings.trainHealth));
+    c.text(left + 2.0f * u, top + 88.0f * u, 18.0f * u, kPaper, buffer);
+
+    // Every button is drawn, whichever is pressed.
+    Action action = Action::None;
+    if (hudButton("START (Enter)", ImVec2(left, 356.0f * u), ImVec2(484.0f * u, 66.0f * u), 34.0f * u, kOrange) ||
+        ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
+        action = Action::Start;
+    if (hudButton("EDIT TRACK (Tab)", ImVec2(left, 436.0f * u), ImVec2(318.0f * u, 48.0f * u), 23.0f * u, kTeal))
+        action = Action::Leave;
+    if (hudButton("QUIT", ImVec2(left + 332.0f * u, 436.0f * u), size, 23.0f * u, kTeal))
+        action = Action::Quit;
+
+    float y = 512.0f * u;
+    for (const char* line : kControls) {
+        c.text(left, y, 20.0f * u, kPaper, line);
+        y += 27.0f * u;
+    }
+    return action;
+}
 
 SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state) const
 {
@@ -491,8 +563,9 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
     line(2, "TREASURE", buffer);
     std::snprintf(buffer, sizeof(buffer), "%d / %d", rules.monstersBeaten(), SeaTrainRules::kMonsters);
     line(3, "MONSTERS", buffer);
-    std::snprintf(buffer, sizeof(buffer), "%d", state.bestScore);
-    line(4, state.newBest ? "NEW BEST!" : "BEST", buffer);
+    const int best = state.best ? state.best->of(rules.difficulty()) : 0;
+    const std::string label = state.newBest ? "NEW BEST!" : std::string("BEST ON ") + rules.settings().name;
+    line(4, label.c_str(), best > 0 ? std::to_string(best).c_str() : "NONE");
 
     // The rank lands like a stamp.
     if (t > 1.2f) {
@@ -506,12 +579,16 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
         c.text(center.x - 10.0f * u, center.y + 104.0f * u, 28.0f * u, kPaper, "RANK", Canvas::Align::Center);
     }
 
-    const ImVec2 size(250.0f * u, 58.0f * u);
-    const float by = y + h - 92.0f * u;
+    const ImVec2 size(208.0f * u, 56.0f * u);
+    const float by = y + h - 88.0f * u;
+    const float bx = middle - 1.5f * size.x - 16.0f * u - kSlant * 170.0f * u; // the panel leans to the left there
+    const float step = size.x + 16.0f * u;
     Action action = Action::None;
-    if (hudButton("PLAY AGAIN (R)", ImVec2(middle - size.x - 14.0f * u, by), size, 24.0f * u, kGold) || ImGui::IsKeyPressed(ImGuiKey_R, false))
+    if (hudButton("PLAY AGAIN (R)", ImVec2(bx, by), size, 21.0f * u, kGold) || ImGui::IsKeyPressed(ImGuiKey_R, false))
         action = Action::Restart;
-    if (hudButton("EDIT TRACK (Esc)", ImVec2(middle + 14.0f * u, by), size, 24.0f * u, kTeal))
+    if (hudButton("TITLE (Esc)", ImVec2(bx + step, by), size, 21.0f * u, kTeal))
+        action = Action::Title;
+    if (hudButton("EDIT TRACK (Tab)", ImVec2(bx + 2.0f * step, by), size, 21.0f * u, kTeal))
         action = Action::Leave;
     return action;
 }
@@ -521,12 +598,23 @@ SeaTrainHud::Action SeaTrainHud::drawPause(const Canvas& c) const
     const float u = c.u;
     const float middle = 0.5f * c.width;
     c.list->AddRectFilled(ImVec2(0, 0), ImVec2(c.width, c.height), IM_COL32(28, 12, 40, 140));
-    c.text(middle, 0.3f * c.height, 96.0f * u, kPaper, "PAUSED", Canvas::Align::Center);
-    const ImVec2 size(230.0f * u, 56.0f * u);
-    const float y = 0.52f * c.height;
-    if (hudButton("RESUME (Space)", ImVec2(middle - 0.5f * size.x, y), size, 26.0f * u, kGold))
-        return Action::Resume;
-    if (hudButton("RESTART", ImVec2(middle - 0.5f * size.x, y + 70.0f * u), size, 26.0f * u, kTeal))
-        return Action::Restart;
-    return Action::None;
+    c.text(middle, 0.2f * c.height, 96.0f * u, kPaper, "PAUSED", Canvas::Align::Center);
+    const ImVec2 size(270.0f * u, 56.0f * u);
+    float y = 0.42f * c.height;
+    const auto button = [&](const char* label, ImU32 color) {
+        const ImVec2 position(middle - 0.5f * size.x, y);
+        y += 68.0f * u;
+        return hudButton(label, position, size, 24.0f * u, color);
+    };
+    // Every button is drawn, whichever is pressed.
+    Action action = Action::None;
+    if (button("RESUME (Space)", kGold))
+        action = Action::Resume;
+    if (button("RESTART (R)", kTeal) || ImGui::IsKeyPressed(ImGuiKey_R, false))
+        action = Action::Restart;
+    if (button("TITLE", kTeal))
+        action = Action::Title;
+    if (button("EDIT TRACK (Tab)", kTeal))
+        action = Action::Leave;
+    return action;
 }

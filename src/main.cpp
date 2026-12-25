@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
+#include <optional>
 #include <string>
 
 namespace {
@@ -12,10 +14,20 @@ int usage(const char* program)
 {
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
-                 "       [--track FILE_IN_ASSETS_TRACKS] [--play]\n"
+                 "       [--track FILE_IN_ASSETS_TRACKS] [--title | --edit | --play]\n"
                  "       [--screenshot out.png [--time SECONDS]]\n",
                  program);
     return 2;
+}
+
+// Next to the program, wherever it was started from.
+std::string scoreFile(const char* program)
+{
+    try {
+        return (std::filesystem::absolute(program).parent_path() / "seatrain_scores.txt").string();
+    } catch (const std::exception&) { // a path that cannot be written as plain text
+        return {};
+    }
 }
 
 } // namespace
@@ -23,6 +35,7 @@ int usage(const char* program)
 int main(int argc, char** argv)
 {
     AppOptions options;
+    std::optional<StartScreen> start;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const int left = argc - i - 1;
@@ -47,8 +60,12 @@ int main(int argc, char** argv)
                 return usage(argv[0]);
         } else if (arg == "--track" && left >= 1) {
             options.track = argv[++i];
+        } else if (arg == "--title") {
+            start = StartScreen::Title;
+        } else if (arg == "--edit") {
+            start = StartScreen::Editor;
         } else if (arg == "--play") {
-            options.play = true;
+            start = StartScreen::Game;
         } else if (arg == "--no-ui") {
             options.showUi = false;
         } else {
@@ -56,7 +73,12 @@ int main(int argc, char** argv)
         }
     }
 
+    // A picture or a view of the track is asked for: that is the editor.
+    const bool wantsEditor = !options.screenshotPath.empty() || options.camera || !options.showUi;
+    options.start = start.value_or(wantsEditor ? StartScreen::Editor : StartScreen::Title);
+
     try {
+        options.scoreFile = scoreFile(argv[0]);
         initAssets(argv[0]);
         App app(options);
         app.run();

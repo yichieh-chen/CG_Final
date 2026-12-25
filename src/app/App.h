@@ -11,6 +11,9 @@
 #include <string>
 
 struct GLFWwindow;
+struct GLFWcursor;
+
+enum class StartScreen { Title, Editor, Game };
 
 struct AppOptions {
     // When set, simulate for a while without showing it, save one picture and exit.
@@ -20,8 +23,9 @@ struct AppOptions {
     int height = 720;
     std::optional<CameraMode> camera; // unset: orbit while editing, behind the gun while playing
     bool showUi = true;
-    bool play = false; // start in play mode; for a screenshot a computer player takes over
+    StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
     std::string track; // file name in assets/tracks; empty = the default track
+    std::string scoreFile; // where the best scores are kept; empty = nowhere
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -48,6 +52,9 @@ private:
     };
 
     void setPlaying(bool playing);
+    void watchWindow();   // focus and scale; once per frame
+    void toggleFullscreen();
+    void updatePointer(); // keeps it in the window while the crosshair stands for it
     GameContext gameContext();
 
     void handleInput();
@@ -73,6 +80,15 @@ private:
     GLFWwindow* m_window = nullptr;
     bool m_glfwReady = false;
     bool m_uiReady = false;
+    GLFWcursor* m_noCursor = nullptr; // a transparent picture
+    bool m_captured = false;
+    std::optional<glm::vec2> m_aimAt; // where the pointer was when the game last let it go
+    bool m_focused = true;
+    bool m_hadFocus = false;
+    float m_uiScale = 1.0f;
+    float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
+    bool m_fullscreen = false;
+    int m_windowed[4] = {};    // position and size to return to
     std::unique_ptr<Scene> m_scene;
 
     Camera m_camera;

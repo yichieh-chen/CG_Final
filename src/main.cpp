@@ -2,19 +2,52 @@
 #include "core/Assets.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <string>
+
+namespace {
+
+int usage(const char* program)
+{
+    std::fprintf(stderr,
+                 "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
+                 "       [--screenshot out.png [--time SECONDS]]\n",
+                 program);
+    return 2;
+}
+
+} // namespace
 
 int main(int argc, char** argv)
 {
     AppOptions options;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--screenshot" && i + 1 < argc) {
+        const int left = argc - i - 1;
+        if (arg == "--screenshot" && left >= 1) {
             options.screenshotPath = argv[++i];
+        } else if (arg == "--time" && left >= 1) {
+            options.screenshotTime = static_cast<float>(std::atof(argv[++i]));
+        } else if (arg == "--size" && left >= 2) {
+            options.width = std::atoi(argv[++i]);
+            options.height = std::atoi(argv[++i]);
+            if (options.width < 64 || options.height < 64)
+                return usage(argv[0]);
+        } else if (arg == "--view" && left >= 1) {
+            const std::string view = argv[++i];
+            if (view == "world")
+                options.camera = CameraMode::Orbit;
+            else if (view == "top")
+                options.camera = CameraMode::TopDown;
+            else if (view == "train")
+                options.camera = CameraMode::Ride;
+            else
+                return usage(argv[0]);
+        } else if (arg == "--no-ui") {
+            options.showUi = false;
         } else {
-            std::fprintf(stderr, "Usage: %s [--screenshot out.png]\n", argv[0]);
-            return 2;
+            return usage(argv[0]);
         }
     }
 

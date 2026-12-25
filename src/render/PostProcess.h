@@ -15,6 +15,8 @@ struct PostSettings {
     float outlineFadeStart = 120.0f;          // distance from the eye
     float outlineFadeEnd = 450.0f;
 
+    bool antialias = true;
+
     bool bloom = true;
     float bloomThreshold = 1.0f;
     float bloomStrength = 0.6f;
@@ -55,8 +57,10 @@ private:
     Shader m_brightShader;
     Shader m_blurShader;
     Shader m_finalShader;
+    Shader m_fxaaShader;
     Framebuffer m_scene;
     Framebuffer m_bloom[2];
+    Framebuffer m_display; // finished picture before anti-aliasing
     GLuint m_colorOnly = 0;
     bool m_particlesBegun = false;
 };

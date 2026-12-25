@@ -21,7 +21,9 @@ float valueNoise3(vec3 p)
 // How far a point is from being dissolved; it is gone when negative.
 float dissolveMargin(vec3 localPosition, float amount)
 {
-    float n = 0.65 * valueNoise3(localPosition * 0.4) + 0.35 * valueNoise3(localPosition * 1.4 + 17.0);
-    // The noise clusters around 0.5; spread it so that the amount matches the missing area.
-    return smoothstep(0.1, 0.9, n) * 0.999 - amount;
+    // Whole cubes fall away one by one, each at its own moment.
+    const float CELLS_PER_UNIT = 0.9;
+    vec3 cell = floor(localPosition * CELLS_PER_UNIT + 0.001);
+    float patches = valueNoise3(cell * 0.35 + 17.0);
+    return (0.35 * smoothstep(0.1, 0.9, patches) + 0.65 * hash13(cell)) * 0.999 - amount;
 }

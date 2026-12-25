@@ -16,7 +16,8 @@ glm::vec4 depthToViewConstants(const glm::mat4& projection)
 
 PostProcess::PostProcess()
     : m_outlineShader("fullscreen.vert", "post_outline.frag"), m_brightShader("fullscreen.vert", "post_bright.frag"),
-      m_blurShader("fullscreen.vert", "post_blur.frag"), m_finalShader("fullscreen.vert", "post_final.frag")
+      m_blurShader("fullscreen.vert", "post_blur.frag"), m_finalShader("fullscreen.vert", "post_final.frag"),
+      m_fxaaShader("fullscreen.vert", "post_fxaa.frag")
 {
     glGenFramebuffers(1, &m_colorOnly);
 }
@@ -34,6 +35,7 @@ void PostProcess::begin(int width, int height)
         m_scene = Framebuffer(width, height, {GL_RGBA16F, GL_RGBA16F}, GL_DEPTH_COMPONENT24);
         for (Framebuffer& target : m_bloom)
             target = Framebuffer(std::max(width / kBloomDivisor, 1), std::max(height / kBloomDivisor, 1), {GL_RGBA16F}, 0);
+        m_display = Framebuffer(width, height, {GL_RGBA8}, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_scene.color(0).id(), 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -105,7 +107,10 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     if (settings.bloom)
         drawBloom(settings);
 
-    Framebuffer::bindDefault(m_scene.width(), m_scene.height());
+    if (settings.antialias)
+        m_display.bind();
+    else
+        Framebuffer::bindDefault(m_scene.width(), m_scene.height());
     const Shader& s = m_finalShader;
     s.use();
     s.set("uScene", 0);
@@ -120,4 +125,12 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     m_scene.color(0).bind(0);
     m_bloom[0].color().bind(1);
     drawFullscreenTriangle();
+
+    if (settings.antialias) {
+        Framebuffer::bindDefault(m_scene.width(), m_scene.height());
+        m_fxaaShader.use();
+        m_fxaaShader.set("uPicture", 0);
+        m_display.color().bind(0);
+        drawFullscreenTriangle();
+    }
 }

@@ -28,10 +28,11 @@ float viewDistance(float depth)
 
 void main()
 {
-    float r = length(vCorner);
+    bool square = vShape.y < 0.0;
+    float r = square ? max(abs(vCorner.x), abs(vCorner.y)) : length(vCorner);
     // A lumpy rim makes puffs look hand drawn.
     float angle = atan(vCorner.y, vCorner.x);
-    float rim = 1.0 - vShape.y * (0.5 + 0.5 * sin(angle * 5.0 + vShape.x * 40.0) * cos(angle * 3.0 - vShape.x * 17.0));
+    float rim = 1.0 - max(vShape.y, 0.0) * (0.5 + 0.5 * sin(angle * 5.0 + vShape.x * 40.0) * cos(angle * 3.0 - vShape.x * 17.0));
     float d = r / rim;
     float aa = fwidth(r) * 1.5;
     float coverage = 1.0 - smoothstep(1.0 - aa, 1.0, d);

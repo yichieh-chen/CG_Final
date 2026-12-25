@@ -178,7 +178,7 @@ void main()
             float fade = smoothstep(0.0, 0.08, depth) * mix(1.0, 0.45, clamp(depth, 0.0, 1.0));
             float inside = all(lessThan(abs(uv - 0.5), vec2(0.5))) ? 1.0 : 0.0;
             float facing = smoothstep(0.0, 0.4, n.y);
-            color += albedo * texture(uCaustics, uv).r * fade * inside * facing * mix(0.3, 1.0, shadow);
+            color += vec3(1.0, 0.62, 0.30) * (0.15 + albedo) * max(texture(uCaustics, uv).r - 1.05, 0.0) * 0.9 * fade * inside * facing * mix(0.3, 1.0, shadow);
         }
         color += headlight(albedo, n);
     }

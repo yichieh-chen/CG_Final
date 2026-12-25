@@ -125,11 +125,18 @@ void main()
         transmitted = mix(skyAt(vec3(bent.x, -bent.y, bent.z)), WATER_DEEP, 0.7);
     }
 
-    vec3 color = mix(transmitted, reflection, mirror);
+    vec3 color = mix(transmitted, reflection, uUnderwater == 1 ? mirror : 0.12 + 0.75 * mirror);
 
     if (uUnderwater == 0) {
-        float glint = pow(max(dot(reflected, uSunDir), 0.0), 700.0);
-        color += skyAt(uSunDir) * 3.0 * smoothstep(0.3, 0.6, glint);
+        // Dots in the troughs, a flat band on the crests.
+        float height = swell.x + ripples.x + detail.x;
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * (1.0 - smoothstep(-0.9, 0.5, height))));
+        color = mix(color, color * 1.25 + vec3(0.05, 0.012, 0.02), smoothstep(0.55, 0.6, height));
+        // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
+        vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
+        vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
+        float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
+        color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint);
         // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
         float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
         float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));
@@ -137,7 +144,7 @@ void main()
         // Relative to the surroundings: a passing wave leaves the water raised for a while.
         float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vWorld.xz), 4.0).x;
         crest = max(crest, 0.4 * ridge * smoothstep(0.05, 0.1, local));
-        vec3 foam = FOAM_COLOR * max(uSunDir.y + 0.5, 0.5);
+        vec3 foam = FOAM_COLOR;
         color = mix(color, foam, 0.85 * max(shore, crest));
     }
 

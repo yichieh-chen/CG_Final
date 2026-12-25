@@ -26,8 +26,8 @@ public:
     void splash(const glm::vec3& position, float size); // size is about the height of the column / 6
     void explosion(const glm::vec3& position, float size);
     void sparks(const glm::vec3& position, const glm::vec3& direction, int count);
-    // Water shed by a dissolving body; call every step with a small count.
-    void dissolveDroplets(const glm::vec3& center, float radius, int count, const glm::vec3& color);
+    // Square chips from a body that breaks into pixels; call every step with a small count.
+    void shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color);
 
     void update(float dt);
     // Between PostProcess::beginParticles() and finish(). sceneDepth must not be attached to
@@ -38,7 +38,7 @@ public:
     int count() const { return m_count; }
 
 private:
-    enum class Kind { Puff, Drop, Spark };
+    enum class Kind { Puff, Drop, Spark, Chip };
     struct Particle {
         glm::vec3 position{0.0f};
         glm::vec3 velocity{0.0f};

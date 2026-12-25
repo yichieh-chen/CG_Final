@@ -10,11 +10,11 @@ namespace {
 
 constexpr float kGravity = 22.0f; // stronger than real: a small world reads better with quick drops
 
-const glm::vec3 kSteam(0.93f, 0.93f, 0.96f);
-const glm::vec3 kWaterDrop(0.72f, 0.92f, 0.98f);
-const glm::vec3 kFoam(0.95f, 0.98f, 1.0f);
+const glm::vec3 kSteam(1.0f, 0.80f, 0.68f);
+const glm::vec3 kWaterDrop(1.0f, 0.62f, 0.42f);
+const glm::vec3 kFoam(1.0f, 0.86f, 0.70f);
 const glm::vec3 kFire(3.2f, 1.35f, 0.25f);
-const glm::vec3 kSmoke(0.13f, 0.11f, 0.14f);
+const glm::vec3 kSmoke(0.16f, 0.07f, 0.17f);
 const glm::vec3 kSpark(4.0f, 2.2f, 0.7f);
 
 } // namespace
@@ -176,21 +176,23 @@ void ParticleSystem::sparks(const glm::vec3& position, const glm::vec3& directio
     }
 }
 
-void ParticleSystem::dissolveDroplets(const glm::vec3& center, float radius, int count, const glm::vec3& color)
+void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color)
 {
     for (int i = 0; i < count; ++i) {
-        Particle* p = spawn(Kind::Drop);
+        Particle* p = spawn(Kind::Chip);
         if (!p)
             return;
-        const glm::vec3 direction = glm::normalize(randomInSphere() + glm::vec3(0.0f, 0.001f, 0.0f));
-        p->position = center + radius * direction;
-        p->velocity = 2.0f * direction + glm::vec3(0.0f, random(1.0f, 4.0f), 0.0f);
-        p->colorStart = glm::mix(color, kWaterDrop, random(0.2f, 0.9f));
-        p->colorEnd = kWaterDrop;
-        p->life = random(0.8f, 1.6f);
-        p->radius = radius * random(0.03f, 0.08f);
-        p->gravity = 0.5f * kGravity;
-        p->drag = 0.4f;
+        const glm::vec3 offset = randomInSphere();
+        p->position = center + radius * offset;
+        p->velocity = radius * random(0.6f, 1.6f) * offset + glm::vec3(0.0f, random(4.0f, 12.0f), 0.0f);
+        p->colorStart = color * random(0.8f, 1.5f);
+        p->colorEnd = p->colorStart;
+        p->glow = 1.0f;
+        p->life = random(0.7f, 1.5f);
+        p->radius = random(0.35f, 0.6f);
+        p->gravity = 0.7f * kGravity;
+        p->drag = 0.5f;
+        p->reportsWaterHit = i % 4 == 0;
     }
 }
 
@@ -237,6 +239,9 @@ ParticleSystem::GpuParticle ParticleSystem::toGpu(const Particle& p)
         const float shrink = std::max((t - 0.3f) / 0.7f, 0.0f);
         radius *= (0.35f + 0.65f * grow * (2.0f - grow)) * (1.0f - shrink * shrink);
         wobble = 0.16f;
+    } else if (p.kind == Kind::Chip) {
+        radius *= std::ceil((1.0f - t) * 4.0f) / 4.0f; // shrinks in steps
+        wobble = -1.0f;                                // tells the shader to draw a square
     } else if (p.kind == Kind::Drop) {
         radius *= std::min((1.0f - t) * 4.0f, 1.0f);
         stretch = 0.03f * p.velocity;

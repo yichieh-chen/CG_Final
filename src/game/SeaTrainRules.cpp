@@ -117,6 +117,7 @@ void SeaTrainRules::start(World& world, std::uint32_t seed)
 
 void SeaTrainRules::updateCars(const World& world)
 {
+    m_terrain.follow(world.track);
     m_cars.clear();
     for (int car = 0; car < world.train.carCount(); ++car)
         m_cars.push_back(world.train.carPose(world.track, car));

@@ -3,6 +3,7 @@
 #include "core/Assets.h"
 #include "core/Models.h"
 #include "core/Rng.h"
+#include "game/Terrain.h"
 #include "world/Earthworks.h"
 #include "world/World.h"
 
@@ -273,6 +274,19 @@ int main(int, char** argv)
     CHECK(tunnels["figure8"] == 1);
     CHECK(tunnels["three_tunnels"] == 3);
     CHECK(tunnels["big_drop"] == 0); // passes high above the islands
+
+    // The game sees the same hills, and no lighthouse where the track needs its place.
+    World game;
+    game.track.load(assetPath("tracks/figure8.txt"));
+    Terrain terrain(game.sites);
+    const float before = terrain.height(24.0f, -9.0f);
+    const glm::vec3 inTower(0.0f, terrain.height(0.0f, 0.0f) + 10.0f, 0.0f);
+    CHECK(terrain.solid(inTower));
+    terrain.follow(game.track);
+    CHECK(!terrain.solid(inTower));
+    const Earthworks works(TrackSamples(game.track), sites[0].island, sites[0].origin);
+    CHECK(terrain.height(24.0f, -9.0f) == works.height({24.0f, -9.0f}));
+    CHECK(terrain.height(24.0f, -9.0f) != before);
 
     // Drag points of the track to places on the islands.
     Rng rng(5);

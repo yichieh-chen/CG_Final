@@ -89,7 +89,7 @@ glm::mat4 Earthworks::Portal::matrix() const
 }
 
 Earthworks::Earthworks(const TrackSamples& track, const models::Island& island, const glm::vec3& origin)
-    : m_island(island), m_spacing(track.spacing)
+    : m_natural(island.height), m_reach(island.reach), m_spacing(track.spacing)
 {
     readTrack(track, origin);
     if (std::none_of(m_samples.begin(), m_samples.end(), [](const Sample& s) { return s.nearby; })) {
@@ -111,7 +111,7 @@ void Earthworks::readTrack(const TrackSamples& track, const glm::vec3& origin)
         const Frame& frame = m_frames[i];
         Sample& s = m_samples[i];
         s.position = frame.position;
-        s.nearby = glm::length(planar(s.position)) < m_island.reach + kInfluence;
+        s.nearby = glm::length(planar(s.position)) < m_reach + kInfluence;
         if (!s.nearby)
             continue;
         const float level = glm::length(planar(frame.tangent));
@@ -133,11 +133,11 @@ void Earthworks::readTrack(const TrackSamples& track, const glm::vec3& origin)
                 }
             }
         }
-        s.cover = m_island.height(s.position.x, s.position.z) - s.position.y;
+        s.cover = m_natural(s.position.x, s.position.z) - s.position.y;
         const glm::vec2 side(-s.heading.y, s.heading.x);
         for (int k = -4; k <= 4; ++k) {
             const glm::vec2 p = planar(s.position) + side * (3.0f * static_cast<float>(k));
-            s.buried = s.buried || m_island.height(p.x, p.y) > s.bed - 1.0f + cuttingSide(std::abs(3.0f * static_cast<float>(k)) - s.half);
+            s.buried = s.buried || m_natural(p.x, p.y) > s.bed - 1.0f + cuttingSide(std::abs(3.0f * static_cast<float>(k)) - s.half);
         }
     }
 }
@@ -283,7 +283,7 @@ void Earthworks::collectStretches()
             m_vaults[t].push_back(stretch((m_tunnels[t].first + n) % m_samples.size(), &Sample::top));
     }
 
-    const float half = m_island.reach + kCell;
+    const float half = m_reach + kCell;
     m_cells = static_cast<int>(std::ceil(2.0f * half / kCell));
     m_open.assign(static_cast<size_t>(m_cells * m_cells), {});
     for (size_t i = 0; i < m_samples.size(); ++i) {
@@ -305,7 +305,7 @@ void Earthworks::collectStretches()
 
 const std::vector<Earthworks::Stretch>& Earthworks::cellAt(const glm::vec2& p) const
 {
-    const glm::ivec2 cell(glm::floor((p + m_island.reach + kCell) / kCell));
+    const glm::ivec2 cell(glm::floor((p + m_reach + kCell) / kCell));
     return cell.x < 0 || cell.y < 0 || cell.x >= m_cells || cell.y >= m_cells ? m_none : m_open[static_cast<size_t>(cell.y * m_cells + cell.x)];
 }
 
@@ -399,7 +399,7 @@ models::GroundEdit::Levels Earthworks::levels(const glm::vec2& p, float natural,
 
 models::GroundEdit::Levels Earthworks::levelsAt(const glm::vec2& p, std::uint32_t zone) const
 {
-    return levels(p, m_island.height(p.x, p.y), zone);
+    return levels(p, m_natural(p.x, p.y), zone);
 }
 
 float Earthworks::height(const glm::vec2& p) const

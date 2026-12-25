@@ -1,7 +1,5 @@
 #include "game/Terrain.h"
 
-#include "core/Models.h"
-
 #include <algorithm>
 #include <cmath>
 
@@ -17,12 +15,27 @@ Terrain::Terrain(const std::vector<IslandSite>& sites)
         Island island;
         island.origin = site.position;
         island.reach = 1.6f * site.params.radius; // the slope continues under water
-        island.height = models::island(site.params).height;
+        island.natural = models::island(site.params);
+        island.natural.mesh = MeshData();
+        island.lighthouse = site.lighthouseHeight;
         if (site.lighthouseHeight > 0.0f) {
             island.towerTop = site.position.y + island.height(0.0f, 0.0f) + site.lighthouseHeight;
             island.towerRadius = 0.13f * site.lighthouseHeight;
         }
         m_islands.push_back(island);
+    }
+}
+
+void Terrain::follow(const Track& track)
+{
+    if (track.revision() == m_trackRevision)
+        return;
+    m_trackRevision = track.revision();
+    const TrackSamples samples(track);
+    for (Island& island : m_islands) {
+        island.works.emplace(samples, island.natural, island.origin);
+        const bool stands = island.lighthouse > 0.0f && island.works->leavesLighthouse(island.lighthouse);
+        island.towerTop = stands ? island.origin.y + island.natural.height(0.0f, 0.0f) + island.lighthouse : kFloor;
     }
 }
 

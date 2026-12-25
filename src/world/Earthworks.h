@@ -4,6 +4,8 @@
 #include "world/Track.h"
 
 #include <array>
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 // Even samples of a track, taken once and shared by the islands.
@@ -47,6 +49,7 @@ public:
     float height(const glm::vec2& p) const; // of the new ground
     // Whether something of this size can stand on the ground there without reaching into the track.
     bool leavesRoom(const glm::vec2& p, float size, float top) const;
+    bool leavesLighthouse(float towerHeight) const { return leavesRoom(glm::vec2(0.0f), 0.13f * towerHeight, 1.2f * towerHeight); }
     // Height of the ground on either side of the plane of a portal, above its rails.
     float groundBefore(const Portal& portal, float x) const;
     float groundBehind(const Portal& portal, float x) const;
@@ -94,7 +97,8 @@ private:
     size_t next(size_t i) const { return i + 1 < m_samples.size() ? i + 1 : 0; }
 
     models::TunnelShape m_shape;
-    const models::Island& m_island;
+    std::function<float(float x, float z)> m_natural; // height without the track
+    float m_reach = 0.0f;                             // of the island
     float m_spacing = 0.0f;
     std::vector<Sample> m_samples;
     std::vector<Frame> m_frames; // relative to the island

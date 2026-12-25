@@ -240,7 +240,7 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
     }
 
     const float tower = world.sites[site].lighthouseHeight;
-    m_siteCleared[site] = tower > 0.0f && !works.leavesRoom(glm::vec2(0.0f), 0.13f * tower, 1.2f * tower);
+    m_siteCleared[site] = tower > 0.0f && !works.leavesLighthouse(tower);
 
     for (Plant& plant : m_plants[site]) {
         const glm::vec2 p = plant.local;

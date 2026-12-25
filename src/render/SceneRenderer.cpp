@@ -1,0 +1,324 @@
+#include "render/SceneRenderer.h"
+
+#include "core/Frustum.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace {
+
+constexpr int kShadowSize = 2048;
+constexpr int kRockTextureSize = 256;
+constexpr int kCookieSize = 512;
+
+enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit };
+
+float hash(int x, int y, int seed)
+{
+    auto h = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u
+           + static_cast<std::uint32_t>(seed) * 2147483647u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
+}
+
+float smooth(float edge0, float edge1, float x)
+{
+    const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Value noise with the given integer period, for u, v in 0..1.
+float tilingNoise(float u, float v, int period, int seed)
+{
+    const float x = u * static_cast<float>(period);
+    const float y = v * static_cast<float>(period);
+    const int ix = static_cast<int>(x);
+    const int iy = static_cast<int>(y);
+    const float fx = smooth(0.0f, 1.0f, x - static_cast<float>(ix));
+    const float fy = smooth(0.0f, 1.0f, y - static_cast<float>(iy));
+    const auto corner = [&](int dx, int dy) { return hash((ix + dx) % period, (iy + dy) % period, seed); };
+    return glm::mix(glm::mix(corner(0, 0), corner(1, 0), fx), glm::mix(corner(0, 1), corner(1, 1), fx), fy);
+}
+
+// Chipped stone: each cell is a tilted facet, with fine grain on top.
+float rockHeight(float u, float v)
+{
+    constexpr int cells = 6;
+    const float x = u * cells;
+    const float y = v * cells;
+    const int ix = static_cast<int>(x);
+    const int iy = static_cast<int>(y);
+    float best = 1e9f;
+    float height = 0.0f;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int cx = (ix + dx + cells) % cells;
+            const int cy = (iy + dy + cells) % cells;
+            const glm::vec2 toPoint(x - static_cast<float>(ix + dx) - hash(cx, cy, 1), y - static_cast<float>(iy + dy) - hash(cx, cy, 2));
+            const float distance2 = glm::dot(toPoint, toPoint);
+            if (distance2 < best) {
+                best = distance2;
+                const glm::vec2 tilt(hash(cx, cy, 3) - 0.5f, hash(cx, cy, 4) - 0.5f);
+                height = 0.6f * hash(cx, cy, 5) + 1.3f * glm::dot(tilt, toPoint);
+            }
+        }
+    }
+    return height + 0.35f * tilingNoise(u, v, 8, 6) + 0.18f * tilingNoise(u, v, 24, 7) + 0.08f * tilingNoise(u, v, 64, 8);
+}
+
+Texture makeRockNormalTexture()
+{
+    constexpr int size = kRockTextureSize;
+    std::vector<float> heights(static_cast<size_t>(size) * size);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x)
+            heights[static_cast<size_t>(y) * size + x] = rockHeight(static_cast<float>(x) / size, static_cast<float>(y) / size);
+    }
+    const auto at = [&](int x, int y) {
+        return heights[static_cast<size_t>((y + size) % size) * size + static_cast<size_t>((x + size) % size)];
+    };
+    std::vector<std::uint8_t> pixels(heights.size() * 4);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const glm::vec3 n = glm::normalize(glm::vec3(8.0f * (at(x - 1, y) - at(x + 1, y)), 8.0f * (at(x, y - 1) - at(x, y + 1)), 1.0f));
+            std::uint8_t* pixel = &pixels[(static_cast<size_t>(y) * size + x) * 4];
+            for (int c = 0; c < 3; ++c)
+                pixel[c] = static_cast<std::uint8_t>((n[c] * 0.5f + 0.5f) * 255.0f + 0.5f);
+            pixel[3] = 255;
+        }
+    }
+    Texture texture = Texture::empty2D(size, size, GL_RGBA8, GL_LINEAR, GL_REPEAT);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    return texture;
+}
+
+bool inBox(const glm::vec2& p, const glm::vec2& center, const glm::vec2& half)
+{
+    const glm::vec2 d = glm::abs(p - center);
+    return d.x < half.x && d.y < half.y;
+}
+
+// The side view of a steam engine, in a unit disc.
+bool insideEngine(const glm::vec2& p)
+{
+    const bool window = inBox(p, {-0.27f, 0.16f}, {0.07f, 0.07f});
+    const bool body = inBox(p, {0.08f, -0.04f}, {0.30f, 0.12f})      // boiler
+                   || (inBox(p, {-0.27f, 0.06f}, {0.13f, 0.22f}) && !window) // cab
+                   || inBox(p, {-0.27f, 0.30f}, {0.17f, 0.025f})     // roof
+                   || inBox(p, {0.26f, 0.15f}, {0.05f, 0.09f})       // chimney
+                   || inBox(p, {0.26f, 0.25f}, {0.08f, 0.025f})
+                   || inBox(p, {0.06f, 0.10f}, {0.06f, 0.05f});      // dome
+    const bool cowcatcher = p.y > -0.31f && p.y < -0.16f && p.x > 0.36f && p.x < 0.36f + 0.9f * (-0.16f - p.y);
+    bool wheels = false;
+    for (const glm::vec3 wheel : {glm::vec3(-0.27f, -0.21f, 0.10f), glm::vec3(-0.02f, -0.23f, 0.08f), glm::vec3(0.20f, -0.23f, 0.08f)}) {
+        const float r = glm::distance(p, glm::vec2(wheel)) / wheel.z;
+        wheels = wheels || (r < 1.0f && (r > 0.72f || r < 0.25f));
+    }
+    return body || cowcatcher || wheels;
+}
+
+// Light cookie: the engine silhouette inside a bright disc, with rays around it.
+Texture makeHeadlightCookie()
+{
+    constexpr int samples = 3; // per axis, for smooth edges
+    std::vector<std::uint8_t> pixels(static_cast<size_t>(kCookieSize) * kCookieSize);
+    for (int y = 0; y < kCookieSize; ++y) {
+        for (int x = 0; x < kCookieSize; ++x) {
+            float sum = 0.0f;
+            for (int s = 0; s < samples * samples; ++s) {
+                const glm::vec2 offset((static_cast<float>(s % samples) + 0.5f) / samples, (static_cast<float>(s / samples) + 0.5f) / samples);
+                const glm::vec2 p = (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + offset) * (2.0f / kCookieSize) - 1.0f;
+                const float r = glm::length(p);
+                if (r < 0.56f) {
+                    sum += insideEngine(p) ? 0.12f : 1.0f;
+                } else if (r < 0.62f) {
+                    sum += 0.25f;
+                } else {
+                    const float wave = std::cos(16.0f * std::atan2(p.y, p.x));
+                    sum += (wave > 0.0f ? 0.85f : 0.40f) * (1.0f - smooth(0.90f, 0.98f, r));
+                }
+            }
+            pixels[static_cast<size_t>(y) * kCookieSize + x] = static_cast<std::uint8_t>(sum / (samples * samples) * 255.0f + 0.5f);
+        }
+    }
+    Texture texture = Texture::empty2D(kCookieSize, kCookieSize, GL_R8, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kCookieSize, kCookieSize, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    return texture;
+}
+
+glm::vec3 anyPerpendicularUp(const glm::vec3& direction)
+{
+    return std::abs(direction.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+}
+
+// Smallest orthographic box around the play area as seen from the sun, moved in
+// whole texels so that shadow edges do not crawl when the sun moves.
+glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, float& texelWorld)
+{
+    const glm::vec3 lo(-150.0f, kSeaFloorY, -150.0f);
+    const glm::vec3 hi(150.0f, 70.0f, 150.0f);
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), -sunDirection, anyPerpendicularUp(sunDirection));
+    glm::vec3 boxLo(1e9f);
+    glm::vec3 boxHi(-1e9f);
+    for (int corner = 0; corner < 8; ++corner) {
+        const glm::vec3 p(corner & 1 ? hi.x : lo.x, corner & 2 ? hi.y : lo.y, corner & 4 ? hi.z : lo.z);
+        const glm::vec3 q(view * glm::vec4(p, 1.0f));
+        boxLo = glm::min(boxLo, q);
+        boxHi = glm::max(boxHi, q);
+    }
+    const float extent = std::ceil(std::max(boxHi.x - boxLo.x, boxHi.y - boxLo.y));
+    texelWorld = extent / kShadowSize;
+    const glm::vec2 center = glm::floor(0.5f * glm::vec2(boxLo + boxHi) / texelWorld) * texelWorld;
+    const float half = 0.5f * extent;
+    return glm::ortho(center.x - half, center.x + half, center.y - half, center.y + half, -boxHi.z - 1.0f, -boxLo.z + 1.0f) * view;
+}
+
+} // namespace
+
+SceneRenderer::SceneRenderer()
+    : m_sceneShader("scene.vert", "scene.frag"), m_shadowShader("shadow.vert", "shadow.frag"),
+      m_shadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), m_rockNormal(makeRockNormalTexture()),
+      m_headlightCookie(makeHeadlightCookie())
+{
+    glBindTexture(GL_TEXTURE_2D, m_shadowMap.depth().id());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+}
+
+void SceneRenderer::drawItem(const RenderItem& item)
+{
+    if (item.instanced)
+        item.mesh->drawInstanced();
+    else
+        item.mesh->draw(item.model, item.tint);
+    ++m_stats.drawCalls;
+    m_stats.triangles += static_cast<long long>(item.mesh->triangleCount()) * (item.instanced ? item.mesh->instanceCount() : 1);
+}
+
+void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext& frame)
+{
+    if (!shadows)
+        return;
+    m_lightMatrix = fitLightMatrix(frame.sunDirection, m_shadowTexelWorld);
+
+    m_shadowMap.bind();
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE); // foliage is a single layer
+    glEnable(GL_DEPTH_CLAMP); // casters outside the fitted box still cast
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.5f, 2.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    m_shadowShader.use();
+    m_shadowShader.set("uLightMatrix", m_lightMatrix);
+    for (const RenderItem& item : items) {
+        if (!item.castShadow || !item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0))
+            continue;
+        m_shadowShader.set("uDissolve", item.dissolve);
+        drawItem(item);
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_DEPTH_CLAMP);
+}
+
+void SceneRenderer::draw(const RenderList& items, const PassView& view, const FrameContext& frame, const Texture* caustics)
+{
+    const glm::mat4 viewProjection = view.projection * view.view;
+    const Frustum frustum(viewProjection, view.clipPlane);
+    const bool ortho = view.projection[3][3] == 1.0f;
+    const bool clip = view.clipPlane != glm::vec4(0.0f);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    if (clip)
+        glEnable(GL_CLIP_DISTANCE0);
+
+    const Shader& s = m_sceneShader;
+    s.use();
+    s.set("uView", view.view);
+    s.set("uProjection", view.projection);
+    s.set("uClipPlane", view.clipPlane);
+    s.set("uEye", view.eye);
+    s.set("uViewBack", glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
+    s.set("uOrtho", ortho ? 1 : 0);
+    s.set("uSunDirection", frame.sunDirection);
+
+    s.set("uUseShadow", shadows ? 1 : 0);
+    s.set("uShadowMap", kShadowUnit);
+    s.set("uLightMatrix", m_lightMatrix);
+    s.set("uShadowTexelWorld", m_shadowTexelWorld);
+    m_shadowMap.depth().bind(kShadowUnit);
+
+    s.set("uUseCaustics", caustics ? 1 : 0);
+    s.set("uCaustics", kCausticsUnit);
+    s.set("uCausticsHalfSize", kRippleHalfSize);
+    s.set("uSeaFloorY", kSeaFloorY);
+    if (caustics)
+        caustics->bind(kCausticsUnit);
+
+    s.set("uRockNormal", kRockUnit);
+    m_rockNormal.bind(kRockUnit);
+
+    const Headlight& light = m_headlight;
+    s.set("uHeadlightMatrix", glm::perspective(2.0f * light.halfAngle, 1.0f, 0.1f, light.range)
+                                  * glm::lookAt(light.position, light.position + light.direction, anyPerpendicularUp(light.direction)));
+    s.set("uHeadlightPosition", light.position);
+    s.set("uHeadlightColor", light.color * light.intensity);
+    s.set("uHeadlightRange", light.range);
+    s.set("uHeadlightCookie", kCookieUnit);
+    m_headlightCookie.bind(kCookieUnit);
+    s.set("uDissolveGlow", dissolveGlow);
+
+    for (const RenderItem& item : items) {
+        if (!item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0))
+            continue;
+        if (frustumCulling && !item.instanced) {
+            const BoundingSphere sphere = transformSphere(item.model, item.mesh->boundsCenter(), item.mesh->boundsRadius());
+            if (!frustum.intersectsSphere(sphere.center, sphere.radius)) {
+                ++m_stats.culled;
+                continue;
+            }
+        }
+        s.set("uMaterial", static_cast<int>(item.material));
+        s.set("uDissolve", item.dissolve);
+        drawItem(item);
+    }
+    if (clip)
+        glDisable(GL_CLIP_DISTANCE0);
+}
+
+void SceneRenderer::selectInstances(const std::vector<Instance>& all, const Mesh& bounds, const PassView& view,
+                                    const std::vector<float>& maxDistances, std::vector<std::vector<Instance>>& levels)
+{
+    levels.resize(maxDistances.size());
+    for (std::vector<Instance>& level : levels)
+        level.clear();
+
+    const Frustum frustum(view.projection * view.view, view.clipPlane);
+    for (const Instance& instance : all) {
+        const BoundingSphere sphere = transformSphere(instance.model, bounds.boundsCenter(), bounds.boundsRadius());
+        const float distance = glm::distance(sphere.center, view.eye);
+        size_t level = 0;
+        while (level < maxDistances.size() && distance > maxDistances[level])
+            ++level;
+        if (level == maxDistances.size() || (frustumCulling && !frustum.intersectsSphere(sphere.center, sphere.radius))) {
+            ++m_stats.culled;
+            continue;
+        }
+        levels[level].push_back(instance);
+    }
+}

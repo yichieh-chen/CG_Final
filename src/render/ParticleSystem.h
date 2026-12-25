@@ -1,0 +1,77 @@
+#pragma once
+
+#include "gfx/Shader.h"
+#include "gfx/Texture.h"
+#include "render/RenderTypes.h"
+
+#include <functional>
+#include <random>
+#include <utility>
+#include <vector>
+
+// CPU-simulated billboards. Storage is allocated once; emitters drop particles when it is full.
+class ParticleSystem {
+public:
+    static constexpr int kMaxParticles = 20000;
+
+    ParticleSystem();
+    ~ParticleSystem();
+    ParticleSystem(const ParticleSystem&) = delete;
+    ParticleSystem& operator=(const ParticleSystem&) = delete;
+
+    // Called from update() for each drop of splash() that falls back to y = 0. May emit particles.
+    std::function<void(const glm::vec3& position, float dropRadius)> onWaterHit;
+
+    void steamPuff(const glm::vec3& position, const glm::vec3& velocity, float size);
+    void splash(const glm::vec3& position, float size); // size is about the height of the column / 6
+    void explosion(const glm::vec3& position, float size);
+    void sparks(const glm::vec3& position, const glm::vec3& direction, int count);
+    // Water shed by a dissolving body; call every step with a small count.
+    void dissolveDroplets(const glm::vec3& center, float radius, int count, const glm::vec3& color);
+
+    void update(float dt);
+    // Between PostProcess::beginParticles() and finish(). sceneDepth must not be attached to
+    // the bound framebuffer; it does the depth test and softens contact with geometry.
+    void draw(const FrameContext& frame, const Texture& sceneDepth);
+
+    void clear() { m_count = 0; }
+    int count() const { return m_count; }
+
+private:
+    enum class Kind { Puff, Drop, Spark };
+    struct Particle {
+        glm::vec3 position{0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec3 colorStart{1.0f};
+        glm::vec3 colorEnd{1.0f};
+        float age = 0.0f;           // negative = not born yet
+        float life = 1.0f;
+        float radius = 1.0f;
+        float gravity = 0.0f;       // downward acceleration
+        float drag = 0.0f;          // per second
+        float glow = 0.0f;          // unshaded share at birth, fades with age
+        float seed = 0.0f;
+        Kind kind = Kind::Puff;
+        bool reportsWaterHit = false;
+    };
+    struct GpuParticle { // matches the attributes of particle.vert
+        glm::vec4 positionSize;
+        glm::vec4 color;
+        glm::vec4 stretchGlow;
+        glm::vec3 shape;
+    };
+
+    Particle* spawn(Kind kind); // null when full
+    float random(float lo, float hi);
+    glm::vec3 randomInSphere();
+    static GpuParticle toGpu(const Particle& p);
+
+    Shader m_shader;
+    GLuint m_vao = 0;
+    GLuint m_vbo = 0;
+    std::vector<Particle> m_particles;
+    std::vector<GpuParticle> m_gpu;
+    std::vector<std::pair<float, int>> m_order; // distance, particle index
+    int m_count = 0;
+    std::minstd_rand m_random;
+};

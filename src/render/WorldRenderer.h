@@ -77,6 +77,8 @@ private:
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
     std::vector<Mesh> m_dynamic;
+    MarchingCubes m_inkSurface;
+    Mesh m_ink;
 
     unsigned m_trackRevision = 0;
     float m_gapBegin = 0.0f;

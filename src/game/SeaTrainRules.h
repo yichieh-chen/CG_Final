@@ -25,7 +25,8 @@ public:
     static constexpr int kMonsters = 12;
     static constexpr float kMonsterScale = 1.5f;
     static constexpr float kTreasureScale = 2.2f;
-    static constexpr float kInkRadius = 1.9f;
+    static constexpr float kInkRadius = 1.9f;    // of the core, which must reach a car
+    static constexpr float kInkHitRadius = 3.8f; // for bullets; the drops around the core go this far
     static constexpr int kMonsterHealth = 12; // bullets
     static constexpr float kMonsterRadius = 8.0f;
 

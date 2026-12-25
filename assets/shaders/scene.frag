@@ -8,6 +8,8 @@ const int MATERIAL_TERRAIN = 1;
 const int MATERIAL_ROCK = 2;
 const int MATERIAL_METAL = 3;
 const int MATERIAL_EMISSIVE = 4;
+const int MATERIAL_BRICK = 5;
+const int MATERIAL_INK = 6;
 
 in vec3 vWorldPosition;
 in vec3 vLocalPosition;
@@ -126,6 +128,18 @@ vec3 metalHighlight(vec3 n, vec3 v, float shadow)
     return vec3(strips + sun * shadow);
 }
 
+// Wet, sticky ink: a hard spot of sky light, a broad band below it and a glow along the outline.
+vec3 inkGloss(vec3 n, vec3 v, float shadow)
+{
+    vec3 r = reflect(-v, n);
+    float spot = dot(r, normalize(vec3(0.0, 1.0, 0.0) + 0.55 * v + 0.35 * uSunDirection));
+    vec3 color = vec3(0.10, 0.030, 0.17) * smoothstep(0.30, 0.34, spot) + vec3(1.05, 0.86, 0.80) * smoothstep(0.955, 0.97, spot);
+    float sun = max(dot(n, normalize(v + uSunDirection)), 0.0);
+    color += vec3(1.0, 0.62, 0.36) * smoothstep(0.965, 0.975, sun) * shadow;
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    return color + mix(vec3(0.42, 0.07, 0.30), vec3(1.0, 0.36, 0.16), shadow) * smoothstep(0.38, 0.44, rim) * smoothstep(-0.6, 0.0, n.y + 0.3) * 0.55;
+}
+
 vec3 headlight(vec3 albedo, vec3 n)
 {
     if (uHeadlightColor == vec3(0.0))
@@ -172,6 +186,8 @@ void main()
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
         if (uMaterial == MATERIAL_METAL)
             color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4);
+        if (uMaterial == MATERIAL_INK)
+            color += inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0) {
             vec2 uv = vWorldPosition.xz / (2.0 * uCausticsHalfSize) + 0.5;
             float depth = vWorldPosition.y / uSeaFloorY;

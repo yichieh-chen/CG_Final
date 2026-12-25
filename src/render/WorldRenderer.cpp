@@ -10,6 +10,9 @@
 
 namespace {
 
+const glm::vec3 kInkColor(0.075f, 0.018f, 0.170f);
+constexpr float kInkCell = 0.4f;
+
 constexpr float kTunnelRadius = 8.0f;
 constexpr float kTunnelReach = 6.0f; // how far a tunnel sticks out of the hill
 
@@ -403,6 +406,10 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (const MeshData& data : world.dynamicMeshes) {
         m_dynamic.emplace_back(data);
         add(m_dynamic.back(), identity, Material::Plain);
+    }
+    if (!world.ink.empty()) {
+        m_ink = Mesh(m_inkSurface.polygonise(world.ink, kInkCell, kInkColor));
+        add(m_ink, identity, Material::Ink);
     }
 
     if (settings.controlPoints) {

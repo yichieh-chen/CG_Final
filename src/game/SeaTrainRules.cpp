@@ -19,7 +19,6 @@ constexpr float kShellLife = 3.0f;
 constexpr float kShellRadius = 1.0f;
 constexpr float kBossDamage = 0.25f; // of one bullet
 constexpr float kTreasureRadius = 5.0f;
-constexpr float kInkHitRadius = 3.8f;
 constexpr float kFarAim = 320.0f;
 
 constexpr float kTreasureActTime = 34.0f;

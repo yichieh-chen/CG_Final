@@ -1,0 +1,44 @@
+#pragma once
+
+#include "gfx/Framebuffer.h"
+#include "gfx/Shader.h"
+
+#include <glm/glm.hpp>
+
+#include <vector>
+
+// Wave equation on the GPU: two float textures (height, previous height) that
+// take turns as source and target, covering +-kRippleHalfSize around the origin.
+class WaterSim {
+public:
+    static constexpr int kSize = 512;
+    static constexpr float kWaveSpeed = 14.0f; // units per second
+
+    WaterSim();
+
+    void addDrop(const glm::vec2& xz, float radius, float strength);
+    void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength);
+
+    void step(float dt, float damping);
+    void updateSurface(); // heights and slopes for drawing
+
+    const Texture& state() const { return m_states[m_current].color(); }
+    const Texture& surface() const { return m_surface.color(); } // height, dh/dx, dh/dz; mipmapped
+
+private:
+    struct Impulse {
+        bool wavefront;
+        glm::vec2 point;
+        glm::vec2 direction;
+        float size;
+        float strength;
+    };
+
+    Framebuffer m_states[2];
+    Framebuffer m_surface;
+    int m_current = 0;
+    std::vector<Impulse> m_impulses;
+    Shader m_stepShader;
+    Shader m_impulseShader;
+    Shader m_surfaceShader;
+};

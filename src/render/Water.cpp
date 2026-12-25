@@ -1,0 +1,310 @@
+#include "render/Water.h"
+
+#include "gfx/Mesh.h"
+#include "render/GlStateScope.h"
+#include "render/HeightMapSequence.h"
+#include "render/IndexGrid.h"
+#include "render/WaterSim.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+constexpr int kSurfaceCells = 352;
+constexpr int kCausticCells = 400;
+constexpr int kCausticSize = 1024;
+constexpr int kWaveCount = 6;
+constexpr float kPi = 3.14159265f;
+// The swell dies out where the grid gets too coarse to carry it.
+constexpr float kSwellFadeStart = 200.0f;
+constexpr float kSwellFadeEnd = 380.0f;
+
+struct SineWave {
+    float degrees; // direction of travel, from +x towards +z
+    float length;
+    float share; // of the total amplitude; the shares add up to 1
+};
+constexpr std::array<SineWave, kWaveCount> kWaves = {{
+    {15.0f, 64.0f, 0.34f},
+    {-18.0f, 43.0f, 0.24f},
+    {48.0f, 29.0f, 0.17f},
+    {-50.0f, 21.0f, 0.12f},
+    {82.0f, 16.0f, 0.08f},
+    {5.0f, 12.0f, 0.05f},
+}};
+
+struct WaveTerm {
+    glm::vec2 k;
+    float speed;
+    float amplitude;
+};
+
+WaveTerm waveTerm(const SineWave& wave, const WaterSettings& settings)
+{
+    const float angle = wave.degrees * kPi / 180.0f;
+    const float number = 2.0f * kPi / wave.length;
+    const float amplitude = settings.sineWaves ? settings.sineAmplitude * wave.share : 0.0f;
+    // Deep-water dispersion: long waves run faster.
+    return {number * glm::vec2(std::cos(angle), std::sin(angle)), std::sqrt(9.81f * number), amplitude};
+}
+
+const std::array<std::string, kWaveCount>& waveUniformNames()
+{
+    static const std::array<std::string, kWaveCount> names = [] {
+        std::array<std::string, kWaveCount> list;
+        for (size_t i = 0; i < list.size(); ++i)
+            list[i] = "uWaves[" + std::to_string(i) + "]";
+        return list;
+    }();
+    return names;
+}
+
+// A camera below the surface looks at the water from its other side.
+bool isUnderwater(const WaterSettings& settings, const FrameContext& frame)
+{
+    const glm::vec3& eye = frame.camera.eye;
+    return eye.y < kWaterLevel + sineWaveHeight(settings, glm::vec2(eye.x, eye.z), frame.time);
+}
+
+// The camera mirrored about the water plane. Mirroring the view alone would turn
+// every triangle inside out, so the image is flipped vertically as well: two
+// mirrorings make a proper rotation and front faces stay counter-clockwise.
+// water.frag undoes the flip when it samples the image.
+PassView mirrored(const PassView& camera)
+{
+    static_assert(kWaterLevel == 0.0f, "the mirror plane is y = 0");
+    glm::mat4 flip(1.0f);
+    flip[1][1] = -1.0f;
+    PassView result;
+    result.view = flip * camera.view * flip;
+    result.projection = flip * camera.projection * flip;
+    result.eye = glm::vec3(camera.eye.x, -camera.eye.y, camera.eye.z);
+    return result;
+}
+
+void ensureSize(Framebuffer& target, int width, int height)
+{
+    if (target.id() == 0 || target.width() != width || target.height() != height)
+        target = Framebuffer(width, height, {GL_R11F_G11F_B10F}, GL_DEPTH_COMPONENT24);
+}
+
+} // namespace
+
+float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float time)
+{
+    float height = 0.0f;
+    for (const SineWave& wave : kWaves) {
+        const WaveTerm term = waveTerm(wave, settings);
+        height += term.amplitude * std::sin(glm::dot(term.k, xz) - term.speed * time);
+    }
+    return height * (1.0f - glm::smoothstep(kSwellFadeStart, kSwellFadeEnd, glm::length(xz)));
+}
+
+struct Water::Impl {
+    WaterSim ripples;
+    HeightMapSequence heightMap;
+    IndexGrid surfaceGrid{kSurfaceCells};
+    IndexGrid causticGrid{kCausticCells};
+    Framebuffer rawCaustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
+    Framebuffer caustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
+    Framebuffer reflection;
+    Framebuffer refraction;
+    Shader surfaceShader{"water.vert", "water.frag"};
+    Shader causticsShader{"caustics.vert", "caustics.frag"};
+    Shader causticsBlurShader{"fullscreen.vert", "caustics_blur.frag"};
+    const Texture* sky = nullptr;
+    bool causticsLit = true; // false once the texture holds the neutral value
+
+    Impl();
+    // Uniforms and textures of water_surface.glsl; units 0 and 1.
+    void bindSurface(const Shader& shader, const WaterSettings& settings, float time) const;
+    void renderCaustics(const WaterSettings& settings, const FrameContext& frame);
+};
+
+Water::Impl::Impl()
+{
+    caustics.color().bind(0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& settings, float time) const
+{
+    for (size_t i = 0; i < kWaves.size(); ++i) {
+        const WaveTerm term = waveTerm(kWaves[i], settings);
+        shader.set(waveUniformNames()[i].c_str(), glm::vec4(term.k, term.speed, term.amplitude));
+    }
+    shader.set("uSwellFade", glm::vec2(kSwellFadeStart, kSwellFadeEnd));
+    shader.set("uTime", time);
+    shader.set("uHeightMap", 0);
+    shader.set("uHeightMapStrength", settings.heightMap ? settings.heightMapStrength : 0.0f);
+    shader.set("uRipples", 1);
+    shader.set("uRippleStrength", settings.waveEquation ? 1.0f : 0.0f);
+    shader.set("uRippleHalfSize", kRippleHalfSize);
+    heightMap.surface().bind(0);
+    ripples.surface().bind(1);
+}
+
+void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameContext& frame)
+{
+    if (!settings.caustics && !causticsLit)
+        return;
+    const GlStateScope restore;
+    if (!settings.caustics) {
+        caustics.bind();
+        const float neutral[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        glClearBufferfv(GL_COLOR, 0, neutral);
+    } else {
+        rawCaustics.bind();
+        const float dark[4] = {};
+        glClearBufferfv(GL_COLOR, 0, dark);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_CLIP_DISTANCE0);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE); // folded light sheets add up
+        // Near the horizon the light would come in from outside the simulated area.
+        glm::vec3 sun = frame.sunDirection;
+        sun.y = std::max(sun.y, 0.1f);
+
+        causticsShader.use();
+        bindSurface(causticsShader, settings, frame.time);
+        causticsShader.set("uGridCells", kCausticCells);
+        causticsShader.set("uHalfSize", kRippleHalfSize);
+        causticsShader.set("uFloorDepth", kWaterLevel - kSeaFloorY);
+        causticsShader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
+        causticsShader.set("uSunDir", glm::normalize(sun));
+        const float texel = 2.0f * kRippleHalfSize / static_cast<float>(kCausticSize);
+        causticsShader.set("uTexelArea", texel * texel);
+        causticGrid.draw();
+
+        glDisable(GL_BLEND);
+        caustics.bind();
+        causticsBlurShader.use();
+        causticsBlurShader.set("uLight", 0);
+        rawCaustics.color().bind(0);
+        drawFullscreenTriangle();
+    }
+    causticsLit = settings.caustics;
+    caustics.color().bind(0);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+Water::Water() : m_impl(std::make_unique<Impl>()) {}
+Water::~Water() = default;
+
+void Water::setSky(const Texture& cubemap)
+{
+    m_impl->sky = &cubemap;
+}
+
+void Water::addDrop(const glm::vec2& xz, float radius, float strength)
+{
+    m_impl->ripples.addDrop(xz, radius, strength);
+}
+
+void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength)
+{
+    m_impl->ripples.addWavefront(point, direction, width, strength);
+}
+
+void Water::update(float dt)
+{
+    m_impl->ripples.step(dt, settings.rippleDamping);
+}
+
+void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
+{
+    Impl& impl = *m_impl;
+    impl.ripples.updateSurface();
+    impl.heightMap.update(frame.time);
+    impl.renderCaustics(settings, frame);
+    if (frame.width <= 0 || frame.height <= 0)
+        return;
+
+    const GlStateScope restore;
+    const bool underwater = isUnderwater(settings, frame);
+    const float side = underwater ? -1.0f : 1.0f;
+    // Keep a strip beyond the flat plane: wave troughs and crests uncover it.
+    const float swell = settings.sineWaves ? 0.6f * std::abs(settings.sineAmplitude) : 0.0f;
+    const auto pass = [&](Framebuffer& target, int width, int height, PassView view, float keepSide, float margin) {
+        ensureSize(target, width, height);
+        target.bind();
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        const float black[4] = {};
+        const float farthest = 1.0f;
+        glClearBufferfv(GL_COLOR, 0, black);
+        glClearBufferfv(GL_DEPTH, 0, &farthest);
+        view.clipPlane = glm::vec4(0.0f, keepSide, 0.0f, margin - keepSide * kWaterLevel);
+        drawScene(view);
+    };
+    if (settings.sceneReflection)
+        pass(impl.reflection, std::max(frame.width / 2, 1), std::max(frame.height / 2, 1), mirrored(frame.camera), side,
+             0.2f);
+    if (settings.sceneRefraction)
+        pass(impl.refraction, frame.width, frame.height, frame.camera, -side, 1.0f + swell);
+}
+
+void Water::draw(const FrameContext& frame)
+{
+    const Impl& impl = *m_impl;
+    if (!impl.sky)
+        throw std::logic_error("Water::setSky must be called before draw");
+
+    const GlStateScope restore;
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE); // seen from below as well
+    glDisable(GL_BLEND);
+    glDisable(GL_CLIP_DISTANCE0);
+
+    const PassView& camera = frame.camera;
+    const Shader& shader = impl.surfaceShader;
+    shader.use();
+    impl.bindSurface(shader, settings, frame.time);
+    shader.set("uGridCells", kSurfaceCells);
+    shader.set("uHalfSize", kWaterHalfSize);
+    const glm::mat4 viewProjection = camera.projection * camera.view;
+    shader.set("uViewProjection", viewProjection);
+    shader.set("uInvViewProjection", glm::inverse(viewProjection));
+    shader.set("uFloorY", kSeaFloorY);
+    shader.set("uEye", camera.eye);
+    shader.set("uForward", -glm::vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]));
+    shader.set("uViewport", glm::vec2(static_cast<float>(frame.width), static_cast<float>(frame.height)));
+    shader.set("uSunDir", glm::normalize(frame.sunDirection));
+    shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
+    // The images exist only after prepare() has run with the setting on.
+    const bool reflection = settings.sceneReflection && impl.reflection.id() != 0;
+    const bool refraction = settings.sceneRefraction && impl.refraction.id() != 0;
+    shader.set("uSceneReflection", reflection ? 1 : 0);
+    shader.set("uSceneRefraction", refraction ? 1 : 0);
+    shader.set("uUnderwater", isUnderwater(settings, frame) ? 1 : 0);
+    shader.set("uSky", 2);
+    shader.set("uReflection", 3);
+    shader.set("uRefraction", 4);
+    shader.set("uRefractionDepth", 5);
+    impl.sky->bind(2);
+    if (reflection)
+        impl.reflection.color().bind(3);
+    if (refraction) {
+        impl.refraction.color().bind(4);
+        impl.refraction.depth().bind(5);
+    }
+    impl.surfaceGrid.draw();
+}
+
+const Texture& Water::causticsTexture() const
+{
+    return m_impl->caustics.color();
+}
+
+const Texture& Water::rippleTexture() const
+{
+    return m_impl->ripples.state();
+}

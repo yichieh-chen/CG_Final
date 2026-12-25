@@ -49,7 +49,7 @@ void main()
     vec3 lit = styleShade(vColor.rgb, n, v, uSunDirection, 1.0, gl_FragCoord.xy);
     vec3 color = mix(lit, vColor.rgb * (d < 0.6 ? 1.0 : 0.7), vGlow);
     if (!uOrtho) {
-        vec3 horizon = skyColor(normalize(vec3(-v.x, 0.02, -v.z)), uSunDirection);
+        vec3 horizon = skyBands(normalize(vec3(-v.x, 0.02, -v.z)), uSunDirection);
         color = styleFog(color, horizon, distance(uEye, vCenter));
     }
     float alpha = coverage * vColor.a;

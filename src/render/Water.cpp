@@ -275,6 +275,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
         const float farthest = 1.0f;
         glClearBufferfv(GL_COLOR, 0, black);
         glClearBufferfv(GL_DEPTH, 0, &farthest);
+        view.resolution = static_cast<float>(height) / static_cast<float>(frame.height);
         view.clipPlane = glm::vec4(0.0f, keepSide, 0.0f, margin - keepSide * kWaterLevel);
         drawScene(view);
     };
@@ -310,11 +311,12 @@ void Water::draw(const FrameContext& frame)
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
     shader.set("uFloorY", kSeaFloorY);
-    shader.set("uEye", camera.eye);
     shader.set("uSwellHeight", settings.sineWaves ? settings.sineAmplitude : 0.0f);
+    shader.set("uEye", camera.eye);
     shader.set("uForward", -glm::vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]));
     shader.set("uViewport", glm::vec2(static_cast<float>(frame.width), static_cast<float>(frame.height)));
     shader.set("uSunDir", glm::normalize(frame.sunDirection));
+    shader.set("uPixelScale", frame.pixelScale());
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.
     const bool reflection = settings.sceneReflection && impl.reflection.id() != 0;

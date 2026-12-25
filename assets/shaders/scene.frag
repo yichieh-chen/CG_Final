@@ -214,7 +214,7 @@ void main()
 
     if (!uOrtho) {
         vec3 toSurface = -v;
-        vec3 horizon = skyColor(normalize(vec3(toSurface.x, 0.02, toSurface.z)), uSunDirection);
+        vec3 horizon = skyBands(normalize(vec3(toSurface.x, 0.02, toSurface.z)), uSunDirection);
         color = styleFog(color, horizon, distance(uEye, vWorldPosition));
     }
     oColor = vec4(color, 1.0);

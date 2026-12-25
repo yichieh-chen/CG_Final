@@ -26,6 +26,8 @@ void Sky::bake(const glm::vec3& sunDirection)
         {{0, 0, 1}, {1, 0, 0}, {0, -1, 0}},  {{0, 0, -1}, {-1, 0, 0}, {0, -1, 0}},
     };
 
+    m_sunDirection = glm::normalize(sunDirection);
+
     const GlStateScope restore;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -37,7 +39,7 @@ void Sky::bake(const glm::vec3& sunDirection)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, kCubeSize, kCubeSize);
     m_bakeShader.use();
-    m_bakeShader.set("uSunDir", glm::normalize(sunDirection));
+    m_bakeShader.set("uSunDir", m_sunDirection);
     for (int i = 0; i < 6; ++i) {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i),
                                m_cube.id(), 0);
@@ -48,6 +50,11 @@ void Sky::bake(const glm::vec3& sunDirection)
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &framebuffer);
+
+    // Far waves bend the rays wildly from pixel to pixel; mipmaps turn that into a calm colour.
+    m_cube.bind(0);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 }
 
 void Sky::draw(const PassView& view) const
@@ -61,7 +68,6 @@ void Sky::draw(const PassView& view) const
 
     m_drawShader.use();
     m_drawShader.set("uInvViewProjection", glm::inverse(view.projection * glm::mat4(glm::mat3(view.view))));
-    m_drawShader.set("uSky", 0);
-    m_cube.bind(0);
+    m_drawShader.set("uSunDir", m_sunDirection);
     drawFullscreenTriangle();
 }

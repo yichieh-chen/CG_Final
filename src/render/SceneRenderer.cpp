@@ -341,6 +341,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uViewBack", glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
     s.set("uOrtho", ortho ? 1 : 0);
     s.set("uSunDirection", frame.sunDirection);
+    s.set("uPixelScale", frame.pixelScale() * view.resolution);
 
     s.set("uUseShadow", shadows ? 1 : 0);
     s.set("uShadowMap", kShadowUnit);

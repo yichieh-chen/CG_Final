@@ -1,0 +1,420 @@
+#include "game/SeaTrainMode.h"
+
+#include "app/Audio.h"
+#include "core/Models.h"
+#include "game/AimBot.h"
+#include "render/ParticleSystem.h"
+#include "render/PostProcess.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr glm::vec3 kMonsterColor{0.27f, 0.08f, 0.55f};
+constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
+constexpr float kBossRadius = 13.0f;
+constexpr float kWeakSpotRadius = 7.0f;
+
+} // namespace
+
+SeaTrainMode::SeaTrainMode(const World& world) : m_rules(world)
+{
+}
+
+void SeaTrainMode::enter(GameContext& context)
+{
+    World& world = context.world;
+    m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train};
+    m_wantsToLeave = false;
+    startRound(context);
+}
+
+void SeaTrainMode::startRound(GameContext& context)
+{
+    World& world = context.world;
+    m_boss.stop(context);
+    world.train.setCarCount(std::max(world.train.carCount(), 2)); // the gun needs the caboose
+    world.train.usePhysics = false;
+    world.train.useArcLength = true;
+    world.train.running = true;
+    world.train.place(world.track, 0.0f);
+    m_rules.start(world, ++m_round);
+    m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
+    m_popups.clear();
+    m_hitMarker = m_damageFlash = 0.0f;
+    m_time = 0.0f;
+    m_paused = m_restart = m_newBest = false;
+    context.particles.clear();
+    playEvents(context);
+    world.props.clear();
+    world.dynamicMeshes.clear();
+    addProps(world);
+}
+
+void SeaTrainMode::leave(GameContext& context)
+{
+    m_boss.stop(context);
+    World& world = context.world;
+    world.props.clear();
+    world.dynamicMeshes.clear();
+    world.gapBegin = world.gapEnd = 0.0f;
+    if (m_saved) {
+        if (world.track.revision() != m_saved->trackRevision) {
+            world.track.setCurveType(m_saved->curveType);
+            world.track.setPoints(m_saved->points);
+        }
+        world.train = m_saved->train;
+        m_saved.reset();
+    }
+    context.post.dashStrength = 0.0f;
+    context.particles.clear();
+    context.audio.setMusic(Audio::Music::None);
+    m_paused = false;
+}
+
+void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt)
+{
+    if (m_restart)
+        startRound(context);
+    if (m_paused)
+        return;
+    World& world = context.world;
+    m_time += dt;
+    ++m_step;
+    m_aim = input.aim.direction;
+    world.props.clear();
+    world.dynamicMeshes.clear();
+
+    if (m_boss.active())
+        updateBoss(context, input, dt);
+    m_rules.step(world, context.water.settings, input, bossLink(context), dt);
+
+    m_hitMarker = std::max(m_hitMarker - 4.0f * dt, 0.0f);
+    m_damageFlash = std::max(m_damageFlash - 2.0f * dt, 0.0f);
+    for (SeaTrainHud::Popup& p : m_popups)
+        p.age += dt;
+    m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const SeaTrainHud::Popup& p) { return p.age >= SeaTrainHud::kPopupLife; }), m_popups.end());
+
+    playEvents(context);
+    emitTrails(context);
+    addProps(world);
+
+    const float dash = m_rules.dashing() ? 1.0f : 0.0f;
+    context.post.dashStrength += (dash - context.post.dashStrength) * std::min(6.0f * dt, 1.0f);
+    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt);
+}
+
+void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, float dt)
+{
+    if (m_rules.act() == SeaTrainRules::Act::Results) { // it outlasted the player
+        m_boss.stop(context);
+        return;
+    }
+    const BossFight::StepResult result = m_boss.update(context, input, dt);
+    const glm::vec3 engine = m_rules.cars().front().center;
+    if (result.trainFell) {
+        m_rules.trainFell(engine);
+        m_rules.updateCars(context.world);
+        m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
+    }
+    if (result.trackRepaired)
+        m_rules.trackRepaired(engine);
+    if (result.defeated)
+        m_rules.bossDefeated();
+}
+
+SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
+{
+    m_bossHead.reset();
+    SeaTrainRules::BossLink link;
+    if (!m_boss.active())
+        return link;
+    for (const Prop& prop : context.world.props) {
+        if (prop.model == ModelId::BossHead)
+            m_bossHead = glm::vec3(prop.transform * glm::vec4(0.0f, 19.0f, 4.0f, 1.0f));
+    }
+    link.hit = [this, &context](const glm::vec3& p, float radius, int damage) { return m_boss.hit(context, p, radius, damage); };
+    link.holdFire = m_boss.capturingMouse();
+    link.dying = m_boss.healthFraction() <= 0.0f;
+    link.weak = !m_boss.trackBroken() && m_boss.hint();
+    link.center = link.weak ? m_boss.hint() : m_bossHead;
+    link.radius = link.weak ? kWeakSpotRadius : kBossRadius;
+    return link;
+}
+
+void SeaTrainMode::popup(const glm::vec3& position, int points)
+{
+    // Quick hits on one target add up in one number instead of covering each other.
+    for (SeaTrainHud::Popup& p : m_popups) {
+        if (p.age < 0.6f && glm::distance(p.position, position) < 14.0f) {
+            p.points += points;
+            p.age = std::min(p.age, 0.15f);
+            return;
+        }
+    }
+    m_popups.push_back({position, points, 0.0f});
+}
+
+void SeaTrainMode::playEvents(GameContext& context)
+{
+    using Type = SeaTrainRules::Event::Type;
+    ParticleSystem& particles = context.particles;
+    Audio& audio = context.audio;
+    const auto ripple = [&](const glm::vec3& p, float radius, float strength) { context.water.addDrop({p.x, p.z}, radius, strength); };
+
+    for (const SeaTrainRules::Event& event : m_rules.takeEvents()) {
+        const glm::vec3& p = event.position;
+        if (event.points > 0)
+            popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
+        switch (event.type) {
+        case Type::ActStarted:
+            switch (m_rules.act()) {
+            case SeaTrainRules::Act::Treasure:
+                audio.setMusic(Audio::Music::Calm);
+                audio.play(Sound::Whistle);
+                break;
+            case SeaTrainRules::Act::Monsters:
+                audio.setMusic(Audio::Music::Battle);
+                audio.play(Sound::Whistle);
+                break;
+            case SeaTrainRules::Act::Boss:
+                audio.setMusic(Audio::Music::Boss);
+                m_boss.start(context);
+                if (!m_boss.active())
+                    m_rules.bossDefeated();
+                break;
+            case SeaTrainRules::Act::Results:
+                break;
+            }
+            break;
+        case Type::Shot:
+            particles.sparks(p, event.direction, 10);
+            particles.steamPuff(p + 0.8f * event.direction, 9.0f * event.direction, 0.8f);
+            audio.playAt(Sound::Cannon, p, 0.8f);
+            break;
+        case Type::ShellSplash:
+            ripple(p, 3.0f, -3.2f);
+            particles.splash(p, 1.5f);
+            audio.playAt(Sound::Splash, p, 0.8f);
+            break;
+        case Type::ShellExploded:
+            particles.explosion(p, 1.8f);
+            audio.playAt(Sound::Explosion, p, 0.6f);
+            break;
+        case Type::TreasureTaken:
+            particles.shatter(p, 2.0f, 40, {1.0f, 0.62f, 0.08f});
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::Pickup, p);
+            break;
+        case Type::MonsterRose:
+            ripple(p, 9.0f, -4.0f);
+            particles.splash(p, 3.2f);
+            audio.playAt(Sound::Splash, p);
+            break;
+        case Type::MonsterHit:
+            particles.explosion(p, 1.6f);
+            particles.shatter(p, 1.5f, 14, kMonsterColor);
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::MonsterHurt, p);
+            break;
+        case Type::MonsterBeaten:
+            particles.explosion(p, 2.6f);
+            ripple(p, 8.0f, -5.0f);
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::MonsterDown, p);
+            break;
+        case Type::InkThrown:
+            particles.shatter(p, 1.2f, 10, kInkColor);
+            audio.playAt(Sound::Splash, p, 0.5f);
+            break;
+        case Type::InkShot:
+            particles.shatter(p, 2.0f, 30, kInkColor);
+            particles.explosion(p, 1.0f);
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::Explosion, p, 0.5f);
+            break;
+        case Type::InkSplash:
+            if (p.y < 2.0f) {
+                ripple(p, 3.0f, -2.5f);
+                particles.splash(p, 1.3f);
+                audio.playAt(Sound::Splash, p, 0.6f);
+            } else {
+                particles.shatter(p, 1.5f, 24, kInkColor);
+            }
+            break;
+        case Type::TrainHit:
+            particles.shatter(p, 2.4f, 45, kInkColor);
+            particles.explosion(p, 1.4f);
+            m_damageFlash = 1.0f;
+            audio.playAt(Sound::Explosion, p);
+            break;
+        case Type::Dash:
+            audio.play(Sound::Whistle, 0.8f);
+            break;
+        case Type::BossHit:
+            particles.explosion(p, 2.0f);
+            m_hitMarker = 1.0f;
+            break;
+        case Type::TrainFell:
+            m_damageFlash = 1.0f;
+            break;
+        case Type::TrackRepaired:
+            m_hitMarker = 1.0f;
+            break;
+        case Type::RoundEnded: {
+            const int score = m_rules.score();
+            m_newBest = score > m_bestScore;
+            m_bestScore = std::max(m_bestScore, score);
+            m_popups.clear();
+            const bool lost = m_rules.outcome() == SeaTrainRules::Outcome::Lost;
+            audio.setMusic(Audio::Music::Calm);
+            audio.play(lost ? Sound::Lose : Sound::Win);
+            break;
+        }
+        }
+    }
+}
+
+void SeaTrainMode::emitTrails(GameContext& context)
+{
+    ParticleSystem& particles = context.particles;
+    if (m_step % 2 == 0) {
+        for (const SeaTrainRules::Projectile& shell : m_rules.shells())
+            particles.steamPuff(shell.motion.position, glm::vec3(0.0f), 0.3f);
+    }
+    if (m_step % 3 == 0) {
+        for (const SeaTrainRules::Projectile& ink : m_rules.ink())
+            particles.shatter(ink.motion.position, 0.8f, 1, kInkColor);
+    }
+    for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
+        if (monster.state == SeaTrainRules::Monster::State::Dying && monster.dissolve < 0.85f)
+            particles.shatter(monster.center() - glm::vec3(0.0f, 2.0f, 0.0f), 0.8f * SeaTrainRules::kMonsterRadius, 9, kMonsterColor);
+        const bool moving = monster.state == SeaTrainRules::Monster::State::Rising || monster.state == SeaTrainRules::Monster::State::Leaving;
+        if (m_step % (moving ? 6 : 30) == 0)
+            context.water.addDrop({monster.position.x, monster.position.z}, 7.0f, moving ? -1.6f : -0.5f);
+    }
+}
+
+void SeaTrainMode::addProps(World& world) const
+{
+    const auto add = [&](ModelId model, const glm::mat4& transform, const glm::vec4& tint = glm::vec4(1.0f)) -> Prop& {
+        Prop prop;
+        prop.model = model;
+        prop.transform = transform;
+        prop.tint = tint;
+        world.props.push_back(prop);
+        return world.props.back();
+    };
+    const glm::mat4 identity(1.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+    add(ModelId::TurretBase, m_rules.turret().baseMatrix(m_rules.gunCar()));
+    add(ModelId::TurretBarrel, m_rules.turret().barrelMatrix(m_rules.gunCar()));
+
+    for (const SeaTrainRules::Projectile& shell : m_rules.shells())
+        add(ModelId::Cannonball, glm::scale(glm::translate(identity, shell.motion.position), glm::vec3(SeaTrainRules::kShellScale)));
+    for (const SeaTrainRules::Projectile& ink : m_rules.ink()) {
+        const float wobble = 0.12f * std::sin(14.0f * ink.age);
+        const glm::vec3 size = SeaTrainRules::kInkRadius * glm::vec3(1.0f + wobble, 1.0f - wobble, 1.0f + wobble);
+        add(ModelId::Marker, glm::scale(glm::translate(identity, ink.motion.position), size), glm::vec4(kInkColor, 1.0f));
+    }
+
+    for (const SeaTrainRules::Treasure& treasure : m_rules.treasures()) {
+        const float grow = SeaTrainRules::kTreasureScale * std::min(treasure.age / 0.3f, 1.0f);
+        glm::mat4 m = glm::translate(identity, treasure.position);
+        if (treasure.onRails) {
+            const Frame frame = world.track.frameAt(treasure.s);
+            m = frame.matrix();
+            m[3] = glm::vec4(treasure.position, 1.0f);
+            m = glm::rotate(m, 2.2f * treasure.age, up);
+        } else {
+            m = glm::rotate(m, 0.12f * std::sin(1.3f * treasure.age), glm::vec3(0.0f, 0.0f, 1.0f));
+            m = glm::rotate(m, 0.5f * treasure.age, up);
+        }
+        add(ModelId::Treasure, glm::scale(m, glm::vec3(std::max(grow, 0.01f))));
+    }
+
+    for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
+        using State = SeaTrainRules::Monster::State;
+        const bool angry = monster.state == State::Telegraph;
+        const float swell = angry ? 1.0f + 0.07f * std::sin(26.0f * monster.timer) + 0.12f * monster.timer : 1.0f;
+        glm::mat4 m = glm::translate(identity, monster.position);
+        m = glm::rotate(m, monster.yaw, up);
+        m = glm::rotate(m, -monster.tilt + 0.05f * std::sin(1.7f * m_time + static_cast<float>(monster.id)), glm::vec3(1.0f, 0.0f, 0.0f));
+        m = glm::scale(m, SeaTrainRules::kMonsterScale * glm::vec3(swell, 2.0f - swell, swell));
+        glm::vec3 tint(1.0f + 4.0f * monster.flash);
+        if (angry)
+            tint *= glm::mix(glm::vec3(1.0f), glm::vec3(3.2f, 0.7f, 0.5f), 0.5f + 0.5f * std::sin(20.0f * monster.timer));
+        add(ModelId::SeaMonster, m, glm::vec4(tint, 1.0f)).dissolve = monster.dissolve;
+    }
+}
+
+void SeaTrainMode::drawHud(const GameContext&, float width, float height)
+{
+    SeaTrainHud::State state(m_rules, m_view, m_popups);
+    state.aimDirection = m_aim;
+    if (m_boss.active()) {
+        state.bossHealth = m_boss.healthFraction();
+        state.bossHint = m_boss.hint();
+        state.trackBroken = m_boss.trackBroken();
+    }
+    state.hitMarker = m_hitMarker;
+    state.damageFlash = m_damageFlash;
+    state.time = m_time;
+    state.bestScore = m_bestScore;
+    state.newBest = m_newBest;
+    state.paused = m_paused;
+    switch (m_hud.draw(state, width, height)) {
+    case SeaTrainHud::Action::Restart:
+        m_restart = true;
+        break;
+    case SeaTrainHud::Action::Resume:
+        m_paused = false;
+        break;
+    case SeaTrainHud::Action::Leave:
+        m_wantsToLeave = true;
+        break;
+    case SeaTrainHud::Action::None:
+        break;
+    }
+}
+
+GameInput SeaTrainMode::autoplay()
+{
+    if (m_boss.active() && m_boss.trackBroken() && m_boss.hint())
+        return mendTrack(*m_boss.hint());
+    m_mendStart = -1.0f;
+    const bool weak = m_boss.active() && m_boss.hint();
+    const bool alive = m_boss.active() && m_boss.healthFraction() > 0.0f;
+    return aimBotInput(m_rules, m_camera.eye(), !alive ? std::nullopt : weak ? m_boss.hint() : m_bossHead);
+}
+
+// Drags the glowing point back to where it was, at the pace of a person.
+GameInput SeaTrainMode::mendTrack(const glm::vec3& broken)
+{
+    constexpr float kNotice = 1.2f;
+    constexpr float kDrag = 1.5f;
+    if (m_mendStart < 0.0f) {
+        m_mendStart = m_time;
+        m_mendFrom = broken;
+    }
+    const float t = m_time - m_mendStart;
+    glm::vec3 target = broken;
+    if (t > kNotice && m_saved) {
+        const std::vector<ControlPoint>& points = m_saved->points;
+        const auto home = std::min_element(points.begin(), points.end(), [&](const ControlPoint& a, const ControlPoint& b) {
+            return glm::distance(a.position, m_mendFrom) < glm::distance(b.position, m_mendFrom);
+        });
+        target = glm::mix(m_mendFrom, home->position, std::min((t - kNotice) / kDrag, 1.0f));
+    } else {
+        m_mendFrom = broken; // it is still being thrown
+    }
+    GameInput input;
+    input.aim = {m_camera.eye(), glm::normalize(target - m_camera.eye())};
+    input.fire = t > kNotice - 0.1f;
+    input.firePressed = input.fire && t <= kNotice;
+    return input;
+}

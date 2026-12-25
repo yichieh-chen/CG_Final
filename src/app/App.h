@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -55,6 +56,11 @@ private:
     void handleEditKeys();
     void handlePlayKeys();
     void updateEditing(const Ray& ray);
+    std::vector<int> pointsUnderMouse(const Ray& ray) const; // control points, the topmost first
+    WorldViewSettings editView(const PassView& camera, float height) const; // m_view with what depends on the camera
+    float panelShare() const; // of the window width
+    void frameTrack();
+    void lookAtShowcase();
     void update(float dt); // called at a fixed 60 Hz
     void updateEditMode(float dt);
     void updatePlayMode(float dt);
@@ -62,7 +68,9 @@ private:
     void updateAudio();
     GameInput gameInput();
     void render();
+    void renderScene(const FrameContext& frame, const WorldViewSettings& view);
     void drawUi();
+    void drawOverlay();
     bool drawModeButton(const char* label) const;
     void saveScreenshot() const;
     PassView currentView(float aspect) const;
@@ -87,5 +95,7 @@ private:
     bool m_dashing = false;
     bool m_dragging = false;
     PointDrag m_drag;
+    int m_pointBelow = -1;    // what a second click on a stack of control points selects
+    double m_cpuMilliseconds = 0.0;
     float m_steamTimer = 0.0f;
 };

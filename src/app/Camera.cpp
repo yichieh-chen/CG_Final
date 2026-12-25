@@ -14,10 +14,19 @@ constexpr float kFar = 1500.0f;
 constexpr float kRideNear = 0.1f; // the cab is close to the eye
 constexpr float kRadiansPerPixel = 0.006f;
 constexpr float kZoomPerStep = 0.9f;
+constexpr float kMinDistance = 8.0f;
+constexpr float kMaxDistance = 450.0f;
 constexpr float kMinEyeHeight = 2.0f; // above the swell
 constexpr float kMaxPitch = 1.5f;
 constexpr float kPanLimit = 200.0f;
 constexpr float kTopEyeHeight = 200.0f;
+constexpr float kMinTopHalfHeight = 10.0f;
+constexpr float kMaxTopHalfHeight = 250.0f;
+
+constexpr float kGroundClearance = 5.0f;
+constexpr float kGroundSlope = 1.6f;  // the push starts this gently in front of a cliff
+constexpr float kLiftRate = 5.0f;     // per second
+constexpr float kHardClearance = 1.5f; // kept even before the smooth push has caught up
 
 } // namespace
 
@@ -48,15 +57,40 @@ void Camera::pan(const glm::vec2& pixels, float viewportHeight)
     }
 }
 
-void Camera::zoom(float steps)
+void Camera::zoom(float steps, const glm::vec2& cursor)
 {
     const float factor = std::pow(kZoomPerStep, steps);
     if (mode == CameraMode::Orbit) {
-        m_distance = std::clamp(m_distance * factor, 8.0f, 450.0f);
+        m_distance = std::clamp(m_distance * factor, kMinDistance, kMaxDistance);
         constrainOrbit();
     } else if (mode == CameraMode::TopDown) {
-        m_topHalfHeight = std::clamp(m_topHalfHeight * factor, 10.0f, 250.0f);
+        const float before = m_topHalfHeight;
+        m_topHalfHeight = std::clamp(m_topHalfHeight * factor, kMinTopHalfHeight, kMaxTopHalfHeight);
+        m_topCenter = glm::clamp(m_topCenter + (before - m_topHalfHeight) * cursor, glm::vec2(-kPanLimit), glm::vec2(kPanLimit));
     }
+}
+
+void Camera::frameTop(const glm::vec2& lo, const glm::vec2& hi, float aspect, float covered)
+{
+    constexpr float kMargin = 1.15f;
+    const glm::vec2 half = 0.5f * kMargin * (hi - lo);
+    m_topHalfHeight = std::clamp(std::max(half.y, half.x / (aspect * (1.0f - covered))), kMinTopHalfHeight, kMaxTopHalfHeight);
+    const glm::vec2 middle = 0.5f * (lo + hi);
+    m_topCenter = glm::clamp(middle - glm::vec2(covered * aspect * m_topHalfHeight, 0.0f), glm::vec2(-kPanLimit), glm::vec2(kPanLimit));
+}
+
+void Camera::setOrbit(const glm::vec3& target, float yaw, float pitch, float distance)
+{
+    m_yaw = yaw;
+    m_pitch = pitch;
+    m_distance = std::clamp(distance, kMinDistance, kMaxDistance);
+    setTarget(target);
+}
+
+void Camera::resetOrbit()
+{
+    const Camera first;
+    setOrbit(first.m_target, first.m_yaw, first.m_pitch, first.m_distance);
 }
 
 void Camera::setTarget(const glm::vec3& target)
@@ -76,12 +110,43 @@ glm::vec3 Camera::orbitOffset() const
     return {std::cos(m_pitch) * std::sin(m_yaw), std::sin(m_pitch), std::cos(m_pitch) * std::cos(m_yaw)};
 }
 
+glm::vec3 Camera::orbitEye() const
+{
+    return m_target + m_distance * orbitOffset();
+}
+
+// The ground around the eye counts as well, less with the distance. This rounds off cliffs, so
+// that the push begins before the eye reaches them.
+float Camera::neededLift() const
+{
+    if (!m_ground)
+        return 0.0f;
+    const glm::vec3 eye = orbitEye();
+    float lowest = m_ground(eye.x, eye.z);
+    for (const float radius : {4.0f, 9.0f}) {
+        for (int i = 0; i < 8; ++i) {
+            const float angle = 0.785398f * static_cast<float>(i);
+            lowest = std::max(lowest, m_ground(eye.x + radius * std::cos(angle), eye.z + radius * std::sin(angle)) - kGroundSlope * radius);
+        }
+    }
+    return std::max(lowest + kGroundClearance - eye.y, 0.0f);
+}
+
+void Camera::update(float dt)
+{
+    if (mode == CameraMode::Orbit)
+        m_lift += (neededLift() - m_lift) * (1.0f - std::exp(-kLiftRate * dt));
+}
+
 PassView Camera::view(float aspect) const
 {
     PassView result;
     switch (mode) {
     case CameraMode::Orbit:
-        result.eye = m_target + m_distance * orbitOffset();
+        result.eye = orbitEye();
+        result.eye.y += m_lift;
+        if (m_ground)
+            result.eye.y = std::max(result.eye.y, m_ground(result.eye.x, result.eye.z) + kHardClearance);
         result.view = glm::lookAt(result.eye, m_target, glm::vec3(0.0f, 1.0f, 0.0f));
         result.projection = glm::perspective(kFovY, aspect, kNear, kFar);
         break;

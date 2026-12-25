@@ -26,6 +26,8 @@ public:
     int insertAfter(int index);   // splits the segment, returns the new point's index
     bool removePoint(int index);  // false when only kMinPoints are left
     void reset();
+    // Where the editor lets a point go: on the drawn sea, above its floor and below the top view's camera.
+    static glm::vec3 clampToEditArea(const glm::vec3& position);
 
     // Text format of the course's sample solution: a count, then 3 or 6 numbers per line.
     // The count is an upper limit, as in the sample solution: spiral.txt says 25 and has 24 points.

@@ -1,0 +1,57 @@
+#pragma once
+
+#include "render/RenderTypes.h"
+
+#include <array>
+#include <string>
+#include <vector>
+
+class ParticleSystem;
+
+struct ShowcaseSettings {
+    bool visible = false;
+    int creature = 0;            // 0 = sea monster, 1 = boss head
+    bool compareLevels = false;  // all four subdivision levels side by side
+    bool wireframe = false;
+    float dissolve = 0.0f;       // 0 = intact, 1 = gone
+};
+
+// Creatures of the game on stone stands in the sea, so that their subdivision and the pixel
+// shatter can be shown in the editor.
+class Showcase {
+public:
+    static constexpr int kLevels = 4; // 0..3
+    static const glm::vec3 kCenter;   // open water in front of the first view, in the sun
+
+    ShowcaseSettings settings;
+
+    void shatter() { m_shatterTime = 0.0f; } // breaks the creature and brings it back
+    bool shattering() const { return m_shatterTime >= 0.0f; }
+    void update(float dt, ParticleSystem& particles); // fixed step
+
+    // Adds what is visible; level is the subdivision when only one creature stands there.
+    void append(RenderList& items, int level);
+
+    struct Tag {
+        glm::vec3 position; // above the creature
+        std::string text;   // level and number of triangles
+    };
+    std::vector<Tag> tags(int level) const;
+    float halfWidth() const; // of the whole exhibition
+
+private:
+    struct Exhibit {
+        glm::vec3 stand;
+        int level;
+    };
+    std::vector<Exhibit> exhibits(int level) const;
+    void load(int creature, int level);
+
+    struct CreatureMesh {
+        Mesh surface;
+        Mesh edges; // the same shape in white, for the wireframe
+    };
+    std::array<std::array<CreatureMesh, kLevels>, 2> m_creatures;
+    Mesh m_stand;
+    float m_shatterTime = -1.0f; // negative = not running
+};

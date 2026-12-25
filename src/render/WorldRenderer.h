@@ -9,6 +9,8 @@
 struct WorldViewSettings {
     bool controlPoints = true;
     int selectedPoint = -1;
+    int hoveredPoint = -1;
+    float minPointSize = 0.0f;       // radius of a control point per unit of distance: a minimum on screen
     bool hideTrain = false;          // while riding, the locomotive would block the view
     bool adaptiveRails = true;
     int creatureDetail = 2;          // Loop subdivision steps, 0..3
@@ -16,6 +18,9 @@ struct WorldViewSettings {
     glm::vec3 eye{0.0f};
     bool instancing = true;          // off: one draw call per tree, tie and rock, for comparison
 };
+
+// Radius with which a control point is drawn. Picking uses it as well.
+float controlPointRadius(const WorldViewSettings& settings, int index, const glm::vec3& position);
 
 // Owns the meshes of a World and turns its current state into a RenderList.
 class WorldRenderer {

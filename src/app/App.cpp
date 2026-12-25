@@ -4,11 +4,17 @@
 #include "core/Assets.h"
 #include "core/Models.h"
 #include "game/SeaTrainMode.h"
+#include "game/Terrain.h"
+#include "render/GpuTimer.h"
 #include "render/ParticleSystem.h"
+#include "render/PerformanceTricks.h"
 #include "render/SceneRenderer.h"
+#include "render/Showcase.h"
 #include "render/Sky.h"
 #include "render/Water.h"
 #include "ui/EditorPanel.h"
+#include "ui/TrackOverlay.h"
+#include "world/TrackHistory.h"
 #include "world/World.h"
 
 #include <glad/gl.h>
@@ -24,8 +30,10 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -34,11 +42,31 @@ namespace {
 constexpr float kFixedDt = 1.0f / 60.0f;
 // After a stall, drop time instead of running a long burst of catch-up steps.
 constexpr double kMaxFrameTime = 0.1;
-constexpr float kPickRadius = 3.5f;
+constexpr float kMinPointPixels = 9.0f; // radius of a control point in the world view, however far away
 
 void onGlfwError(int code, const char* message)
 {
     std::fprintf(stderr, "GLFW error %d: %s\n", code, message);
+}
+
+// What the orbit view may not go through. A lighthouse counts as a steep cone, so that the eye
+// slides over it.
+Camera::GroundFn cameraGround(const World& world, const Terrain& terrain)
+{
+    std::vector<glm::vec4> cones; // x, z, top, radius
+    for (const IslandSite& site : world.sites) {
+        const glm::vec3& p = site.position;
+        if (site.lighthouseHeight > 0.0f)
+            cones.emplace_back(p.x, p.z, terrain.height(p.x, p.z) + site.lighthouseHeight + 2.0f, 0.15f * site.lighthouseHeight);
+    }
+    return [&terrain, cones](float x, float z) {
+        float height = terrain.height(x, z);
+        for (const glm::vec4& cone : cones) {
+            const float outside = std::max(glm::distance(glm::vec2(x, z), glm::vec2(cone)) - cone.w, 0.0f);
+            height = std::max(height, cone.z - 3.0f * outside);
+        }
+        return height;
+    };
 }
 
 } // namespace
@@ -55,6 +83,12 @@ struct App::Scene {
     Audio audio;
     SeaTrainMode game{world};
     SceneStats stats; // of the last finished frame
+
+    Terrain terrain{world.sites};
+    TrackHistory history{world.track};
+    TrackOverlay overlay;
+    Showcase showcase;
+    GpuTimer gpuTimer;
 
     Scene()
     {
@@ -75,8 +109,14 @@ App::App(const AppOptions& options) : m_options(options)
         createWindow();
         initUi();
         m_scene = std::make_unique<Scene>();
-        if (!options.track.empty())
-            m_scene->world.track.load(assetPath("tracks/" + options.track));
+        World& world = m_scene->world;
+        m_camera.setGround(cameraGround(world, m_scene->terrain));
+        if (options.track.empty())
+            world.train.place(world.track, 0.29f * world.track.length()); // on the climb in front of the first view
+        else
+            world.track.load(assetPath("tracks/" + options.track));
+        m_scene->history = TrackHistory(world.track);
+        frameTrack();
         if (options.play)
             setPlaying(true);
     } catch (...) {
@@ -191,6 +231,7 @@ void App::run()
             accumulator -= kFixedDt;
         }
         render();
+        m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
         glfwSwapBuffers(m_window);
     }
 }
@@ -268,6 +309,63 @@ void App::handleEditKeys()
     if (pressed(ImGuiKey_Space))
         m_scene->world.train.running = !m_scene->world.train.running;
     m_dashing = ImGui::IsKeyDown(ImGuiKey_LeftShift) && m_scene->world.train.running;
+    if (pressed(ImGuiKey_F))
+        frameTrack();
+
+    if (m_dragging) // one edit at a time
+        return;
+    Track& track = m_scene->world.track;
+    TrackHistory& history = m_scene->history;
+    int& selected = m_view.selectedPoint;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))
+            selected = history.redo(track);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Z))
+            selected = history.undo(track);
+    } else if (pressed(ImGuiKey_N) || pressed(ImGuiKey_Insert)) {
+        selected = track.insertAfter(selected >= 0 ? selected : static_cast<int>(track.points().size()) - 1);
+    } else if (pressed(ImGuiKey_Delete) && selected >= 0 && track.removePoint(selected)) {
+        selected = -1;
+    }
+}
+
+float App::panelShare() const
+{
+    return m_options.showUi && m_showUi ? std::min(EditorPanel::kWidth / windowSize().x, 0.6f) : 0.0f;
+}
+
+// Top view: the whole track, next to the panel. World view: the selected point or the first view.
+void App::frameTrack()
+{
+    const Track& track = m_scene->world.track;
+    const glm::vec2 size = windowSize();
+    if (m_camera.mode == CameraMode::Orbit) {
+        if (m_view.selectedPoint >= 0)
+            m_camera.setTarget(track.points()[static_cast<size_t>(m_view.selectedPoint)].position);
+        else
+            m_camera.resetOrbit();
+    }
+    glm::vec2 lo(1e9f);
+    glm::vec2 hi(-1e9f);
+    for (const ControlPoint& point : track.points()) {
+        lo = glm::min(lo, glm::vec2(point.position.x, point.position.z));
+        hi = glm::max(hi, glm::vec2(point.position.x, point.position.z));
+    }
+    m_camera.frameTop(lo, hi, size.x / size.y, panelShare());
+}
+
+void App::lookAtShowcase()
+{
+    constexpr float kYaw = 0.12f;
+    constexpr float kTanHalfFov = 0.466f;
+    const glm::vec2 size = windowSize();
+    const float halfWidth = kTanHalfFov * size.x / size.y; // at distance 1
+    const float covered = panelShare();
+    const float distance = std::max(1.2f * m_scene->showcase.halfWidth() / (halfWidth * (1.0f - covered)), 38.0f);
+    const glm::vec3 right(std::cos(kYaw), 0.0f, -std::sin(kYaw));
+    m_camera.setOrbit(Showcase::kCenter + glm::vec3(0.0f, 8.0f, 0.0f) - covered * halfWidth * distance * right, kYaw, 0.14f, distance);
+    m_camera.mode = CameraMode::Orbit;
 }
 
 // Runs inside an ImGui frame, whose input state it uses.
@@ -277,12 +375,14 @@ void App::handleInput()
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.WantCaptureMouse) {
         const glm::vec2 delta(io.MouseDelta.x, io.MouseDelta.y);
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Right))
+        const glm::vec2 size = windowSize();
+        const bool top = !m_playing && m_camera.mode == CameraMode::TopDown; // cannot turn, so both buttons move it
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !top)
             m_camera.rotate(delta);
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Middle))
-            m_camera.pan(delta, windowSize().y);
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || (top && ImGui::IsMouseDown(ImGuiMouseButton_Right)))
+            m_camera.pan(delta, size.y);
         if (io.MouseWheel != 0.0f)
-            m_camera.zoom(io.MouseWheel);
+            m_camera.zoom(io.MouseWheel, 2.0f * (glm::vec2(io.MousePos.x, io.MousePos.y) - 0.5f * size) / size.y);
     }
     if (m_playing) {
         m_pending.pressed |= ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
@@ -310,21 +410,56 @@ GameInput App::gameInput()
     return input;
 }
 
+WorldViewSettings App::editView(const PassView& camera, float height) const
+{
+    WorldViewSettings view = m_view;
+    view.eye = camera.eye;
+    view.minPointSize = 2.0f * kMinPointPixels / (camera.projection[1][1] * height);
+    view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride;
+    return view;
+}
+
+std::vector<int> App::pointsUnderMouse(const Ray& ray) const
+{
+    const glm::vec2 size = windowSize();
+    const PassView camera = m_camera.view(size.x / size.y);
+    const WorldViewSettings view = editView(camera, size.y);
+    const Track& track = m_scene->world.track;
+    if (!view.controlPoints || ImGui::GetIO().WantCaptureMouse)
+        return {};
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (m_camera.mode == CameraMode::TopDown)
+        return TrackOverlay::pointsAt({mouse.x, mouse.y}, track, camera, size, m_view.selectedPoint);
+    std::vector<glm::vec3> centers;
+    std::vector<float> radii;
+    for (const ControlPoint& p : track.points()) {
+        radii.push_back(controlPointRadius(view, static_cast<int>(centers.size()), p.position));
+        centers.push_back(p.position);
+    }
+    return pickAll(ray, centers, radii);
+}
+
 void App::updateEditing(const Ray& ray)
 {
     Track& track = m_scene->world.track;
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    int& selected = m_view.selectedPoint;
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (m_dragging && !down) {
+        if (m_pointBelow >= 0)
+            selected = m_pointBelow;
         m_dragging = false;
+    }
+    if (!m_dragging && !ImGui::IsAnyItemActive())
+        m_scene->history.commit(track);
+
+    const std::vector<int> under = pointsUnderMouse(ray);
+    m_view.hoveredPoint = m_dragging ? selected : under.empty() ? -1 : under.front();
 
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().WantCaptureMouse) {
-        int hit = -1;
-        if (m_view.controlPoints && m_camera.mode != CameraMode::Ride) {
-            std::vector<glm::vec3> centers;
-            for (const ControlPoint& p : track.points())
-                centers.push_back(p.position);
-            hit = pickNearest(ray, centers, kPickRadius);
-        }
-        m_view.selectedPoint = hit;
+        const auto again = std::find(under.begin(), under.end(), selected);
+        m_pointBelow = again != under.end() && under.size() > 1 ? (again + 1 != under.end() ? *(again + 1) : under.front()) : -1;
+        const int hit = again != under.end() ? selected : under.empty() ? -1 : under.front();
+        selected = hit;
         if (hit >= 0) {
             m_drag.begin(track.points()[static_cast<size_t>(hit)].position);
             m_dragging = true;
@@ -334,12 +469,14 @@ void App::updateEditing(const Ray& ray)
             m_scene->particles.splash(p, 1.2f);
         }
     }
-    if (m_dragging && m_view.selectedPoint >= 0) {
-        ControlPoint point = track.points()[static_cast<size_t>(m_view.selectedPoint)];
-        const glm::vec3 moved = m_drag.update(ray, ImGui::GetIO().KeyCtrl);
+    // A click that only selects must not move the point, so the drag starts after a few pixels.
+    if (m_dragging && down && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        m_pointBelow = -1;
+        ControlPoint point = track.points()[static_cast<size_t>(selected)];
+        const glm::vec3 moved = Track::clampToEditArea(m_drag.update(ray, ImGui::GetIO().KeyCtrl));
         if (moved != point.position) {
             point.position = moved;
-            track.setPoint(m_view.selectedPoint, point);
+            track.setPoint(selected, point);
         }
     }
 }
@@ -352,6 +489,7 @@ void App::update(float dt)
         updatePlayMode(dt);
     else
         updateEditMode(dt);
+    m_camera.update(dt);
     updateAudio();
 }
 
@@ -362,8 +500,11 @@ void App::updateEditMode(float dt)
     world.train.boost += ((m_dashing ? 25.0f : 0.0f) - world.train.boost) * std::min(4.0f * dt, 1.0f);
     m_post.dashStrength += ((m_dashing ? 1.0f : 0.0f) - m_post.dashStrength) * std::min(6.0f * dt, 1.0f);
     world.train.update(world.track, dt);
+    m_scene->gpuTimer.begin(FramePass::Ripples);
     m_scene->water.update(dt);
+    m_scene->gpuTimer.end();
     m_scene->particles.update(dt);
+    m_scene->showcase.update(dt, m_scene->particles);
     emitSteam(dt);
 }
 
@@ -430,6 +571,22 @@ void App::render()
     frame.sunDirection = s.world.sunDirection;
     frame.time = s.world.time;
 
+    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.height));
+    view.hideTrain = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
+    view.controlPoints = view.controlPoints && m_camera.mode == CameraMode::Orbit; // the overlay draws those of the top view
+    renderScene(frame, view);
+
+    s.game.setView(frame.camera);
+    drawUi();
+    ImGui::Render();
+    s.gpuTimer.begin(FramePass::Interface);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    s.gpuTimer.endFrame();
+}
+
+void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
+{
+    Scene& s = *m_scene;
     const glm::mat4 engine = s.world.train.carPose(s.world.track, 0).body;
     Headlight light;
     light.position = glm::vec3(engine * glm::vec4(models::kHeadlight, 1.0f));
@@ -437,32 +594,37 @@ void App::render()
     light.intensity = m_headlight ? 1.6f : 0.0f;
     s.sceneRenderer.setHeadlight(light);
 
-    WorldViewSettings view = m_view;
-    view.eye = frame.camera.eye;
-    const bool riding = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
-    view.hideTrain = riding;
-    view.controlPoints = m_view.controlPoints && !riding && !m_playing;
-    const RenderList& items = s.worldRenderer.build(s.world, view);
+    RenderList items = s.worldRenderer.build(s.world, view);
+    if (!m_playing)
+        s.showcase.append(items, view.creatureDetail);
     s.sceneRenderer.stats() = {};
+    s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
     const auto drawOpaque = [&](const PassView& pass) {
         s.sceneRenderer.draw(items, pass, frame, caustics);
         s.sky.draw(pass);
     };
-    s.water.prepare(frame, drawOpaque);
+    s.gpuTimer.begin(FramePass::WaterMaps);
+    s.water.prepare(frame, [&](const PassView& pass) {
+        const bool mirrored = pass.eye != frame.camera.eye;
+        s.gpuTimer.begin(mirrored ? FramePass::Reflection : FramePass::Refraction);
+        drawOpaque(pass);
+        s.gpuTimer.begin(FramePass::WaterMaps);
+    });
+    s.gpuTimer.begin(FramePass::Scene);
     s.post.begin(frame.width, frame.height);
     drawOpaque(frame.camera);
+    s.gpuTimer.begin(FramePass::Water);
     s.water.draw(frame);
+    s.gpuTimer.begin(FramePass::Post);
     s.post.beginParticles(frame, m_post);
     s.particles.draw(frame, s.post.depth());
     s.post.finish(frame, m_post);
+    s.gpuTimer.end();
     s.stats = s.sceneRenderer.stats();
-
-    s.game.setView(frame.camera);
-    drawUi();
-    ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    s.stats.drawCalls += s.water.drawCalls();
+    s.stats.triangles += s.water.triangles();
 }
 
 // Top right corner, independent of the editor panel.
@@ -503,13 +665,33 @@ void App::drawUi()
             setPlaying(false);
         return;
     }
+    drawOverlay();
     if (m_showUi) {
-        EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight,
-                                     s.stats, s.worldRenderer.railFrames(), s.particles.count()};
+        EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history,
+                                     s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railFrames(), s.particles.count()};
         s.editor.draw(targets);
+        if (targets.frameTrack)
+            frameTrack();
+        if (targets.lookAtShowcase)
+            lookAtShowcase();
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);
+}
+
+// Flat drawing over the scene while editing.
+void App::drawOverlay()
+{
+    Scene& s = *m_scene;
+    const glm::vec2 size = windowSize();
+    const PassView camera = m_camera.view(size.x / size.y);
+    const WorldViewSettings view = editView(camera, size.y);
+    if (m_camera.mode == CameraMode::TopDown)
+        s.overlay.drawTop(s.world, camera, size, view);
+    else if (view.controlPoints)
+        s.overlay.drawLabels(s.world, camera, size, view);
+    for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
+        TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);
 }
 
 void App::saveScreenshot() const

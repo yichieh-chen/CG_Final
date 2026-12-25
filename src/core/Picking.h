@@ -21,8 +21,15 @@ Ray screenRay(const glm::vec2& mouse, const glm::vec2& viewportSize, const glm::
 std::optional<float> intersectSphere(const Ray& ray, const glm::vec3& center, float radius);
 std::optional<float> intersectPlane(const Ray& ray, const glm::vec3& point, const glm::vec3& normal);
 
-// Index of the nearest sphere hit, or -1.
-int pickNearest(const Ray& ray, const std::vector<glm::vec3>& centers, float radius);
+// Index of every sphere hit, the nearest first. One radius per sphere, because control points keep a
+// minimum size on screen.
+std::vector<int> pickAll(const Ray& ray, const std::vector<glm::vec3>& centers, const std::vector<float>& radii);
+
+// Size in the world of one pixel at a point; the same everywhere in an orthographic view.
+float unitsPerPixel(const glm::vec3& point, const glm::mat4& view, const glm::mat4& projection, float viewportHeight);
+// The inverse of screenRay(): nothing for a point behind the eye.
+std::optional<glm::vec2> toScreen(const glm::vec3& point, const glm::vec2& viewportSize, const glm::mat4& view,
+                                  const glm::mat4& projection);
 
 // Moves a point with the mouse, without a jump at the start or when the
 // vertical modifier changes during the drag.

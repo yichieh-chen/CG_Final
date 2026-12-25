@@ -405,6 +405,52 @@ void testSupportsAvoidTrack()
     }
 }
 
+// Points that a user may well produce: far too high, far apart, nearly on top of each other.
+void testExtremePoints()
+{
+    const auto point = [](float x, float y, float z) { return ControlPoint{{x, y, z}}; };
+    std::vector<ControlPoint> crowded;
+    for (int i = 0; i < 12; ++i)
+        crowded.push_back(point(0.4f * static_cast<float>(i % 4), 20.0f + 0.3f * static_cast<float>(i % 3), 0.5f * static_cast<float>(i)));
+    std::vector<ControlPoint> vast;
+    for (int i = 0; i < 200; ++i)
+        vast.push_back(point(i % 2 ? 2000.0f : -2000.0f, i % 3 ? 2000.0f : 0.0f, static_cast<float>(i * 20 - 2000)));
+    const std::vector<std::vector<ControlPoint>> cases = {
+        {point(50, 150, 0), point(0, 150, 50), point(-50, -14, 0), point(0, 150, -50)},       // steep
+        {point(50, 20, 0), point(50.1f, 20, 0), point(49.9f, 20.1f, 0.1f), point(0, 20, 40)}, // a cluster
+        {point(60, 20, 0), point(-60, 20, 0.5f), point(60, 20, 1), point(-60, 20, 1.5f)},     // hairpins
+        crowded, vast};
+    for (const std::vector<ControlPoint>& points : cases) {
+        for (const CurveType type : kTypes) {
+            Track track;
+            track.setPoints(points);
+            track.setCurveType(type);
+            for (const bool adaptive : {true, false}) {
+                TrackMeshOptions options;
+                options.adaptive = adaptive;
+                const TrackMesh mesh = buildTrackMesh(track, options);
+                CHECK(mesh.rails.vertices.size() < 3000000 && mesh.supports.vertices.size() < 3000000);
+                CHECK(mesh.tieInstances.size() < 20000);
+                std::vector<glm::vec3> path;
+                for (float s = 0.0f; s < track.length(); s += 1.0f)
+                    path.push_back(track.frameAt(s).position);
+                for (const Vertex& v : mesh.supports.vertices)
+                    CHECK(std::isfinite(glm::length(v.position)) && v.position.y > options.supportBaseY - 1.0f);
+                const size_t skip = path.size() > 5000 ? 5000 : 1; // the vast one takes too long to check fully
+                for (size_t i = 0; i < mesh.rails.vertices.size(); i += skip) {
+                    float nearest = 1e9f;
+                    for (const glm::vec3& p : path)
+                        nearest = std::min(nearest, glm::distance(p, mesh.rails.vertices[i].position));
+                    CHECK(nearest < (type == CurveType::Linear ? 9.0f : 4.5f));
+                }
+            }
+        }
+    }
+    const glm::vec3 inside = Track::clampToEditArea({1.0e6f, -500.0f, -1.0e6f});
+    CHECK(inside.x < 1000.0f && inside.z > -1000.0f && inside.y > -18.0f);
+    CHECK(Track::clampToEditArea({12.0f, 34.0f, -56.0f}) == glm::vec3(12.0f, 34.0f, -56.0f));
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -418,5 +464,6 @@ int main(int, char** argv)
     testSampling();
     testMeshes();
     testSupportsAvoidTrack();
+    testExtremePoints();
     return 0;
 }

@@ -17,6 +17,11 @@ struct WaterSettings {
     float heightMapStrength = 0.5f;
     float rippleDamping = 0.996f;
     float refractiveIndex = 1.33f;
+
+    // Performance tricks, with switches for comparison.
+    bool tileCulling = true;
+    bool halfReflection = true;
+    bool throttleCaustics = true;
 };
 
 // Swell height, shared with the GPU so that floating objects match the surface.
@@ -44,6 +49,10 @@ public:
     void prepare(const FrameContext& frame, const DrawSceneFn& drawScene);
     // During the main pass, after opaque objects, into the bound framebuffer.
     void draw(const FrameContext& frame);
+
+    // Triangles that the water itself has drawn since prepare(), in one draw call per grid.
+    long long triangles() const;
+    int drawCalls() const;
 
     // Bound by the scene shader; area is kRippleHalfSize around the origin, u along x and v along z.
     // Red = light on the sea floor relative to a flat surface: 1 everywhere when caustics are off, up to

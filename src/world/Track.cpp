@@ -24,7 +24,10 @@ constexpr float kMaxTwistRate = 0.2f; // radians per unit length when replacing 
 // is cut short at the corner; a smaller margin would make it fold back.
 constexpr float kCornerMargin = 4.0f;
 
-constexpr float kMaxCoordinate = 1.0e5f;
+constexpr float kMaxCoordinate = 2000.0f; // far outside the scene
+constexpr float kEditReach = 300.0f;
+constexpr float kEditLowest = -14.0f;
+constexpr float kEditHighest = 150.0f;
 constexpr int kMaxPoints = 65535;
 
 float wrap(float value, float period)
@@ -160,6 +163,11 @@ bool Track::removePoint(int index)
     return true;
 }
 
+glm::vec3 Track::clampToEditArea(const glm::vec3& position)
+{
+    return glm::clamp(position, glm::vec3(-kEditReach, kEditLowest, -kEditReach), glm::vec3(kEditReach, kEditHighest, kEditReach));
+}
+
 void Track::load(const std::string& path)
 {
     std::ifstream in(path);
@@ -180,7 +188,7 @@ void Track::load(const std::string& path)
         float n[6] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
         for (size_t i = 0; i < words.size(); ++i) {
             if (!parse(words[i], n[i]) || !(std::abs(n[i]) <= kMaxCoordinate))
-                throw std::runtime_error(where + " has a bad number: " + words[i]);
+                throw std::runtime_error(where + " has a bad number, or one beyond 2000: " + words[i]);
         }
         points.push_back({{n[0], n[1], n[2]}, {n[3], n[4], n[5]}});
     }

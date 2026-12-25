@@ -4,6 +4,10 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
+#include <utility>
+#include <vector>
+
 namespace {
 
 const glm::vec2 kViewport(800.0f, 600.0f);
@@ -78,8 +82,20 @@ int main()
     CHECK(!intersectSphere(forward, glm::vec3(3.0f, 0.0f, -10.0f), 2.0f));
     CHECK(!intersectPlane(forward, glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
     CHECK(!intersectPlane(forward, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
-    CHECK(pickNearest(forward, {glm::vec3(0.0f, 0.0f, -20.0f), glm::vec3(0.5f, 0.0f, -9.0f), glm::vec3(0.0f, 0.0f, 5.0f)}, 1.0f) == 1);
-    CHECK(pickNearest(forward, {glm::vec3(9.0f, 0.0f, -20.0f)}, 1.0f) == -1);
+    CHECK((pickAll(forward, {glm::vec3(0.0f, 0.0f, -20.0f), glm::vec3(0.5f, 0.0f, -9.0f), glm::vec3(0.0f, 0.0f, 5.0f)}, {1.0f, 1.0f, 1.0f}) == std::vector<int>{1, 0}));
+    CHECK(pickAll(forward, {glm::vec3(9.0f, 0.0f, -20.0f)}, {1.0f}).empty());
+    CHECK((pickAll(forward, {glm::vec3(2.0f, 0.0f, -20.0f), glm::vec3(2.0f, 0.0f, -9.0f)}, {3.0f, 1.0f}) == std::vector<int>{0})); // each has its own size
+
+    // A pixel is as large as the distance between the rays through two neighbouring pixels.
+    for (const auto& pass : {std::make_pair(perspectiveView, perspective), std::make_pair(topView, ortho)}) {
+        const glm::vec3 point(0.0f);
+        const glm::vec2 mouse = toMouse(point, pass.first, pass.second);
+        const Ray next = screenRay(mouse + glm::vec2(1.0f, 0.0f), kViewport, pass.first, pass.second);
+        const float size = unitsPerPixel(point, pass.first, pass.second, kViewport.y);
+        CHECK(std::abs(glm::length(glm::cross(point - next.origin, next.direction)) - size) < 0.02f * size);
+        CHECK(glm::distance(*toScreen(point, kViewport, pass.first, pass.second), mouse) < 0.01f);
+    }
+    CHECK(!toScreen(glm::vec3(120.0f, 100.0f, 180.0f), kViewport, perspectiveView, perspective)); // behind the eye
 
     const Frustum frustum(perspective * perspectiveView);
     CHECK(frustum.intersectsSphere(glm::vec3(0.0f), 1.0f));

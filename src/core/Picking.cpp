@@ -1,6 +1,8 @@
 #include "core/Picking.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -52,18 +54,33 @@ std::optional<float> intersectPlane(const Ray& ray, const glm::vec3& point, cons
     return t;
 }
 
-int pickNearest(const Ray& ray, const std::vector<glm::vec3>& centers, float radius)
+std::vector<int> pickAll(const Ray& ray, const std::vector<glm::vec3>& centers, const std::vector<float>& radii)
 {
-    int best = -1;
-    float bestT = 0.0f;
-    for (size_t i = 0; i < centers.size(); ++i) {
-        const std::optional<float> t = intersectSphere(ray, centers[i], radius);
-        if (t && (best < 0 || *t < bestT)) {
-            best = static_cast<int>(i);
-            bestT = *t;
-        }
+    std::vector<std::pair<float, int>> hits;
+    for (size_t i = 0; i < centers.size() && i < radii.size(); ++i) {
+        if (const std::optional<float> t = intersectSphere(ray, centers[i], radii[i]))
+            hits.emplace_back(*t, static_cast<int>(i));
     }
-    return best;
+    std::sort(hits.begin(), hits.end());
+    std::vector<int> order;
+    for (const auto& hit : hits)
+        order.push_back(hit.second);
+    return order;
+}
+
+float unitsPerPixel(const glm::vec3& point, const glm::mat4& view, const glm::mat4& projection, float viewportHeight)
+{
+    const float w = (projection * view * glm::vec4(point, 1.0f)).w; // the depth, or 1 when orthographic
+    return 2.0f * std::abs(w) / (projection[1][1] * viewportHeight);
+}
+
+std::optional<glm::vec2> toScreen(const glm::vec3& point, const glm::vec2& viewportSize, const glm::mat4& view,
+                                  const glm::mat4& projection)
+{
+    const glm::vec4 clip = projection * view * glm::vec4(point, 1.0f);
+    if (clip.w < 1e-3f)
+        return std::nullopt;
+    return glm::vec2(0.5f + 0.5f * clip.x / clip.w, 0.5f - 0.5f * clip.y / clip.w) * viewportSize;
 }
 
 std::optional<glm::vec3> PointDrag::hit(const Ray& ray, bool vertical) const

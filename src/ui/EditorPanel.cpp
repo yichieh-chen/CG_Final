@@ -116,8 +116,9 @@ void EditorPanel::drawTrack(Targets& t)
     tip("Top view: show the whole track. World view: look at the selected point,\nor go back to the first view when none is selected.");
 
     int type = static_cast<int>(track.curveType());
-    if (ImGui::Combo("Curve", &type, "Linear\0Cardinal\0Cubic B-spline\0"))
+    if (ImGui::Combo("Curve", &type, "Linear\0Cardinal\0Cubic B-spline\0Interpolating\0"))
         track.setCurveType(static_cast<CurveType>(type));
+    tip("Linear: C0. Cardinal: C1, through the points. Cubic B-spline: C2, near the points.\nInterpolating: C2, through the points.");
 
     const int count = static_cast<int>(track.points().size());
     if (ImGui::Button("Add point (N)"))
@@ -128,6 +129,14 @@ void EditorPanel::drawTrack(Targets& t)
     if (ImGui::Button("Delete point (Del)") && track.removePoint(selected))
         selected = -1;
     ImGui::EndDisabled();
+
+    if (ImGui::Button("Insert loop")) {
+        const int top = track.insertLoop(selected >= 0 ? selected : count - 1);
+        m_message = top < 0 ? "The track is too steep there for a loop" : "";
+        if (top >= 0)
+            selected = top;
+    }
+    tip("A vertical loop between the selected point and the next one, in the direction of travel.");
 
     int number = selected + 1; // people count from 1, 0 = none
     if (ImGui::InputInt("Point", &number))

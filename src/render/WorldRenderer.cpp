@@ -73,8 +73,19 @@ bool changedNear(const IslandSite& site, const Track& before, const Track& after
         }
         return false;
     };
+    // An interpolating curve moves everywhere, though less and less with the distance from the edit.
+    const auto moved = [&](size_t segment) {
+        for (int i = 0; i < 4; ++i) {
+            const float u = static_cast<float>(segment) + 0.25f * static_cast<float>(i);
+            const Frame a = before.frameAtParam(u);
+            const Frame b = after.frameAtParam(u);
+            if (glm::distance(a.position, b.position) > 1e-3f || glm::distance(a.up, b.up) > 1e-3f)
+                return true;
+        }
+        return false;
+    };
     for (size_t segment = 0; segment < n; ++segment) {
-        bool changed = false;
+        bool changed = after.curveType() == CurveType::Interpolating && moved(segment);
         for (size_t k = 0; k < 4; ++k) { // a segment depends on the points from one before to two after
             const size_t i = (segment + n - 1 + k) % n;
             changed = changed || old[i].position != now[i].position || old[i].up != now[i].up;

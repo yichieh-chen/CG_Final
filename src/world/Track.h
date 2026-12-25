@@ -10,7 +10,8 @@ struct ControlPoint {
     glm::vec3 up{0.0f, 1.0f, 0.0f};
 };
 
-enum class CurveType { Linear, Cardinal, BSpline };
+// Linear is C0, Cardinal C1, the other two C2. All but the B-spline pass through the control points.
+enum class CurveType { Linear, Cardinal, BSpline, Interpolating };
 
 // Closed track. Every edit goes through a member function, which rebuilds the
 // arc-length table and bumps revision() so that meshes know when to rebuild.
@@ -25,6 +26,9 @@ public:
     void setPoint(int index, const ControlPoint& point);
     int insertAfter(int index);   // splits the segment, returns the new point's index
     bool removePoint(int index);  // false when only kMinPoints are left
+    // Adds a vertical loop between a point and the next one, in the direction of travel there. The
+    // way out lies beside the way in. Returns the index of its top, or -1 where the track is too steep.
+    int insertLoop(int index);
     void reset();
     // Where the editor lets a point go: on the drawn sea, above its floor and below the top view's camera.
     static glm::vec3 clampToEditArea(const glm::vec3& position);
@@ -61,6 +65,7 @@ private:
     void rebuildUps();
 
     std::vector<ControlPoint> m_points;
+    std::vector<ControlPoint> m_weighted; // what the basis functions weight; differs from m_points when interpolating
     CurveType m_type = CurveType::BSpline;
     std::vector<float> m_arcTable; // cumulative length at evenly spaced parameters
     std::vector<glm::vec3> m_upTable; // up vectors at the same parameters

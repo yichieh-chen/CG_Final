@@ -8,6 +8,12 @@
 
 namespace {
 
+std::uint64_t nextRevision()
+{
+    static std::uint64_t last = 0;
+    return ++last;
+}
+
 void setVertexLayout(GLuint vbo, GLuint ebo)
 {
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -28,6 +34,7 @@ Mesh::Mesh(const MeshData& data) : m_indexCount(static_cast<int>(data.indices.si
 {
     if (data.indices.empty())
         return;
+    m_revision = nextRevision();
 
     glm::vec3 lo = data.vertices.front().position;
     glm::vec3 hi = lo;
@@ -74,6 +81,7 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept
     std::swap(m_instanceCount, other.m_instanceCount);
     std::swap(m_center, other.m_center);
     std::swap(m_radius, other.m_radius);
+    std::swap(m_revision, other.m_revision);
     return *this;
 }
 
@@ -82,6 +90,7 @@ void Mesh::setInstances(const std::vector<Instance>& instances)
     m_instanceCount = static_cast<int>(instances.size());
     if (empty())
         return;
+    m_revision = nextRevision();
     if (!m_instanceVao) {
         glGenVertexArrays(1, &m_instanceVao);
         glGenBuffers(1, &m_instanceVbo);

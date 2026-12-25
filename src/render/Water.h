@@ -13,8 +13,8 @@ struct WaterSettings {
     bool sceneReflection = true; // off: sky cubemap only
     bool sceneRefraction = true;
     bool caustics = true;
-    float sineAmplitude = 0.8f;
-    float heightMapStrength = 0.5f;
+    float sineAmplitude = 1.3f;
+    float heightMapStrength = 0.8f;
     float rippleDamping = 0.996f;
     float refractiveIndex = 1.33f;
 };

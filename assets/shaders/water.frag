@@ -15,6 +15,7 @@ uniform vec2 uViewport;
 uniform vec3 uSunDir;
 uniform float uHalfSize;
 uniform float uRefractiveIndex;
+uniform float uSwellHeight; // where all sine waves meet
 uniform int uSceneReflection;
 uniform int uSceneRefraction;
 uniform int uUnderwater;
@@ -51,6 +52,32 @@ vec2 screenUv(vec3 point, vec2 uv)
     vec2 offset = clip.xy / max(clip.w, 0.1) * 0.5 + 0.5 - uv;
     vec2 room = mix(uv, 1.0 - uv, step(0.0, offset));
     return uv + offset * room / (room + abs(offset) + 1e-5);
+}
+
+// A step whose edge is one pixel wide at any distance.
+float flatStep(float edge, float x)
+{
+    float w = max(fwidth(x), 1e-4);
+    return smoothstep(edge - w, edge + w, x);
+}
+
+// Foam strokes along the crests of the swell: thicker where the crest is higher, torn into pieces.
+float swellCrest(vec3 swell)
+{
+    vec2 travel = normalize(uWaves[0].xy);
+    float bend = 0.0; // second derivative along the direction of travel
+    for (int i = 0; i < WAVE_COUNT; ++i) {
+        float k = dot(uWaves[i].xy, travel);
+        bend -= uWaves[i].w * k * k * sin(dot(uWaves[i].xy, vWorld.xz) - uWaves[i].z * uTime);
+    }
+    float fromCrest = abs(dot(swell.yz, travel) / min(bend, -1e-3)); // world units
+    float height = swell.x / max(uSwellHeight, 0.2);
+    vec2 p = mat2(travel.x, -travel.y, travel.y, travel.x) * vWorld.xz + vec2(-0.6 * uTime, 0.0);
+    float tear = 0.7 * valueNoise(p * vec2(0.7, 0.18)) + 0.3 * valueNoise(p * vec2(2.6, 1.3));
+    float width = 0.5 * smoothstep(0.15, 0.7, height) * smoothstep(0.42, 0.62, tear + 0.25 * height);
+    fromCrest += 0.3 * valueNoise(p * 2.7) - 0.15; // a ragged edge up close
+    float w = max(fwidth(fromCrest), 1e-3);
+    return smoothstep(w, -w, fromCrest - width) * step(1e-3, width) * step(bend, 0.0);
 }
 
 vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
@@ -133,10 +160,15 @@ void main()
     vec3 color = mix(transmitted, reflection, uUnderwater == 1 ? mirror : share);
 
     if (uUnderwater == 0) {
-        // Dots in the troughs, a flat band on the crests.
+        // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
+        // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * (1.0 - smoothstep(-0.9, 0.5, height))));
-        color = mix(color, color * 1.25 + vec3(0.05, 0.012, 0.02), smoothstep(0.55, 0.6, height));
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
+        float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
+        float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
+        color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
+        color = mix(color, color * 1.15 + vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
+        color = mix(color, color * 1.2 + vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
         // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
         vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
         vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
@@ -145,10 +177,11 @@ void main()
         // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
         float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
         float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));
-        float ridge = 1.0 - smoothstep(0.02, 0.1, length(ripples.yz));
+        float ridge = 1.0 - flatStep(0.03, length(ripples.yz));
         // Relative to the surroundings: a passing wave leaves the water raised for a while.
         float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vWorld.xz), 4.0).x;
-        crest = max(crest, 0.4 * ridge * smoothstep(0.05, 0.1, local));
+        crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
+        crest = max(crest, swellCrest(swell));
         vec3 foam = FOAM_COLOR;
         color = mix(color, foam, 0.85 * max(shore, crest));
     }

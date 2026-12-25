@@ -44,12 +44,12 @@ struct SineWave {
     float share; // of the total amplitude; the shares add up to 1
 };
 constexpr std::array<SineWave, kWaveCount> kWaves = {{
-    {15.0f, 64.0f, 0.34f},
-    {-18.0f, 43.0f, 0.24f},
-    {48.0f, 29.0f, 0.17f},
-    {-50.0f, 21.0f, 0.12f},
-    {82.0f, 16.0f, 0.08f},
-    {5.0f, 12.0f, 0.05f},
+    {15.0f, 46.0f, 0.30f},
+    {-20.0f, 31.0f, 0.24f},
+    {42.0f, 22.0f, 0.18f},
+    {-48.0f, 16.0f, 0.13f},
+    {75.0f, 11.5f, 0.09f},
+    {2.0f, 8.5f, 0.06f},
 }};
 
 struct WaveTerm {
@@ -311,6 +311,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
     shader.set("uFloorY", kSeaFloorY);
     shader.set("uEye", camera.eye);
+    shader.set("uSwellHeight", settings.sineWaves ? settings.sineAmplitude : 0.0f);
     shader.set("uForward", -glm::vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]));
     shader.set("uViewport", glm::vec2(static_cast<float>(frame.width), static_cast<float>(frame.height)));
     shader.set("uSunDir", glm::normalize(frame.sunDirection));

@@ -8,9 +8,17 @@ enum class Sound { Cannon, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, 
 
 // Synthesised sounds and music; needs no audio files. When the machine has no
 // audio device every call is silently ignored, so callers never have to check.
+// Synthesis and device start-up run on a worker thread: effects can be heard a
+// fraction of a second after construction, music as soon as its track is done.
+// All member functions belong to the game thread.
 class Audio {
 public:
-    Audio();
+    enum class Output {
+        Device,  // the default speakers
+        Null,    // miniaudio's null backend: runs in real time, plays nothing (tests)
+        Offline, // no device; the caller pulls the mix with render() (tests, previews)
+    };
+    explicit Audio(Output output = Output::Device);
     ~Audio();
     Audio(const Audio&) = delete;
     Audio& operator=(const Audio&) = delete;
@@ -27,6 +35,11 @@ public:
     void setSea(float level);                                          // 0..1
     enum class Music { None, Calm, Battle, Boss };
     void setMusic(Music music);                                        // crossfades
+
+    bool available() const;            // effects are loaded and there is an output
+    void waitUntilLoaded();            // blocks until the worker has finished
+    int activeVoices() const;          // one-shot sounds that are audible now
+    void render(float* stereo, int frames); // Offline only: interleaved, 48 kHz
 
 private:
     struct Impl;

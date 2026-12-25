@@ -2,10 +2,12 @@
 
 #include "app/Camera.h"
 #include "core/Picking.h"
+#include "game/GameMode.h"
 #include "render/PostProcess.h"
 #include "render/WorldRenderer.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 struct GLFWwindow;
@@ -16,8 +18,10 @@ struct AppOptions {
     float screenshotTime = 2.0f; // simulated seconds
     int width = 1280;
     int height = 720;
-    CameraMode camera = CameraMode::Orbit;
+    std::optional<CameraMode> camera; // unset: orbit while editing, behind the gun while playing
     bool showUi = true;
+    bool play = false; // start in play mode; for a screenshot a computer player takes over
+    std::string track; // file name in assets/tracks; empty = the default track
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -37,13 +41,31 @@ private:
     void initUi();
     void shutdown();
 
+    // What the player did since the last fixed step, which may be several frames ago.
+    struct PendingInput {
+        bool pressed = false;
+        bool released = false;
+    };
+
+    void setPlaying(bool playing);
+    GameContext gameContext();
+
     void handleInput();
     void handleKeys();
+    void handleEditKeys();
+    void handlePlayKeys();
     void updateEditing(const Ray& ray);
     void update(float dt); // called at a fixed 60 Hz
+    void updateEditMode(float dt);
+    void updatePlayMode(float dt);
+    void emitSteam(float dt);
+    void updateAudio();
+    GameInput gameInput();
     void render();
     void drawUi();
+    bool drawModeButton(const char* label) const;
     void saveScreenshot() const;
+    PassView currentView(float aspect) const;
     Ray mouseRay() const;
     glm::vec2 windowSize() const;
 
@@ -56,6 +78,10 @@ private:
     Camera m_camera;
     PostSettings m_post;
     WorldViewSettings m_view;
+    bool m_playing = false;
+    bool m_chaseView = true;  // while playing; off: m_camera
+    Camera m_editCamera;      // comes back after playing
+    PendingInput m_pending;
     bool m_headlight = true;
     bool m_showUi = true;
     bool m_dashing = false;

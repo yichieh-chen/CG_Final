@@ -12,6 +12,7 @@ int usage(const char* program)
 {
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
+                 "       [--track FILE_IN_ASSETS_TRACKS] [--play]\n"
                  "       [--screenshot out.png [--time SECONDS]]\n",
                  program);
     return 2;
@@ -44,6 +45,10 @@ int main(int argc, char** argv)
                 options.camera = CameraMode::Ride;
             else
                 return usage(argv[0]);
+        } else if (arg == "--track" && left >= 1) {
+            options.track = argv[++i];
+        } else if (arg == "--play") {
+            options.play = true;
         } else if (arg == "--no-ui") {
             options.showUi = false;
         } else {

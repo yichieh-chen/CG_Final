@@ -1,0 +1,194 @@
+#pragma once
+
+#include "core/Rng.h"
+#include "game/Difficulty.h"
+#include "game/GameMode.h"
+#include "game/Terrain.h"
+#include "game/Turret.h"
+#include "render/Water.h"
+#include "world/World.h"
+
+#include <algorithm>
+#include <functional>
+#include <optional>
+#include <vector>
+
+// The rules of a round, without drawing, sound or OpenGL, so that tests can
+// play whole rounds. SeaTrainMode shows the state and turns the events into
+// effects. The caller moves the train; the rules only set its boost.
+class SeaTrainRules {
+public:
+    enum class Act { Treasure, Monsters, Boss, Results };
+    enum class Outcome { Won, Escaped, Lost }; // Escaped: the boss outlasted the round
+
+    static constexpr int kActs = 3;
+    static constexpr int kSeaTreasures = 10;
+    static constexpr int kMonsters = 12;
+    static constexpr float kMonsterScale = 1.5f;
+    static constexpr float kTreasureScale = 2.2f;
+    static constexpr float kInkRadius = 1.9f;    // of the core, which must reach a car
+    static constexpr float kInkHitRadius = 3.8f; // for bullets; the drops around the core go this far
+    static constexpr float kMonsterRadius = 8.0f;
+
+    struct Monster {
+        enum class State { Rising, Swimming, Telegraph, Dying, Leaving };
+        int id = 0;
+        State state = State::Rising;
+        glm::vec3 position{0.0f}; // of the waterline
+        glm::vec2 push{0.0f};     // knock-back velocity
+        float yaw = 0.0f;
+        float tilt = 0.0f;        // leaning back after a hit
+        float timer = 0.0f;       // since the state began
+        float age = 0.0f;
+        float attackIn = 0.0f;
+        float flash = 0.0f;       // 1 right after a hit
+        float dissolve = 0.0f;
+        int health = 1; // bullets
+
+        glm::vec3 center() const { return position + glm::vec3(0.0f, 7.0f, 0.0f); }
+        bool alive() const { return state != State::Dying && state != State::Leaving; }
+    };
+    struct Treasure {
+        int id = 0;
+        bool onRails = false;
+        float s = 0.0f; // arc length, on the rails only
+        glm::vec3 position{0.0f};
+        float age = 0.0f;
+    };
+    struct Projectile {
+        ballistics::Motion motion;
+        float age = 0.0f;
+    };
+
+    struct Event {
+        enum class Type {
+            ActStarted, Shot, ShellSplash, ShellExploded, TreasureTaken, MonsterRose, MonsterHit, MonsterBeaten,
+            InkThrown, InkShot, InkSplash, TrainHit, Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
+        };
+        Type type;
+        glm::vec3 position{0.0f};
+        glm::vec3 direction{0.0f};
+        int points = 0; // awarded, with the combo already applied
+    };
+
+    // What the rules must know about the boss, which lives in its own class.
+    struct BossLink {
+        std::function<bool(const glm::vec3& position, float radius, float damage)> hit;
+        std::optional<glm::vec3> center; // lets the gun aim at it
+        float radius = 0.0f;
+        bool weak = false;               // its weak spot is open, so hits are worth more
+        bool dying = false;              // beaten, the animation is still running
+        bool holdFire = false;           // the player is dragging a control point
+    };
+
+    explicit SeaTrainRules(const World& world);
+
+    void start(World& world, std::uint32_t seed, Difficulty difficulty = Difficulty::Normal);
+    void step(World& world, const WaterSettings& water, const GameInput& input, const BossLink& boss, float dt);
+
+    // Reported by the owner of the boss.
+    void bossDefeated();
+    void trainFell(const glm::vec3& position);
+    void trackRepaired(const glm::vec3& position);
+
+    Difficulty difficulty() const { return m_difficulty; }
+    const DifficultySettings& settings() const { return settingsOf(m_difficulty); }
+    Act act() const { return m_act; }
+    float actTime() const { return m_actTime; }
+    float roundTime() const { return m_roundTime; }
+    bool ending() const { return m_endingIn > 0.0f; }
+    Outcome outcome() const { return m_outcome; }
+    int score() const { return m_score; }
+    char rank() const;
+    float health() const { return m_health; }         // 0..1
+    float energy() const { return m_energy; }         // 0..1
+    bool dashing() const { return m_dashing; }
+    int combo() const { return m_combo; }
+    int multiplier() const { return 1 + std::min(m_combo / 15, 4); }
+    float comboTime() const;                          // 0..1 until the combo ends
+    float accuracy() const;                           // 0..1
+    int treasuresTaken() const { return m_treasuresTaken; }
+    int seaTreasuresLeft() const;                     // still floating or still to come
+    int monstersBeaten() const { return m_monstersBeaten; }
+
+    const std::vector<Monster>& monsters() const { return m_monsters; }
+    const std::vector<Treasure>& treasures() const { return m_treasures; }
+    const std::vector<Projectile>& shells() const { return m_shells; }
+    const std::vector<Projectile>& ink() const { return m_ink; }
+    std::vector<Event> takeEvents();                  // everything since the last call
+
+    const Turret& turret() const { return m_turret; }
+    const glm::mat4& gunCar() const { return m_cars.back().body; }
+    const std::vector<TrainCarPose>& cars() const { return m_cars; }
+    const Terrain& terrain() const { return m_terrain; }
+    bool targetLocked() const { return m_locked; }    // something worth shooting is under the crosshair
+    bool onTarget() const { return m_onTarget; }      // the barrel has reached the direction asked for
+    bool tooLow() const { return m_tooLow; }          // the roof keeps the barrel from pointing that far down
+    bool canPointAt(const glm::vec3& target) const;   // in range, barrel clear of the roof, no hill in between
+
+    // After the train has been moved by hand.
+    void updateCars(const World& world);
+
+private:
+    struct Target {
+        ballistics::Motion motion;
+        bool locked = false;
+    };
+
+    Target findTarget(const Ray& aim, const BossLink& boss) const;
+    void updateDrive(World& world, const GameInput& input, float dt);
+    void updateGun(const World& world, const GameInput& input, const BossLink& boss, float dt);
+    void updateShells(const BossLink& boss, float dt);
+    void updateTreasures(const World& world, const WaterSettings& water, float dt);
+    void updateMonsters(const World& world, const WaterSettings& water, float dt);
+    void updateInk(float dt);
+    void updateAct(const World& world, const BossLink& boss, float dt);
+
+    void beginAct(Act act);
+    void beginEnding(Outcome outcome, float delay);
+    void award(Event::Type type, const glm::vec3& position, int points, const glm::vec3& direction = glm::vec3(0.0f));
+    void hurtTrain(Event::Type type, const glm::vec3& position, float damage);
+    void hitMonster(Monster& monster, const glm::vec3& shellVelocity);
+    void throwInk(const World& world, Monster& monster);
+    std::optional<glm::vec3> findSeaSpot(const World& world, float nearest, float farthest);
+    void addRailTreasure(const World& world);
+
+    Terrain m_terrain;
+    Rng m_rng{1};
+    Turret m_turret;
+    std::vector<TrainCarPose> m_cars;
+    std::vector<Monster> m_monsters;
+    std::vector<Treasure> m_treasures;
+    std::vector<Projectile> m_shells;
+    std::vector<Projectile> m_ink;
+    std::vector<Event> m_events;
+
+    Difficulty m_difficulty = Difficulty::Normal;
+    Act m_act = Act::Results;
+    Outcome m_outcome = Outcome::Lost;
+    float m_actTime = 0.0f;
+    float m_roundTime = 0.0f;
+    float m_endingIn = 0.0f; // counts down once the round is decided
+    float m_health = 1.0f;
+    float m_energy = 1.0f;
+    bool m_dashing = false;
+    float m_reload = 0.0f;
+    bool m_locked = false;
+    bool m_onTarget = false;
+    bool m_tooLow = false;
+
+    int m_score = 0;
+    int m_combo = 0;
+    float m_comboLeft = 0.0f;
+    int m_shotsFired = 0;
+    int m_shotsHit = 0;
+    int m_treasuresTaken = 0;
+    int m_monstersBeaten = 0;
+
+    int m_nextId = 0;
+    int m_seaTreasuresAdded = 0;
+    int m_monstersAdded = 0;
+    float m_nextSeaTreasure = 0.0f;
+    float m_nextRailTreasure = 0.0f;
+    float m_nextMonster = 0.0f;
+};

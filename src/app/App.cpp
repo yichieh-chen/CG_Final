@@ -1,0 +1,927 @@
+#include "app/App.h"
+
+#include "app/Audio.h"
+#include "app/Benchmark.h"
+#include "core/Assets.h"
+#include "core/Models.h"
+#include "game/SeaTrainMode.h"
+#include "game/Terrain.h"
+#include "render/GpuTimer.h"
+#include "render/ParticleSystem.h"
+#include "render/PerformanceTricks.h"
+#include "render/SceneRenderer.h"
+#include "render/Showcase.h"
+#include "render/Sky.h"
+#include "render/Water.h"
+#include "ui/EditorPanel.h"
+#include "ui/TrackOverlay.h"
+#include "world/TrackHistory.h"
+#include "world/World.h"
+
+#include <glad/gl.h>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <imgui_internal.h> // SetKeyOwner
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+constexpr float kFixedDt = 1.0f / 60.0f;
+// After a stall, drop time instead of running a long burst of catch-up steps.
+constexpr double kMaxFrameTime = 0.1;
+constexpr float kMinPointPixels = 9.0f; // radius of a control point in the world view, however far away
+
+void onGlfwError(int code, const char* message)
+{
+    std::fprintf(stderr, "GLFW error %d: %s\n", code, message);
+}
+
+// What the orbit view may not go through. A lighthouse counts as a steep cone, so that the eye
+// slides over it.
+Camera::GroundFn cameraGround(const World& world, const Terrain& terrain)
+{
+    std::vector<glm::vec4> cones; // x, z, top, radius
+    for (const IslandSite& site : world.sites) {
+        const glm::vec3& p = site.position;
+        if (site.lighthouseHeight > 0.0f)
+            cones.emplace_back(p.x, p.z, terrain.height(p.x, p.z) + site.lighthouseHeight + 2.0f, 0.15f * site.lighthouseHeight);
+    }
+    return [&terrain, cones](float x, float z) {
+        float height = terrain.height(x, z);
+        for (const glm::vec4& cone : cones) {
+            const float outside = std::max(glm::distance(glm::vec2(x, z), glm::vec2(cone)) - cone.w, 0.0f);
+            height = std::max(height, cone.z - 3.0f * outside);
+        }
+        return height;
+    };
+}
+
+} // namespace
+
+struct App::Scene {
+    World world;
+    WorldRenderer worldRenderer{world};
+    SceneRenderer sceneRenderer;
+    Sky sky;
+    Water water;
+    PostProcess post;
+    ParticleSystem particles;
+    EditorPanel editor;
+    Audio audio;
+    SeaTrainMode game;
+    SceneStats stats; // of the last finished frame
+
+    Terrain terrain{world.sites};
+    TrackHistory history{world.track};
+    TrackOverlay overlay;
+    Showcase showcase;
+    GpuTimer gpuTimer;
+
+    explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
+    {
+        sky.bake(world.sunDirection);
+        water.setSky(sky.cubemap());
+        particles.onWaterHit = [this](const glm::vec3& p, float radius) {
+            water.addDrop({p.x, p.z}, 1.2f, -2.0f * radius);
+        };
+    }
+};
+
+App::App(const AppOptions& options) : m_options(options)
+{
+    m_camera.mode = options.camera.value_or(CameraMode::Orbit);
+    m_showUi = options.showUi;
+    m_view.controlPoints = options.showUi;
+    try {
+        createWindow();
+        initUi();
+        m_scene = std::make_unique<Scene>(options.scoreFile);
+        World& world = m_scene->world;
+        m_camera.setGround(cameraGround(world, m_scene->terrain));
+        if (options.track.empty())
+            world.train.place(world.track, 0.29f * world.track.length()); // on the climb in front of the first view
+        else
+            world.track.load(assetPath("tracks/" + options.track));
+        m_scene->history = TrackHistory(world.track);
+        frameTrack();
+        if (options.start != StartScreen::Editor)
+            setPlaying(true);
+        if (options.start == StartScreen::Game) {
+            GameContext context = gameContext();
+            m_scene->game.play(context, Difficulty::Normal);
+        }
+    } catch (...) {
+        shutdown(); // the destructor does not run when a constructor throws
+        throw;
+    }
+}
+
+App::~App()
+{
+    shutdown();
+}
+
+void App::createWindow()
+{
+    glfwSetErrorCallback(onGlfwError);
+    if (!glfwInit())
+        throw std::runtime_error("cannot initialise GLFW");
+    m_glfwReady = true;
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE); // full screen stays while another window has the focus
+    if (m_options.screenshotPath.empty()) // a picture has exactly the size asked for
+        glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    m_window = glfwCreateWindow(m_options.width, m_options.height, "Sea Train", nullptr, nullptr);
+    if (!m_window)
+        throw std::runtime_error("cannot create an OpenGL 4.1 core window");
+
+    glfwMakeContextCurrent(m_window);
+    if (!gladLoadGL(glfwGetProcAddress))
+        throw std::runtime_error("cannot load OpenGL functions");
+    glfwSwapInterval(1);
+
+    unsigned char pixels[4 * 16 * 16] = {};
+    const GLFWimage nothing{16, 16, pixels};
+    m_noCursor = glfwCreateCursor(&nothing, 0, 0);
+}
+
+void App::initUi()
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    m_uiReady = true;
+    ImGui::GetIO().IniFilename = nullptr; // same layout on every launch
+    ImGui::StyleColorsDark();
+    ImGui::GetIO().Fonts->AddFontDefaultVector(); // stays sharp at the sizes of the HUD
+    if (!ImGui_ImplGlfw_InitForOpenGL(m_window, true) || !ImGui_ImplOpenGL3_Init("#version 410 core"))
+        throw std::runtime_error("cannot initialise Dear ImGui");
+}
+
+void App::shutdown()
+{
+    m_scene.reset(); // needs the context
+    if (m_uiReady) {
+        if (ImGui::GetIO().BackendRendererUserData)
+            ImGui_ImplOpenGL3_Shutdown();
+        if (ImGui::GetIO().BackendPlatformUserData)
+            ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
+        m_uiReady = false;
+    }
+    if (m_window) {
+        glfwDestroyWindow(m_window);
+        m_window = nullptr;
+    }
+    if (m_glfwReady) {
+        glfwTerminate();
+        m_glfwReady = false;
+    }
+    m_noCursor = nullptr; // glfwTerminate() has destroyed it
+}
+
+void App::watchWindow()
+{
+    if (!m_options.screenshotPath.empty())
+        return;
+    // A window that never gets the focus, as without a window manager, cannot lose it either.
+    m_hadFocus = m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    const bool focused = !m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    if (m_focused && !focused && m_playing)
+        m_scene->game.setPaused(true);
+    m_focused = focused;
+
+    // On a dense screen the content is to be larger, as far as the units of the window are not larger already.
+    float content = 1.0f;
+    int points = 0;
+    int pixels = 0;
+    glfwGetWindowContentScale(m_window, &content, nullptr);
+    glfwGetWindowSize(m_window, &points, nullptr);
+    glfwGetFramebufferSize(m_window, &pixels, nullptr);
+    if (points <= 0 || pixels <= 0)
+        return; // minimised
+    const float scale = glm::clamp(content * static_cast<float>(points) / static_cast<float>(pixels), 1.0f, 4.0f);
+    if (scale != m_uiScale) {
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.ScaleAllSizes(scale / m_uiScale);
+        style.FontScaleDpi = scale;
+        m_uiScale = scale;
+    }
+}
+
+void App::toggleFullscreen()
+{
+    if (m_fullscreen) {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowed[0], m_windowed[1], m_windowed[2], m_windowed[3], GLFW_DONT_CARE);
+        m_fullscreen = false;
+        return;
+    }
+    glfwGetWindowPos(m_window, &m_windowed[0], &m_windowed[1]);
+    glfwGetWindowSize(m_window, &m_windowed[2], &m_windowed[3]);
+
+    // The monitor that shows the middle of the window. Its current mode is kept, so nothing flickers.
+    const int x = m_windowed[0] + m_windowed[2] / 2;
+    const int y = m_windowed[1] + m_windowed[3] / 2;
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    GLFWmonitor* best = glfwGetPrimaryMonitor();
+    for (int i = 0; i < count; ++i) {
+        int left = 0;
+        int top = 0;
+        glfwGetMonitorPos(monitors[i], &left, &top);
+        const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+        if (mode && x >= left && x < left + mode->width && y >= top && y < top + mode->height)
+            best = monitors[i];
+    }
+    const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr;
+    if (!mode)
+        return;
+    glfwSetWindowMonitor(m_window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
+    m_fullscreen = true;
+}
+
+void App::updatePointer()
+{
+    const bool capture = m_playing && !m_scene->game.usesPointer() && m_focused && m_options.screenshotPath.empty();
+    ImGuiIO& io = ImGui::GetIO();
+    if (capture && m_captured && ImGui::IsMousePosValid())
+        m_aimAt = glm::clamp(glm::vec2(io.MousePos.x, io.MousePos.y), glm::vec2(0.0f), windowSize());
+    if (capture == m_captured)
+        return;
+    m_captured = capture;
+    if (capture) {
+        // Dear ImGui would release the pointer again when it sets its own cursor.
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+        const glm::vec2 at = m_aimAt.value_or(0.5f * windowSize());
+        glfwSetCursorPos(m_window, static_cast<double>(at.x), static_cast<double>(at.y));
+        io.AddMousePosEvent(at.x, at.y); // GLFW reports only what the hand does
+        glfwSetCursor(m_window, m_noCursor); // the crosshair takes its place
+        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_CAPTURED);
+        m_pending = {}; // the click on the button was not meant for the gun
+    } else {
+        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        glfwSetCursor(m_window, nullptr);
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+    }
+}
+
+glm::vec2 App::windowSize() const
+{
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(m_window, &width, &height);
+    return {std::max(width, 1), std::max(height, 1)};
+}
+
+PassView App::currentView(float aspect) const
+{
+    if (m_playing && m_scene->game.atTitle())
+        return m_scene->game.titleView(aspect);
+    return m_playing && m_chaseView ? m_scene->game.chaseView(aspect) : m_camera.view(aspect);
+}
+
+Ray App::mouseRay() const
+{
+    const glm::vec2 size = windowSize();
+    const PassView view = currentView(size.x / size.y);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    return screenRay({mouse.x, mouse.y}, size, view.view, view.projection);
+}
+
+void App::run()
+{
+    if (!m_options.screenshotPath.empty()) {
+        m_scene->world.train.running = true;
+        for (float t = 0.0f; t < m_options.screenshotTime; t += kFixedDt)
+            update(kFixedDt);
+        for (int i = 0; i < 3; ++i) { // ImGui needs a few frames to settle its layout
+            glfwPollEvents();
+            render();
+        }
+        saveScreenshot();
+        return;
+    }
+
+    if (m_options.benchmark) {
+        runBenchmark();
+        return;
+    }
+
+    double previous = glfwGetTime();
+    double accumulator = 0.0;
+    while (!glfwWindowShouldClose(m_window)) {
+        glfwPollEvents();
+        watchWindow();
+        const double now = glfwGetTime();
+        accumulator += std::min(now - previous, kMaxFrameTime);
+        previous = now;
+        while (accumulator >= kFixedDt) {
+            update(kFixedDt);
+            accumulator -= kFixedDt;
+        }
+        render();
+        m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
+        glfwSwapBuffers(m_window);
+    }
+}
+
+// The same scene and camera path once with all performance tricks, once without each of them and
+// once without any.
+void App::runBenchmark()
+{
+    glfwSwapInterval(0);
+    Scene& s = *m_scene;
+    m_view.controlPoints = false;
+    m_showUi = false;
+    const std::vector<PerformanceTrick> tricks = performanceTricks(s.sceneRenderer, s.water.settings, m_view);
+    const int trickCount = static_cast<int>(tricks.size());
+    const int runCount = trickCount + 3; // the last one repeats the first, to show the noise
+
+    // Draws a run and measures all but its first frames. False when the user closes the window.
+    const auto measure = [&](benchmark::Run& run) {
+        s.world.time = 0.0f;
+        s.world.train.place(s.world.track, 0.0f);
+        s.world.train.running = true;
+        s.particles.clear();
+        double begin = 0.0;
+        for (int i = -benchmark::kWarmUpFrames; i < run.frames; ++i) {
+            glfwPollEvents();
+            if (glfwWindowShouldClose(m_window))
+                return false;
+            if (i == 0) {
+                glFinish();
+                s.gpuTimer.resetSum();
+                begin = glfwGetTime();
+            }
+            const double frameBegin = glfwGetTime();
+            update(kFixedDt);
+            FrameContext frame;
+            glfwGetFramebufferSize(m_window, &frame.width, &frame.height);
+            frame.width = std::max(frame.width, 1);
+            frame.height = std::max(frame.height, 1);
+            const float t = static_cast<float>(std::max(i, 0)) / static_cast<float>(run.frames);
+            frame.camera = benchmark::cameraAt(t, static_cast<float>(frame.width) / static_cast<float>(frame.height), s.world.track);
+            frame.sunDirection = s.world.sunDirection;
+            frame.time = s.world.time;
+            renderScene(frame, editView(frame.camera, static_cast<float>(frame.height)));
+            s.gpuTimer.endFrame();
+            if (i >= 0) {
+                run.cpuMilliseconds += 1000.0 * (glfwGetTime() - frameBegin) / run.frames;
+                run.drawCalls += static_cast<double>(s.stats.drawCalls) / run.frames;
+                run.triangles += static_cast<double>(s.stats.triangles) / run.frames;
+            }
+            glfwSwapBuffers(m_window);
+        }
+        glFinish();
+        run.frameMilliseconds = 1000.0 * (glfwGetTime() - begin) / run.frames;
+        s.gpuTimer.finish();
+        for (size_t i = 0; i < run.gpu.size(); ++i)
+            run.gpu[i] = s.gpuTimer.sum()[i] / std::max(s.gpuTimer.summedFrames(), 1);
+        return true;
+    };
+
+    int frames = m_options.benchmarkFrames;
+    if (frames <= 0) {
+        benchmark::Run trial{"", 30};
+        if (!measure(trial))
+            return;
+        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount);
+    }
+    std::vector<benchmark::Run> runs;
+    for (int i = 0; i < runCount; ++i) {
+        const bool one = i > 0 && i <= trickCount;
+        const bool allOff = i == trickCount + 1;
+        for (int k = 0; k < trickCount; ++k)
+            *tricks[static_cast<size_t>(k)].on = !allOff && k != i - 1;
+        std::string name = "All tricks on";
+        if (one)
+            name = std::string("Without: ") + tricks[static_cast<size_t>(i - 1)].name;
+        else if (allOff)
+            name = "All tricks off";
+        else if (i > 0)
+            name += ", again";
+        benchmark::Run run{name, frames};
+        std::fprintf(stderr, "Run %d of %d: %s, %d frames\n", i + 1, runCount, run.name.c_str(), frames);
+        if (!measure(run))
+            return;
+        runs.push_back(run);
+    }
+
+    benchmark::Machine machine;
+    const auto text = [](GLenum name) { return std::string(reinterpret_cast<const char*>(glGetString(name))); };
+    machine.gpu = text(GL_RENDERER);
+    machine.driver = text(GL_VERSION);
+    glfwGetFramebufferSize(m_window, &machine.width, &machine.height);
+    const std::string report = benchmark::report(machine, runs);
+    std::fputs(report.c_str(), stdout);
+    std::ofstream file(m_options.benchmarkPath);
+    file << report;
+    file.close();
+    if (!file)
+        throw std::runtime_error("cannot write " + m_options.benchmarkPath);
+}
+
+GameContext App::gameContext()
+{
+    Scene& s = *m_scene;
+    return {s.world, s.water, s.particles, m_post, s.audio};
+}
+
+void App::setPlaying(bool playing)
+{
+    if (playing == m_playing)
+        return;
+    m_playing = playing;
+    m_pending = {};
+    m_dashing = m_dragging = false;
+    m_aimAt.reset();
+    GameContext context = gameContext();
+    if (playing) {
+        m_editCamera = m_camera;
+        m_chaseView = !m_options.camera;
+        m_scene->game.enter(context);
+    } else {
+        m_scene->game.leave(context);
+        m_camera = m_editCamera;
+    }
+}
+
+void App::handleKeys()
+{
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
+        toggleFullscreen();
+    if (ImGui::GetIO().WantTextInput)
+        return;
+    // Reserve Tab for the next frame: Dear ImGui would move the focus into a field of the
+    // panel with it, and the field would then swallow all keys.
+    ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
+    const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
+    if (escape || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+        setPlaying(!m_playing);
+    else if (m_playing)
+        handlePlayKeys();
+    else
+        handleEditKeys();
+}
+
+void App::handlePlayKeys()
+{
+    const auto view = [this](CameraMode mode) {
+        m_chaseView = false;
+        m_camera.mode = mode;
+        m_camera.resetRideLook();
+    };
+    if (ImGui::IsKeyPressed(ImGuiKey_1, false))
+        view(CameraMode::Orbit);
+    if (ImGui::IsKeyPressed(ImGuiKey_2, false))
+        m_chaseView = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_3, false))
+        view(CameraMode::Ride);
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
+        m_scene->game.setPaused(!m_scene->game.paused());
+}
+
+void App::handleEditKeys()
+{
+    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+    if (pressed(ImGuiKey_1))
+        m_camera.mode = CameraMode::Orbit;
+    if (pressed(ImGuiKey_2))
+        m_camera.mode = CameraMode::TopDown;
+    if (pressed(ImGuiKey_3)) {
+        m_camera.mode = CameraMode::Ride;
+        m_camera.resetRideLook();
+    }
+    if (pressed(ImGuiKey_F1))
+        m_showUi = !m_showUi;
+    if (pressed(ImGuiKey_Space))
+        m_scene->world.train.running = !m_scene->world.train.running;
+    m_dashing = ImGui::IsKeyDown(ImGuiKey_LeftShift) && m_scene->world.train.running;
+    if (pressed(ImGuiKey_F))
+        frameTrack();
+
+    if (m_dragging) // one edit at a time
+        return;
+    Track& track = m_scene->world.track;
+    TrackHistory& history = m_scene->history;
+    int& selected = m_view.selectedPoint;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))
+            selected = history.redo(track);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Z))
+            selected = history.undo(track);
+    } else if (pressed(ImGuiKey_N) || pressed(ImGuiKey_Insert)) {
+        selected = track.insertAfter(selected >= 0 ? selected : static_cast<int>(track.points().size()) - 1);
+    } else if (pressed(ImGuiKey_Delete) && selected >= 0 && track.removePoint(selected)) {
+        selected = -1;
+    }
+}
+
+float App::panelShare() const
+{
+    return m_options.showUi && m_showUi ? std::min(EditorPanel::kWidth / windowSize().x, 0.6f) : 0.0f;
+}
+
+// Top view: the whole track, next to the panel. World view: the selected point or the first view.
+void App::frameTrack()
+{
+    const Track& track = m_scene->world.track;
+    const glm::vec2 size = windowSize();
+    if (m_camera.mode == CameraMode::Orbit) {
+        if (m_view.selectedPoint >= 0)
+            m_camera.setTarget(track.points()[static_cast<size_t>(m_view.selectedPoint)].position);
+        else
+            m_camera.resetOrbit();
+    }
+    glm::vec2 lo(1e9f);
+    glm::vec2 hi(-1e9f);
+    for (const ControlPoint& point : track.points()) {
+        lo = glm::min(lo, glm::vec2(point.position.x, point.position.z));
+        hi = glm::max(hi, glm::vec2(point.position.x, point.position.z));
+    }
+    m_camera.frameTop(lo, hi, size.x / size.y, panelShare());
+}
+
+void App::lookAtShowcase()
+{
+    constexpr float kYaw = 0.12f;
+    constexpr float kTanHalfFov = 0.466f;
+    const glm::vec2 size = windowSize();
+    const float halfWidth = kTanHalfFov * size.x / size.y; // at distance 1
+    const float covered = panelShare();
+    const float distance = std::max(1.2f * m_scene->showcase.halfWidth() / (halfWidth * (1.0f - covered)), 38.0f);
+    const glm::vec3 right(std::cos(kYaw), 0.0f, -std::sin(kYaw));
+    m_camera.setOrbit(Showcase::kCenter + glm::vec3(0.0f, 8.0f, 0.0f) - covered * halfWidth * distance * right, kYaw, 0.14f, distance);
+    m_camera.mode = CameraMode::Orbit;
+}
+
+// Runs inside an ImGui frame, whose input state it uses.
+void App::handleInput()
+{
+    handleKeys();
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantCaptureMouse) {
+        const glm::vec2 delta(io.MouseDelta.x, io.MouseDelta.y);
+        const glm::vec2 size = windowSize();
+        const bool top = !m_playing && m_camera.mode == CameraMode::TopDown; // cannot turn, so both buttons move it
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !top)
+            m_camera.rotate(delta);
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || (top && ImGui::IsMouseDown(ImGuiMouseButton_Right)))
+            m_camera.pan(delta, size.y);
+        if (io.MouseWheel != 0.0f)
+            m_camera.zoom(io.MouseWheel, 2.0f * (glm::vec2(io.MousePos.x, io.MousePos.y) - 0.5f * size) / size.y);
+    }
+    if (m_playing) {
+        m_pending.pressed |= ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
+        m_pending.released |= ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+    } else {
+        updateEditing(mouseRay());
+    }
+}
+
+GameInput App::gameInput()
+{
+    if (m_options.start == StartScreen::Game && !m_options.screenshotPath.empty())
+        return m_scene->game.autoplay();
+    const ImGuiIO& io = ImGui::GetIO();
+    GameInput input;
+    input.aim = mouseRay();
+    input.mouseOverUi = io.WantCaptureMouse;
+    input.firePressed = std::exchange(m_pending.pressed, false);
+    input.grabReleased = std::exchange(m_pending.released, false);
+    input.fire = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    input.vertical = io.KeyCtrl;
+    input.accelerate = ImGui::IsKeyDown(ImGuiKey_W);
+    input.brake = ImGui::IsKeyDown(ImGuiKey_S);
+    input.dash = ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift);
+    return input;
+}
+
+WorldViewSettings App::editView(const PassView& camera, float height) const
+{
+    WorldViewSettings view = m_view;
+    view.eye = camera.eye;
+    view.minPointSize = 2.0f * kMinPointPixels / (camera.projection[1][1] * height);
+    view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride;
+    return view;
+}
+
+std::vector<int> App::pointsUnderMouse(const Ray& ray) const
+{
+    const glm::vec2 size = windowSize();
+    const PassView camera = m_camera.view(size.x / size.y);
+    const WorldViewSettings view = editView(camera, size.y);
+    const Track& track = m_scene->world.track;
+    if (!view.controlPoints || ImGui::GetIO().WantCaptureMouse)
+        return {};
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (m_camera.mode == CameraMode::TopDown)
+        return TrackOverlay::pointsAt({mouse.x, mouse.y}, track, camera, size, m_view.selectedPoint);
+    std::vector<glm::vec3> centers;
+    std::vector<float> radii;
+    for (const ControlPoint& p : track.points()) {
+        radii.push_back(controlPointRadius(view, static_cast<int>(centers.size()), p.position));
+        centers.push_back(p.position);
+    }
+    return pickAll(ray, centers, radii);
+}
+
+void App::updateEditing(const Ray& ray)
+{
+    Track& track = m_scene->world.track;
+    int& selected = m_view.selectedPoint;
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (m_dragging && !down) {
+        if (m_pointBelow >= 0)
+            selected = m_pointBelow;
+        m_dragging = false;
+    }
+    if (!m_dragging && !ImGui::IsAnyItemActive())
+        m_scene->history.commit(track);
+
+    const std::vector<int> under = pointsUnderMouse(ray);
+    m_view.hoveredPoint = m_dragging ? selected : under.empty() ? -1 : under.front();
+
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().WantCaptureMouse) {
+        const auto again = std::find(under.begin(), under.end(), selected);
+        m_pointBelow = again != under.end() && under.size() > 1 ? (again + 1 != under.end() ? *(again + 1) : under.front()) : -1;
+        const int hit = again != under.end() ? selected : under.empty() ? -1 : under.front();
+        selected = hit;
+        if (hit >= 0) {
+            m_drag.begin(track.points()[static_cast<size_t>(hit)].position);
+            m_dragging = true;
+        } else if (const auto t = intersectPlane(ray, glm::vec3(0.0f, kWaterLevel, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f))) {
+            const glm::vec3 p = ray.at(*t);
+            m_scene->water.addDrop({p.x, p.z}, 3.0f, -3.0f);
+            m_scene->particles.splash(p, 1.2f);
+            m_scene->world.flock.scare(p, 80.0f);
+        }
+    }
+    // A click that only selects must not move the point, so the drag starts after a few pixels.
+    if (m_dragging && down && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        m_pointBelow = -1;
+        ControlPoint point = track.points()[static_cast<size_t>(selected)];
+        const glm::vec3 moved = Track::clampToEditArea(m_drag.update(ray, ImGui::GetIO().KeyCtrl));
+        if (moved != point.position) {
+            point.position = moved;
+            track.setPoint(selected, point);
+        }
+    }
+}
+
+void App::update(float dt)
+{
+    if (m_playing && m_scene->game.wantsToQuit())
+        glfwSetWindowShouldClose(m_window, GLFW_TRUE);
+    if (m_playing && m_scene->game.wantsToLeave())
+        setPlaying(false);
+    if (m_playing)
+        updatePlayMode(dt);
+    else
+        updateEditMode(dt);
+    m_camera.update(dt);
+    updateAudio();
+}
+
+void App::updateEditMode(float dt)
+{
+    World& world = m_scene->world;
+    world.time += dt;
+    world.train.boost += ((m_dashing ? 25.0f : 0.0f) - world.train.boost) * std::min(4.0f * dt, 1.0f);
+    m_post.dashStrength += ((m_dashing ? 1.0f : 0.0f) - m_post.dashStrength) * std::min(6.0f * dt, 1.0f);
+    world.train.update(world.track, dt);
+    world.flock.update(world, dt);
+    m_scene->gpuTimer.begin(FramePass::Ripples);
+    m_scene->water.update(dt);
+    m_scene->gpuTimer.end();
+    m_scene->particles.update(dt);
+    m_scene->showcase.update(dt, m_scene->particles);
+    emitSteam(dt);
+}
+
+void App::updatePlayMode(float dt)
+{
+    Scene& s = *m_scene;
+    const bool running = !s.game.paused();
+    if (running) {
+        s.world.time += dt;
+        s.world.train.update(s.world.track, dt);
+    }
+    GameContext context = gameContext();
+    s.game.update(context, gameInput(), dt); // also while paused, for a restart
+    if (running) {
+        s.world.flock.update(s.world, dt);
+        s.water.update(dt);
+        s.particles.update(dt);
+        emitSteam(dt);
+    }
+}
+
+void App::emitSteam(float dt)
+{
+    const World& world = m_scene->world;
+    m_steamTimer -= dt;
+    if (!world.train.running || world.train.speed() <= 1.0f || m_steamTimer > 0.0f)
+        return;
+    const glm::mat4 body = world.train.carPose(world.track, 0).body;
+    const glm::vec3 funnel(body * glm::vec4(models::kFunnelTop, 1.0f));
+    const glm::vec3 velocity = 0.35f * world.train.speed() * glm::vec3(body[2]) + glm::vec3(0.0f, 6.0f, 0.0f);
+    m_scene->particles.steamPuff(funnel, velocity, m_playing ? 1.0f : 1.6f); // targets must stay in sight
+    m_steamTimer = glm::clamp(5.0f / world.train.speed(), 0.08f, 0.5f);
+}
+
+void App::updateAudio()
+{
+    Scene& s = *m_scene;
+    const glm::vec2 size = windowSize();
+    const PassView view = currentView(size.x / size.y);
+    const glm::mat3 toWorld = glm::transpose(glm::mat3(view.view));
+    s.audio.setListener(view.eye, -toWorld[2], toWorld[1]);
+    const bool moving = s.world.train.running && !(m_playing && s.game.paused());
+    s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
+    s.audio.setSea(glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f));
+}
+
+void App::render()
+{
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+    handleInput();
+
+    Scene& s = *m_scene;
+    m_camera.setRideFrame(s.world.train.riderFrame(s.world.track));
+
+    FrameContext frame;
+    glfwGetFramebufferSize(m_window, &frame.width, &frame.height);
+    if (frame.width == 0 || frame.height == 0) { // minimised
+        ImGui::EndFrame();
+        glfwWaitEventsTimeout(0.05);
+        return;
+    }
+    frame.camera = currentView(static_cast<float>(frame.width) / static_cast<float>(frame.height));
+    frame.sunDirection = s.world.sunDirection;
+    frame.time = s.world.time;
+    if (m_playing && m_chaseView && !s.game.usesPointer())
+        frame.aim = s.game.aim();
+
+    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.height));
+    view.hideTrain = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
+    view.controlPoints = view.controlPoints && m_camera.mode == CameraMode::Orbit; // the overlay draws those of the top view
+    renderScene(frame, view);
+
+    s.game.setView(frame.camera);
+    drawUi();
+    updatePointer();
+    ImGui::Render();
+    s.gpuTimer.begin(FramePass::Interface);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    s.gpuTimer.endFrame();
+}
+
+void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
+{
+    Scene& s = *m_scene;
+    const glm::mat4 engine = s.world.train.carPose(s.world.track, 0).body;
+    Headlight light;
+    light.position = glm::vec3(engine * glm::vec4(models::kHeadlight, 1.0f));
+    light.direction = glm::normalize(glm::vec3(engine[2]) - 0.12f * glm::vec3(engine[1]));
+    light.intensity = m_headlight ? 1.6f : 0.0f;
+    s.sceneRenderer.setHeadlight(light);
+
+    RenderList items = s.worldRenderer.build(s.world, view);
+    if (!m_playing)
+        s.showcase.append(items, view.creatureDetail);
+    s.sceneRenderer.stats() = {};
+    s.gpuTimer.begin(FramePass::Shadows);
+    s.sceneRenderer.renderShadowMap(items, frame);
+    const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
+    const auto drawOpaque = [&](const PassView& pass) {
+        s.sceneRenderer.draw(items, pass, frame, caustics);
+        s.sky.draw(pass);
+    };
+    s.gpuTimer.begin(FramePass::WaterMaps);
+    s.water.prepare(frame, [&](const PassView& pass) {
+        const bool mirrored = pass.eye != frame.camera.eye;
+        s.gpuTimer.begin(mirrored ? FramePass::Reflection : FramePass::Refraction);
+        drawOpaque(pass);
+        s.gpuTimer.begin(FramePass::WaterMaps);
+    });
+    s.gpuTimer.begin(FramePass::Scene);
+    s.post.begin(frame.width, frame.height);
+    drawOpaque(frame.camera);
+    s.gpuTimer.begin(FramePass::Water);
+    s.water.draw(frame);
+    s.gpuTimer.begin(FramePass::Post);
+    s.post.beginParticles(frame, m_post);
+    s.particles.draw(frame, s.post.depth());
+    s.post.finish(frame, m_post);
+    s.gpuTimer.end();
+    s.stats = s.sceneRenderer.stats();
+    s.stats.drawCalls += s.water.drawCalls();
+    s.stats.triangles += s.water.triangles();
+}
+
+// Top right corner, independent of the editor panel.
+bool App::drawModeButton(const char* label) const
+{
+    const glm::vec2 size = windowSize();
+    const float scale = size.y / 720.0f;
+    ImGui::SetNextWindowPos(ImVec2(size.x - 14.0f * scale, 14.0f * scale), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 3.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f * scale, 7.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(28, 16, 36, 255));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(28, 16, 36, 255));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 200, 48, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 244, 222, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 122, 48, 255));
+    ImGui::PushFont(nullptr, 20.0f * scale / ImGui::GetStyle().FontScaleDpi);
+    ImGui::Begin("##mode", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    const bool pressed = ImGui::Button(label);
+    ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(2);
+    return pressed;
+}
+
+void App::drawUi()
+{
+    if (!m_options.showUi)
+        return;
+    Scene& s = *m_scene;
+    if (m_playing) {
+        const glm::vec2 size = windowSize();
+        s.game.drawHud(gameContext(), size.x, size.y);
+        return;
+    }
+    drawOverlay();
+    if (m_showUi) {
+        EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history,
+                                     s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railFrames(), s.particles.count()};
+        s.editor.draw(targets);
+        if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
+            for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+                if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
+                    ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
+            }
+            m_panelScale = m_uiScale;
+        }
+        if (targets.frameTrack)
+            frameTrack();
+        if (targets.lookAtShowcase)
+            lookAtShowcase();
+    }
+    if (drawModeButton("PLAY (Tab)"))
+        setPlaying(true);
+}
+
+// Flat drawing over the scene while editing.
+void App::drawOverlay()
+{
+    Scene& s = *m_scene;
+    const glm::vec2 size = windowSize();
+    const PassView camera = m_camera.view(size.x / size.y);
+    const WorldViewSettings view = editView(camera, size.y);
+    if (m_camera.mode == CameraMode::TopDown)
+        s.overlay.drawTop(s.world, camera, size, view);
+    else if (view.controlPoints)
+        s.overlay.drawLabels(s.world, camera, size, view);
+    for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
+        TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);
+}
+
+void App::saveScreenshot() const
+{
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(m_window, &width, &height);
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+
+    stbi_flip_vertically_on_write(1);
+    if (!stbi_write_png(m_options.screenshotPath.c_str(), width, height, 3, pixels.data(), width * 3))
+        throw std::runtime_error("cannot write " + m_options.screenshotPath);
+}

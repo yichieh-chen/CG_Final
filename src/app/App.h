@@ -1,0 +1,122 @@
+#pragma once
+
+#include "app/Camera.h"
+#include "core/Picking.h"
+#include "game/GameMode.h"
+#include "render/PostProcess.h"
+#include "render/WorldRenderer.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+struct GLFWwindow;
+struct GLFWcursor;
+
+enum class StartScreen { Title, Editor, Game };
+
+struct AppOptions {
+    // When set, simulate for a while without showing it, save one picture and exit.
+    std::string screenshotPath;
+    float screenshotTime = 2.0f; // simulated seconds
+    int width = 1280;
+    int height = 720;
+    std::optional<CameraMode> camera; // unset: orbit while editing, behind the gun while playing
+    bool showUi = true;
+    StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
+    std::string track; // file name in assets/tracks; empty = the default track
+    std::string scoreFile; // where the best scores are kept; empty = nowhere
+
+    bool benchmark = false; // measure the performance tricks and exit
+    std::string benchmarkPath = "benchmark.txt";
+    int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
+};
+
+// Owns the window, the OpenGL context, the UI context and the main loop.
+class App {
+public:
+    explicit App(const AppOptions& options);
+    ~App();
+    App(const App&) = delete;
+    App& operator=(const App&) = delete;
+
+    void run();
+
+private:
+    struct Scene; // everything that needs the OpenGL context
+
+    void createWindow();
+    void initUi();
+    void shutdown();
+
+    // What the player did since the last fixed step, which may be several frames ago.
+    struct PendingInput {
+        bool pressed = false;
+        bool released = false;
+    };
+
+    void setPlaying(bool playing);
+    void watchWindow();   // focus and scale; once per frame
+    void toggleFullscreen();
+    void updatePointer(); // keeps it in the window while the crosshair stands for it
+    GameContext gameContext();
+
+    void handleInput();
+    void handleKeys();
+    void handleEditKeys();
+    void handlePlayKeys();
+    void updateEditing(const Ray& ray);
+    std::vector<int> pointsUnderMouse(const Ray& ray) const; // control points, the topmost first
+    WorldViewSettings editView(const PassView& camera, float height) const; // m_view with what depends on the camera
+    float panelShare() const; // of the window width
+    void frameTrack();
+    void lookAtShowcase();
+    void update(float dt); // called at a fixed 60 Hz
+    void updateEditMode(float dt);
+    void updatePlayMode(float dt);
+    void emitSteam(float dt);
+    void updateAudio();
+    GameInput gameInput();
+    void render();
+    void renderScene(const FrameContext& frame, const WorldViewSettings& view);
+    void runBenchmark();
+    void drawUi();
+    void drawOverlay();
+    bool drawModeButton(const char* label) const;
+    void saveScreenshot() const;
+    PassView currentView(float aspect) const;
+    Ray mouseRay() const;
+    glm::vec2 windowSize() const;
+
+    AppOptions m_options;
+    GLFWwindow* m_window = nullptr;
+    bool m_glfwReady = false;
+    bool m_uiReady = false;
+    GLFWcursor* m_noCursor = nullptr; // a transparent picture
+    bool m_captured = false;
+    std::optional<glm::vec2> m_aimAt; // where the pointer was when the game last let it go
+    bool m_focused = true;
+    bool m_hadFocus = false;
+    float m_uiScale = 1.0f;
+    float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
+    bool m_fullscreen = false;
+    int m_windowed[4] = {};    // position and size to return to
+    std::unique_ptr<Scene> m_scene;
+
+    Camera m_camera;
+    PostSettings m_post;
+    WorldViewSettings m_view;
+    bool m_playing = false;
+    bool m_chaseView = true;  // while playing; off: m_camera
+    Camera m_editCamera;      // comes back after playing
+    PendingInput m_pending;
+    bool m_headlight = true;
+    bool m_showUi = true;
+    bool m_dashing = false;
+    bool m_dragging = false;
+    PointDrag m_drag;
+    int m_pointBelow = -1;    // what a second click on a stack of control points selects
+    double m_cpuMilliseconds = 0.0;
+    float m_steamTimer = 0.0f;
+};

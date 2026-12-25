@@ -1,0 +1,52 @@
+#pragma once
+
+#include "gfx/Mesh.h"
+
+#include <functional>
+#include <vector>
+
+// Values match the MATERIAL_* constants in assets/shaders/scene.frag.
+enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6 };
+
+struct RenderItem {
+    const Mesh* mesh = nullptr;
+    glm::mat4 model{1.0f};       // ignored when instanced
+    glm::vec4 tint{1.0f};
+    Material material = Material::Plain;
+    bool instanced = false;
+    bool castShadow = true;
+    float dissolve = 0.0f;       // 0 = intact, 1 = gone
+    bool seeThrough = false;     // opens around FrameContext::aim
+    bool wireframe = false;      // edges only, a little in front of the surface
+};
+using RenderList = std::vector<RenderItem>;
+
+struct PassView {
+    glm::mat4 view{1.0f};
+    glm::mat4 projection{1.0f};
+    glm::vec3 eye{0.0f};
+    glm::vec4 clipPlane{0.0f};   // keeps points with dot(plane, vec4(p, 1)) >= 0; zero = no clipping
+    float resolution = 1.0f;     // of the target relative to the frame
+};
+
+struct FrameContext {
+    PassView camera;
+    glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
+    float time = 0.0f;
+    int width = 0;
+    int height = 0;
+    // The player aims there: what is his own and in the way turns into dots. Zero = off.
+    glm::vec3 aim{0.0f};
+
+    // Dots and ink lines are designed for a height of 720 pixels and grow with the picture.
+    float pixelScale() const { return static_cast<float>(height) / 720.0f; }
+};
+
+// Draws the sky and all opaque scene items into the bound framebuffer. The
+// water code calls it for the reflection and refraction views.
+using DrawSceneFn = std::function<void(const PassView&)>;
+
+constexpr float kWaterLevel = 0.0f;
+constexpr float kSeaFloorY = -18.0f;
+constexpr float kWaterHalfSize = 400.0f; // drawn water plane, centred on the origin
+constexpr float kRippleHalfSize = 200.0f; // area covered by the wave-equation simulation

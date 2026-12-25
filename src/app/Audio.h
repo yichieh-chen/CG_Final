@@ -1,0 +1,47 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+#include <memory>
+
+enum class Sound { Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose, Count };
+
+// Synthesised sounds and music; needs no audio files. When the machine has no
+// audio device every call is silently ignored, so callers never have to check.
+// Synthesis and device start-up run on a worker thread: effects can be heard a
+// fraction of a second after construction, music as soon as its track is done.
+// All member functions belong to the game thread.
+class Audio {
+public:
+    enum class Output {
+        Device,  // the default speakers
+        Null,    // miniaudio's null backend: runs in real time, plays nothing (tests)
+        Offline, // no device; the caller pulls the mix with render() (tests, previews)
+    };
+    explicit Audio(Output output = Output::Device);
+    ~Audio();
+    Audio(const Audio&) = delete;
+    Audio& operator=(const Audio&) = delete;
+
+    float masterVolume = 0.8f;
+    float musicVolume = 0.5f;
+
+    void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
+    void play(Sound sound, float volume = 1.0f);                       // not positioned
+    void playAt(Sound sound, const glm::vec3& position, float volume = 1.0f);
+
+    // Looping layers, called every frame. speed is in units per second.
+    void setTrain(const glm::vec3& position, float speed);
+    void setSea(float level);                                          // 0..1
+    enum class Music { None, Calm, Battle, Boss };
+    void setMusic(Music music);                                        // crossfades
+
+    bool available() const;            // effects are loaded and there is an output
+    void waitUntilLoaded();            // blocks until the worker has finished
+    int activeVoices() const;          // one-shot sounds that are audible now
+    void render(float* stereo, int frames); // Offline only: interleaved, 48 kHz
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};

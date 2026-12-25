@@ -1,0 +1,38 @@
+#pragma once
+
+#include "render/RenderTypes.h"
+#include "render/WorldRenderer.h"
+#include "world/World.h"
+
+#include <vector>
+
+struct ImDrawList;
+
+// Flat drawing over the 3D picture, below the panels. In the top view: the track as a bright line
+// with arrows in the direction of travel, and numbered control points of a constant size. In the
+// world view: a label for the selected point and the one under the mouse.
+class TrackOverlay {
+public:
+    // The control points of the top view whose discs contain the mouse position, the topmost first.
+    static std::vector<int> pointsAt(const glm::vec2& mouse, const Track& track, const PassView& view, const glm::vec2& size, int selected);
+
+    void drawTop(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points);
+    void drawLabels(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points) const;
+    // Text on a dark plate, centred on a point of the scene.
+    static void drawTag(const char* text, const glm::vec3& position, const PassView& view, const glm::vec2& size);
+
+private:
+    struct PathPoint {
+        glm::vec3 position{0.0f};
+        float s = 0.0f; // arc length
+    };
+    static float pointRadius(float viewportHeight, bool selected); // in pixels
+    static std::vector<int> drawingOrder(const Track& track, int selected);
+    void updatePath(const Track& track);
+    void drawLine(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const;
+    void drawPoints(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size,
+                    const WorldViewSettings& points) const;
+
+    std::vector<PathPoint> m_path;
+    unsigned m_revision = 0;
+};

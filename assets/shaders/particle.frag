@@ -1,0 +1,62 @@
+#include "common.glsl"
+#include "sky.glsl"
+#include "style.glsl"
+
+in vec2 vCorner;
+flat in vec3 vCenter;
+flat in float vRadius;
+flat in vec4 vColor;
+flat in float vGlow;
+flat in vec3 vShape;
+flat in vec3 vAxisX;
+flat in vec3 vAxisY;
+
+layout(location = 0) out vec4 oColor; // premultiplied; alpha 0 adds light
+
+uniform sampler2D uSceneDepth;
+uniform vec4 uDepthToView;
+uniform bool uOrtho;
+uniform vec3 uEye;
+uniform vec3 uViewBack;
+uniform vec3 uSunDirection;
+uniform vec3 uAim; // see aimOpening()
+
+float viewDistance(float depth)
+{
+    float ndc = depth * 2.0 - 1.0;
+    return -(uDepthToView.x * ndc + uDepthToView.y) / (uDepthToView.z * ndc + uDepthToView.w);
+}
+
+void main()
+{
+    bool square = vShape.y < 0.0;
+    float r = square ? max(abs(vCorner.x), abs(vCorner.y)) : length(vCorner);
+    // A lumpy rim makes puffs look hand drawn.
+    float angle = atan(vCorner.y, vCorner.x);
+    float rim = 1.0 - max(vShape.y, 0.0) * (0.5 + 0.5 * sin(angle * 5.0 + vShape.x * 40.0) * cos(angle * 3.0 - vShape.x * 17.0));
+    float d = r / rim;
+    float aa = fwidth(r) * 1.5;
+    float coverage = 1.0 - smoothstep(1.0 - aa, 1.0, d);
+
+    // The framebuffer has no depth attachment here, so this is also the depth test.
+    float scene = viewDistance(texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r);
+    float gap = scene - viewDistance(gl_FragCoord.z);
+    coverage *= smoothstep(0.0, 0.8 * vRadius, gap);
+    // Smoke of the own engine opens like the cars do; what happens at the target stays.
+    vec3 fromEye = vCenter + vRadius * (vAxisX * vCorner.x + vAxisY * vCorner.y) - uEye;
+    float opening = aimOpening(uAim, fromEye) * (1.0 - smoothstep(45.0, 65.0, length(fromEye)));
+    coverage *= 1.0 - halftone(gl_FragCoord.xy, 8.0, opening);
+    if (coverage <= 0.0)
+        discard;
+
+    vec3 v = uOrtho ? uViewBack : normalize(uEye - vCenter);
+    vec3 n = normalize(vAxisX * vCorner.x + vAxisY * vCorner.y + uViewBack * sqrt(max(1.0 - d * d, 0.0)));
+    vec3 lit = styleShade(vColor.rgb, n, v, uSunDirection, 1.0, gl_FragCoord.xy);
+    vec3 color = mix(lit, vColor.rgb * (d < 0.6 ? 1.0 : 0.7), vGlow);
+    if (!uOrtho) {
+        vec3 horizon = skyBands(normalize(vec3(-v.x, 0.02, -v.z)), uSunDirection);
+        color = styleFog(color, horizon, distance(uEye, vCenter));
+    }
+    float alpha = coverage * vColor.a;
+    oColor = vec4(color * alpha, alpha * (1.0 - vShape.z));
+}

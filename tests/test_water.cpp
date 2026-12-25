@@ -34,5 +34,18 @@ int main()
 
     // Flat at the rim of the drawn plane.
     CHECK(sineWaveHeight(settings, glm::vec2(kWaterHalfSize, 0.0f), 3.0f) == 0.0f);
+
+    // With the default settings the sea stays below everything that has to keep dry: the grass at 2.6,
+    // the lowest camera at 2 and the tunnel floors, 2 below rails that are nowhere lower than 5.
+    const WaterSettings standard;
+    const float chop = 0.6f * standard.heightMapStrength; // the brightest crest of the height maps
+    float crest = 0.0f;
+    for (int i = 0; i < 40000; ++i) {
+        const float s = static_cast<float>(i);
+        const glm::vec2 xz(std::fmod(s * 7.31f, 300.0f) - 150.0f, std::fmod(s * 3.17f, 300.0f) - 150.0f);
+        crest = std::max(crest, sineWaveHeight(standard, xz, s * 0.05f));
+    }
+    CHECK(crest > 0.7f); // but it is no pond
+    CHECK(crest + chop < 2.0f);
     return 0;
 }

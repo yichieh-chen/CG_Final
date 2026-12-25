@@ -9,7 +9,7 @@ enum class DashStyle { SpeedLines = 0, RadialBlur = 1, ChromaticWarp = 2 };
 
 struct PostSettings {
     bool outline = true;
-    int outlineWidth = 2;                     // pixels
+    int outlineWidth = 2;                     // pixels in a picture 720 pixels high
     glm::vec3 outlineColor{0.05f, 0.03f, 0.08f}; // linear
     float outlineStrength = 0.9f;
     float outlineFadeStart = 120.0f;          // distance from the eye

@@ -4,7 +4,8 @@
 #include "gfx/Texture.h"
 #include "render/RenderTypes.h"
 
-// Renders skyColor() from assets/shaders/sky.glsl into a cubemap, then draws it as a skybox.
+// The sky is skyColor() in assets/shaders/sky.glsl. bake() renders it into a cubemap, in which the
+// water looks up reflected and refracted rays; draw() evaluates it per pixel for sharp edges.
 class Sky {
 public:
     Sky();
@@ -14,6 +15,7 @@ public:
 
 private:
     Texture m_cube;
+    glm::vec3 m_sunDirection{0.0f, 1.0f, 0.0f};
     Shader m_bakeShader;
     Shader m_drawShader;
 };

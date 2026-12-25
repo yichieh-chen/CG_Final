@@ -1,6 +1,7 @@
 #include "render/PostProcess.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace {
@@ -69,7 +70,8 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     s.set("uOrtho", frame.camera.projection[3][3] == 1.0f ? 1 : 0);
     s.set("uColor", settings.outlineColor);
     s.set("uStrength", settings.outlineStrength);
-    s.set("uWidth", std::max(settings.outlineWidth, 1));
+    const float width = static_cast<float>(settings.outlineWidth) * frame.pixelScale();
+    s.set("uWidth", std::max(static_cast<int>(std::lround(width)), 1));
     s.set("uFade", glm::vec2(settings.outlineFadeStart, settings.outlineFadeEnd));
     m_scene.depth().bind(0);
     m_scene.color(1).bind(1);

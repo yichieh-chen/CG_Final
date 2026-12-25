@@ -2,6 +2,7 @@
 
 #include "core/Frustum.h"
 #include "gfx/Mesh.h"
+#include "render/FocusArea.h"
 #include "render/GlStateScope.h"
 #include "render/HeightMapSequence.h"
 #include "render/IndexGrid.h"
@@ -20,6 +21,12 @@ constexpr int kCausticCells = 288;
 constexpr int kCellsPerTile = 16; // divides both grids
 constexpr float kCausticInterval = 1.0f / 31.0f; // seconds; the height maps change 30 times a second as well
 constexpr int kCausticSize = 1024;
+constexpr float kCausticMargin = 4.0f; // light also comes in from this far outside the lit area
+// Depth at which the light is caught. Deeper, the folded sheets blur into each other; shallower, they
+// have not met yet. This is where the shallows around the islands show the sharpest web.
+constexpr float kCausticFocus = 7.0f;
+constexpr float kCausticDetail = 0.9f; // distance between samples of the height maps: finer waves only add noise
+constexpr float kCausticSoftness = 0.09f; // the sun is no point: it draws lines of about this width
 // Spacing of the surface grid: a * LINEAR + (1 - LINEAR) * a^POWER, for a from 0 at the origin to 1.
 // Cells grow slowly near the origin, where the track is, and fast towards the horizon.
 constexpr float kGridLinearPart = 0.34f;
@@ -37,12 +44,12 @@ struct SineWave {
     float share; // of the total amplitude; the shares add up to 1
 };
 constexpr std::array<SineWave, kWaveCount> kWaves = {{
-    {15.0f, 64.0f, 0.34f},
-    {-18.0f, 43.0f, 0.24f},
-    {48.0f, 29.0f, 0.17f},
-    {-50.0f, 21.0f, 0.12f},
-    {82.0f, 16.0f, 0.08f},
-    {5.0f, 12.0f, 0.05f},
+    {15.0f, 46.0f, 0.30f},
+    {-20.0f, 31.0f, 0.24f},
+    {42.0f, 22.0f, 0.18f},
+    {-48.0f, 16.0f, 0.13f},
+    {75.0f, 11.5f, 0.09f},
+    {2.0f, 8.5f, 0.06f},
 }};
 
 struct WaveTerm {
@@ -134,6 +141,7 @@ struct Water::Impl {
     const Texture* sky = nullptr;
     bool causticsLit = true; // false once the texture holds the neutral value
     float causticsTime = -1.0f; // of the last update
+    FocusArea causticsArea;
 
     Impl();
     // Uniforms and textures of water_surface.glsl; units 0 and 1.
@@ -170,9 +178,11 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
     if (!settings.caustics && !causticsLit)
         return;
     const float age = frame.time - causticsTime;
-    if (settings.caustics && causticsLit && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
+    const FocusArea area = focusArea(frame.camera);
+    if (settings.caustics && causticsLit && area == causticsArea && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
         return;
     causticsTime = frame.time;
+    causticsArea = area;
     const GlStateScope restore;
     if (!settings.caustics) {
         caustics.bind();
@@ -194,11 +204,14 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
         causticsShader.use();
         bindSurface(causticsShader, settings, frame.time);
         causticsShader.set("uGridCells", kCausticCells);
-        causticsShader.set("uHalfSize", kRippleHalfSize);
-        causticsShader.set("uFloorDepth", kWaterLevel - kSeaFloorY);
+        causticsShader.set("uCenter", area.center);
+        causticsShader.set("uHalfSize", area.halfSize);
+        causticsShader.set("uMargin", kCausticMargin);
+        causticsShader.set("uFocus", kCausticFocus);
+        causticsShader.set("uDetail", kCausticDetail);
         causticsShader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
         causticsShader.set("uSunDir", glm::normalize(sun));
-        const float texel = 2.0f * kRippleHalfSize / static_cast<float>(kCausticSize);
+        const float texel = 2.0f * area.halfSize / static_cast<float>(kCausticSize);
         causticsShader.set("uTexelArea", texel * texel);
         causticGrid.draw();
 
@@ -206,6 +219,7 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
         caustics.bind();
         causticsBlurShader.use();
         causticsBlurShader.set("uLight", 0);
+        causticsBlurShader.set("uStep", std::max(kCausticSoftness / texel, 0.5f) / static_cast<float>(kCausticSize));
         rawCaustics.color().bind(0);
         drawFullscreenTriangle();
     }
@@ -261,6 +275,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
         const float farthest = 1.0f;
         glClearBufferfv(GL_COLOR, 0, black);
         glClearBufferfv(GL_DEPTH, 0, &farthest);
+        view.resolution = static_cast<float>(height) / static_cast<float>(frame.height);
         view.clipPlane = glm::vec4(0.0f, keepSide, 0.0f, margin - keepSide * kWaterLevel);
         drawScene(view);
     };
@@ -296,10 +311,12 @@ void Water::draw(const FrameContext& frame)
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
     shader.set("uFloorY", kSeaFloorY);
+    shader.set("uSwellHeight", settings.sineWaves ? settings.sineAmplitude : 0.0f);
     shader.set("uEye", camera.eye);
     shader.set("uForward", -glm::vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]));
     shader.set("uViewport", glm::vec2(static_cast<float>(frame.width), static_cast<float>(frame.height)));
     shader.set("uSunDir", glm::normalize(frame.sunDirection));
+    shader.set("uPixelScale", frame.pixelScale());
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.
     const bool reflection = settings.sceneReflection && impl.reflection.id() != 0;

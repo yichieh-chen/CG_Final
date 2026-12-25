@@ -15,7 +15,7 @@ struct SceneStats {
     long long triangles = 0;
 };
 
-// One projected-texture spotlight. It has no shadow map.
+// One projected-texture spotlight with a small shadow map of its own.
 struct Headlight {
     glm::vec3 position{0.0f};
     glm::vec3 direction{0.0f, 0.0f, 1.0f}; // unit length
@@ -39,7 +39,7 @@ public:
 
     void setHeadlight(const Headlight& light) { m_headlight = light; }
 
-    // Leaves its own framebuffer bound.
+    // The shadows of the sun and of the headlight. Leaves its own framebuffer bound.
     void renderShadowMap(const RenderList& items, const FrameContext& frame);
     // caustics may be null. Draws into the bound framebuffer.
     void draw(const RenderList& items, const PassView& view, const FrameContext& frame, const Texture* caustics);
@@ -47,23 +47,36 @@ public:
     SceneStats& stats() { return m_stats; } // reset by the caller each frame
 
 private:
+    // The sun has two maps: one for all islands, and a finer one for the part that the camera looks at.
+    struct SunShadow {
+        SunShadow();
+        Framebuffer map;
+        Framebuffer still; // only the casters that stand still
+        glm::mat4 matrix{1.0f};
+        glm::mat4 stillMatrix{0.0f}; // that `still` was drawn with
+        float texelWorld = 0.0f;
+    };
+
     void drawItem(const RenderItem& item);
     void drawCaster(const RenderItem& item);
-    // Brings the picture of the casters that stand still up to date.
-    void updateStaticShadows(const std::vector<const RenderItem*>& casters);
+    // Decides which casters stand still; true when that has changed.
+    bool updateStillCasters(const std::vector<const RenderItem*>& casters);
+    // finer may be null: another map in whose square this one is not read.
+    void renderSunShadow(SunShadow& shadow, const SunShadow* finer, const std::vector<const RenderItem*>& casters, bool stillChanged);
+    void updateHeadlightShadow(const std::vector<const RenderItem*>& casters);
     bool isCached(const RenderItem& item) const;
 
     Shader m_sceneShader;
     Shader m_shadowShader;
-    Framebuffer m_shadowMap;
-    Framebuffer m_staticShadowMap;
-    glm::mat4 m_staticLightMatrix{0.0f};
+    SunShadow m_farShadow;
+    SunShadow m_nearShadow;
+    Framebuffer m_headlightShadow;
+    glm::mat4 m_headlightShadowMatrix{0.0f}; // of the frame in which the map was drawn
+    int m_headlightShadowAge = 0; // frames
     std::unordered_map<std::uint64_t, int> m_casterAges; // frames that a caster has stayed the same, by casterKey()
-    std::unordered_set<std::uint64_t> m_cachedCasters;   // drawn into m_staticShadowMap
+    std::unordered_set<std::uint64_t> m_cachedCasters;   // drawn into SunShadow::still
     Texture m_rockNormal;
     Texture m_headlightCookie;
     Headlight m_headlight;
-    glm::mat4 m_lightMatrix{1.0f};
-    float m_shadowTexelWorld = 0.0f;
     SceneStats m_stats;
 };

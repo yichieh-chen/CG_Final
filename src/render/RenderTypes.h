@@ -24,6 +24,7 @@ struct PassView {
     glm::mat4 projection{1.0f};
     glm::vec3 eye{0.0f};
     glm::vec4 clipPlane{0.0f};   // keeps points with dot(plane, vec4(p, 1)) >= 0; zero = no clipping
+    float resolution = 1.0f;     // of the target relative to the frame
 };
 
 struct FrameContext {
@@ -32,6 +33,9 @@ struct FrameContext {
     float time = 0.0f;
     int width = 0;
     int height = 0;
+
+    // Dots and ink lines are designed for a height of 720 pixels and grow with the picture.
+    float pixelScale() const { return static_cast<float>(height) / 720.0f; }
 };
 
 // Draws the sky and all opaque scene items into the bound framebuffer. The

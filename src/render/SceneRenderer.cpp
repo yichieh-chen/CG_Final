@@ -1,6 +1,7 @@
 #include "render/SceneRenderer.h"
 
 #include "core/Frustum.h"
+#include "render/FocusArea.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -12,13 +13,21 @@
 namespace {
 
 constexpr int kShadowSize = 2048;
+constexpr int kHeadlightShadowSize = 512;
+constexpr int kHeadlightShadowInterval = 3; // frames
+constexpr float kNearShadowEdge = 0.88f; // where the near map starts to fade into the far one; as in scene.frag
+constexpr float kShadowReach = 250.0f; // how far behind its box a shadow map still works
+constexpr float kHighest = 70.0f; // of what casts shadows
+// Everything that the start scene contains, for the far shadow map.
+const glm::vec3 kSceneLo(-240.0f, kSeaFloorY, -245.0f);
+const glm::vec3 kSceneHi(215.0f, kHighest, 165.0f);
 constexpr int kRockTextureSize = 256;
 constexpr int kCookieSize = 512;
 
 constexpr int kStillFrames = 20; // before a caster counts as standing still
 constexpr float kDeepWater = 8.0f; // deeper than any wave trough
 
-enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit };
+enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit, kNearShadowUnit, kHeadlightShadowUnit };
 
 float hash(int x, int y, int seed)
 {
@@ -162,12 +171,11 @@ glm::vec3 anyPerpendicularUp(const glm::vec3& direction)
     return std::abs(direction.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
 }
 
-// Smallest orthographic box around the play area as seen from the sun, moved in
-// whole texels so that shadow edges do not crawl when the sun moves.
-glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, float& texelWorld)
+// Smallest orthographic box around lo..hi as seen from the sun, moved in whole texels
+// so that shadow edges do not crawl when the box moves. It is deeper than needed, for
+// tall things near the edge whose shadows leave the box.
+glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, const glm::vec3& lo, const glm::vec3& hi, float& texelWorld)
 {
-    const glm::vec3 lo(-150.0f, kSeaFloorY, -150.0f);
-    const glm::vec3 hi(150.0f, 70.0f, 150.0f);
     const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), -sunDirection, anyPerpendicularUp(sunDirection));
     glm::vec3 boxLo(1e9f);
     glm::vec3 boxHi(-1e9f);
@@ -181,7 +189,30 @@ glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, float& texelWorld)
     texelWorld = extent / kShadowSize;
     const glm::vec2 center = glm::floor(0.5f * glm::vec2(boxLo + boxHi) / texelWorld) * texelWorld;
     const float half = 0.5f * extent;
-    return glm::ortho(center.x - half, center.x + half, center.y - half, center.y + half, -boxHi.z - 1.0f, -boxLo.z + 1.0f) * view;
+    return glm::ortho(center.x - half, center.x + half, center.y - half, center.y + half, -boxHi.z - 1.0f, -boxLo.z + kShadowReach) * view;
+}
+
+// Where an item lies in the square that a sun matrix covers: its nearest and its farthest point
+// from the middle, 1 = on the edge. An item throws its shadow on the same place of the square.
+glm::vec2 extentInMap(const glm::mat4& lightMatrix, const RenderItem& item)
+{
+    if (item.instanced) // may be anywhere
+        return {0.0f, 1e9f};
+    const BoundingSphere sphere = transformSphere(item.model, item.mesh->boundsCenter(), item.mesh->boundsRadius());
+    const glm::vec4 center = lightMatrix * glm::vec4(sphere.center, 1.0f);
+    const float scale = glm::length(glm::vec3(lightMatrix[0][0], lightMatrix[1][0], lightMatrix[2][0]));
+    const float distance = std::max(std::abs(center.x), std::abs(center.y));
+    return {distance - scale * sphere.radius, distance + scale * sphere.radius};
+}
+
+// Lets a shader compare against the map, with filtered results.
+void useAsShadowMap(const Texture& depth)
+{
+    glBindTexture(GL_TEXTURE_2D, depth.id());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
 
 // Same key = same shadow. FNV-1a over what decides the shape.
@@ -205,15 +236,17 @@ std::uint64_t casterKey(const RenderItem& item)
 
 SceneRenderer::SceneRenderer()
     : m_sceneShader("scene.vert", "scene.frag"), m_shadowShader("shadow.vert", "shadow.frag"),
-      m_shadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24),
-      m_staticShadowMap(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), m_rockNormal(makeRockNormalTexture()),
+      m_headlightShadow(kHeadlightShadowSize, kHeadlightShadowSize, {}, GL_DEPTH_COMPONENT24),
+      m_rockNormal(makeRockNormalTexture()),
       m_headlightCookie(makeHeadlightCookie())
 {
-    glBindTexture(GL_TEXTURE_2D, m_shadowMap.depth().id());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    useAsShadowMap(m_headlightShadow.depth());
+}
+
+SceneRenderer::SunShadow::SunShadow()
+    : map(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), still(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24)
+{
+    useAsShadowMap(map.depth());
 }
 
 void SceneRenderer::drawItem(const RenderItem& item)
@@ -237,10 +270,10 @@ bool SceneRenderer::isCached(const RenderItem& item) const
     return item.dissolve == 0.0f && m_cachedCasters.count(casterKey(item)) > 0;
 }
 
-void SceneRenderer::updateStaticShadows(const std::vector<const RenderItem*>& casters)
+bool SceneRenderer::updateStillCasters(const std::vector<const RenderItem*>& casters)
 {
     std::unordered_map<std::uint64_t, int> ages;
-    bool outdated = m_lightMatrix != m_staticLightMatrix;
+    bool changed = false;
     for (const RenderItem* item : casters) {
         if (item->dissolve > 0.0f)
             continue;
@@ -248,26 +281,72 @@ void SceneRenderer::updateStaticShadows(const std::vector<const RenderItem*>& ca
         const auto known = m_casterAges.find(key);
         const int age = known == m_casterAges.end() ? 0 : std::min(known->second + 1, kStillFrames);
         ages[key] = age;
-        outdated = outdated || (age == kStillFrames && m_cachedCasters.count(key) == 0);
+        changed = changed || (age == kStillFrames && m_cachedCasters.count(key) == 0);
     }
     for (const std::uint64_t key : m_cachedCasters)
-        outdated = outdated || ages.count(key) == 0;
+        changed = changed || ages.count(key) == 0;
     m_casterAges = std::move(ages);
-    if (!outdated)
-        return;
+    if (changed) {
+        m_cachedCasters.clear();
+        for (const auto& [key, age] : m_casterAges) {
+            if (age == kStillFrames)
+                m_cachedCasters.insert(key);
+        }
+    }
+    return changed;
+}
 
-    m_staticLightMatrix = m_lightMatrix;
-    m_cachedCasters.clear();
-    m_staticShadowMap.bind();
+void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, const std::vector<const RenderItem*>& casters,
+                                    bool stillChanged)
+{
+    m_shadowShader.set("uLightMatrix", shadow.matrix);
+    const auto wanted = [&](const RenderItem& item) { return !frustumCulling || extentInMap(shadow.matrix, item).x < 1.0f; };
+    const auto covered = [&](const RenderItem& item) {
+        return finer && frustumCulling && extentInMap(finer->matrix, item).y < kNearShadowEdge;
+    };
+    if (cacheStaticShadows) {
+        if (stillChanged || shadow.stillMatrix != shadow.matrix) {
+            shadow.stillMatrix = shadow.matrix;
+            shadow.still.bind();
+            glClear(GL_DEPTH_BUFFER_BIT);
+            for (const RenderItem* item : casters) {
+                if (isCached(*item) && wanted(*item))
+                    drawCaster(*item);
+            }
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, shadow.still.id());
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shadow.map.id());
+        glBlitFramebuffer(0, 0, kShadowSize, kShadowSize, 0, 0, kShadowSize, kShadowSize, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        shadow.map.bind();
+    } else {
+        shadow.map.bind();
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    for (const RenderItem* item : casters) {
+        if (!isCached(*item) && wanted(*item) && !covered(*item))
+            drawCaster(*item);
+    }
+}
+
+// Not every frame: the map stays true for the place it was drawn from, and the lamp has hardly moved since.
+void SceneRenderer::updateHeadlightShadow(const std::vector<const RenderItem*>& casters)
+{
+    if (++m_headlightShadowAge < kHeadlightShadowInterval && m_headlightShadowMatrix != glm::mat4(0.0f))
+        return;
+    m_headlightShadowAge = 0;
+    // The near plane lies in front of the locomotive, which would otherwise block its own light.
+    // The cone is a little wider than the light, for the frames in between.
+    const Headlight& light = m_headlight;
+    m_headlightShadowMatrix = glm::perspective(2.0f * light.halfAngle + 0.06f, 1.0f, 1.0f, light.range)
+                            * glm::lookAt(light.position, light.position + light.direction, anyPerpendicularUp(light.direction));
+    const Frustum frustum(m_headlightShadowMatrix);
+    m_shadowShader.set("uLightMatrix", m_headlightShadowMatrix);
+    m_headlightShadow.bind();
     glClear(GL_DEPTH_BUFFER_BIT);
     for (const RenderItem* item : casters) {
-        if (item->dissolve > 0.0f)
-            continue;
-        const std::uint64_t key = casterKey(*item);
-        if (m_casterAges[key] == kStillFrames) {
-            m_cachedCasters.insert(key);
+        const BoundingSphere sphere = transformSphere(item->model, item->mesh->boundsCenter(), item->mesh->boundsRadius());
+        if (item->instanced || frustum.intersectsSphere(sphere.center, sphere.radius))
             drawCaster(*item);
-        }
     }
 }
 
@@ -275,7 +354,11 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
 {
     if (!shadows)
         return;
-    m_lightMatrix = fitLightMatrix(frame.sunDirection, m_shadowTexelWorld);
+    const FocusArea focus = focusArea(frame.camera);
+    const glm::vec3 lo(focus.center.x - focus.halfSize, kSeaFloorY, focus.center.y - focus.halfSize);
+    const glm::vec3 hi(focus.center.x + focus.halfSize, kHighest, focus.center.y + focus.halfSize);
+    m_farShadow.matrix = fitLightMatrix(frame.sunDirection, kSceneLo, kSceneHi, m_farShadow.texelWorld);
+    m_nearShadow.matrix = fitLightMatrix(frame.sunDirection, lo, hi, m_nearShadow.texelWorld);
 
     std::vector<const RenderItem*> casters;
     for (const RenderItem& item : items) {
@@ -287,30 +370,26 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE); // foliage is a single layer
-    glEnable(GL_DEPTH_CLAMP); // casters outside the fitted box still cast
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 2.0f);
-
     m_shadowShader.use();
-    m_shadowShader.set("uLightMatrix", m_lightMatrix);
+
+    glEnable(GL_DEPTH_CLAMP); // casters outside the fitted boxes still cast
+    bool stillChanged = false;
     if (cacheStaticShadows) {
-        updateStaticShadows(casters);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_staticShadowMap.id());
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_shadowMap.id());
-        glBlitFramebuffer(0, 0, kShadowSize, kShadowSize, 0, 0, kShadowSize, kShadowSize, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        m_shadowMap.bind();
+        stillChanged = updateStillCasters(casters);
     } else {
         m_cachedCasters.clear();
         m_casterAges.clear();
-        m_shadowMap.bind();
-        glClear(GL_DEPTH_BUFFER_BIT);
+        m_farShadow.stillMatrix = m_nearShadow.stillMatrix = glm::mat4(0.0f); // out of date from now on
     }
-    for (const RenderItem* item : casters) {
-        if (!isCached(*item))
-            drawCaster(*item);
-    }
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    renderSunShadow(m_farShadow, &m_nearShadow, casters, stillChanged);
+    renderSunShadow(m_nearShadow, nullptr, casters, stillChanged);
     glDisable(GL_DEPTH_CLAMP);
+
+    if (m_headlight.intensity > 0.0f)
+        updateHeadlightShadow(casters);
+    glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
 void SceneRenderer::draw(const RenderList& items, const PassView& view, const FrameContext& frame, const Texture* caustics)
@@ -340,17 +419,22 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uViewBack", glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
     s.set("uOrtho", ortho ? 1 : 0);
     s.set("uSunDirection", frame.sunDirection);
+    s.set("uPixelScale", frame.pixelScale() * view.resolution);
 
     s.set("uUseShadow", shadows ? 1 : 0);
     s.set("uShadowMap", kShadowUnit);
-    s.set("uLightMatrix", m_lightMatrix);
-    s.set("uShadowTexelWorld", m_shadowTexelWorld);
-    m_shadowMap.depth().bind(kShadowUnit);
+    s.set("uLightMatrix", m_farShadow.matrix);
+    s.set("uShadowTexelWorld", m_farShadow.texelWorld);
+    m_farShadow.map.depth().bind(kShadowUnit);
+    s.set("uNearShadowMap", kNearShadowUnit);
+    s.set("uNearLightMatrix", m_nearShadow.matrix);
+    s.set("uNearShadowTexelWorld", m_nearShadow.texelWorld);
+    m_nearShadow.map.depth().bind(kNearShadowUnit);
 
     s.set("uUseCaustics", caustics ? 1 : 0);
     s.set("uCaustics", kCausticsUnit);
-    s.set("uCausticsHalfSize", kRippleHalfSize);
-    s.set("uSeaFloorY", kSeaFloorY);
+    const FocusArea lit = focusArea(frame.camera);
+    s.set("uCausticsArea", glm::vec3(lit.center, lit.halfSize));
     if (caustics)
         caustics->bind(kCausticsUnit);
 
@@ -360,6 +444,9 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     const Headlight& light = m_headlight;
     s.set("uHeadlightMatrix", glm::perspective(2.0f * light.halfAngle, 1.0f, 0.1f, light.range)
                                   * glm::lookAt(light.position, light.position + light.direction, anyPerpendicularUp(light.direction)));
+    s.set("uHeadlightShadowMatrix", m_headlightShadowMatrix);
+    s.set("uHeadlightShadow", kHeadlightShadowUnit);
+    m_headlightShadow.depth().bind(kHeadlightShadowUnit);
     s.set("uHeadlightPosition", light.position);
     s.set("uHeadlightColor", light.color * light.intensity);
     s.set("uHeadlightRange", light.range);

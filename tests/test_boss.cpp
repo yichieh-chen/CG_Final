@@ -106,7 +106,8 @@ void testInSight()
 {
     for (const char* name : kTracks) {
         World world = makeWorld(name);
-        const Terrain terrain(world.sites);
+        Terrain terrain(world.sites);
+        terrain.follow(world.track);
         BossLogic boss;
         boss.start(world);
         Player player{{-30.0f, 62.0f, -184.0f}};

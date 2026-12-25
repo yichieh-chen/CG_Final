@@ -380,12 +380,7 @@ void testMeshes()
             for (const Vertex& v : adaptive.supports.vertices)
                 CHECK(v.position.y > options.supportBaseY - 1.0f);
         }
-        track.setCurveType(CurveType::BSpline);
-        const MeshData tunnel = buildTunnel(track, track.length() - 20.0f, 25.0f, 7.0f);
-        CHECK(facesMatchNormals(tunnel));
-        CHECK(watertight(tunnel));
     }
-    CHECK(buildTunnel(Track(), 10.0f, 10.0f, 7.0f).indices.empty());
 }
 
 // The hill of the figure eight crosses over low track; nothing may stand in the way there.

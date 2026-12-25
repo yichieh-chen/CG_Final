@@ -10,7 +10,6 @@ namespace {
 const glm::vec3 kSteel(0.42f, 0.45f, 0.50f);
 const glm::vec3 kWood(0.27f, 0.15f, 0.08f);
 const glm::vec3 kTimber(0.36f, 0.22f, 0.12f);
-const glm::vec3 kStone(0.40f, 0.37f, 0.34f);
 
 // The rail plane, where wheels touch, is the top of the rails.
 constexpr float kRailHeight = 0.6f;
@@ -241,44 +240,4 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
     }
     result.supports = buildSupports(track, options);
     return result;
-}
-
-MeshData buildTunnel(const Track& track, float begin, float end, float radius)
-{
-    constexpr float kThickness = 0.9f;
-    constexpr float kFoot = -1.2f; // walls end just below the ties
-    constexpr float kStep = 1.5f;
-    constexpr int kArcSegments = 20;
-
-    if (!(track.length() > 0.0f))
-        return {};
-    float length = std::fmod(end - begin, track.length());
-    if (length < 0.0f)
-        length += track.length();
-    if (length < 0.01f)
-        return {};
-
-    // A horseshoe: up the outer wall and over, then back along the inner wall.
-    const float centerY = 0.35f * radius;
-    std::vector<glm::vec2> profile;
-    const auto addArc = [&](float r, bool reversed) {
-        for (int i = 0; i <= kArcSegments; ++i) {
-            const int j = reversed ? kArcSegments - i : i;
-            const float a = 3.14159265f * static_cast<float>(j) / static_cast<float>(kArcSegments);
-            profile.push_back({r * std::cos(a), centerY + r * std::sin(a)});
-        }
-    };
-    const float outer = radius + kThickness;
-    profile.push_back({outer, kFoot});
-    addArc(outer, false);
-    profile.push_back({-outer, kFoot});
-    profile.push_back({-radius, kFoot});
-    addArc(radius, true);
-    profile.push_back({radius, kFoot});
-
-    const int steps = std::max(2, static_cast<int>(std::ceil(length / kStep)));
-    std::vector<Frame> path;
-    for (int i = 0; i <= steps; ++i)
-        path.push_back(track.frameAt(begin + length * static_cast<float>(i) / static_cast<float>(steps)));
-    return sweep(profile, path, false, kStone);
 }

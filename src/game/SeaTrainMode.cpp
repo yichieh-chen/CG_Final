@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
 
@@ -62,6 +63,7 @@ void SeaTrainMode::leave(GameContext& context)
     World& world = context.world;
     world.props.clear();
     world.dynamicMeshes.clear();
+    world.ink.clear();
     world.gapBegin = world.gapEnd = 0.0f;
     if (m_saved) {
         if (world.track.revision() != m_saved->trackRevision) {
@@ -338,10 +340,12 @@ void SeaTrainMode::addProps(World& world) const
         const glm::mat4 m = pointAlong(shell.motion.position, glm::normalize(shell.motion.velocity));
         add(ModelId::Bullet, glm::scale(m, {1.5f, 1.5f, 1.8f}), glm::vec4(2.2f * kTracerColor, 1.0f)).emissive = true;
     }
-    for (const SeaTrainRules::Projectile& ink : m_rules.ink()) {
-        const float wobble = 0.12f * std::sin(14.0f * ink.age);
-        const glm::vec3 size = SeaTrainRules::kInkRadius * glm::vec3(1.0f + wobble, 1.0f - wobble, 1.0f + wobble);
-        add(ModelId::Marker, glm::scale(glm::translate(identity, ink.motion.position), size), glm::vec4(kInkColor, 1.0f));
+    world.ink.clear();
+    for (const SeaTrainRules::Projectile& drop : m_rules.ink())
+        ink::addDrop(world.ink, drop);
+    for (const Prop& prop : world.props) {
+        if (prop.model == ModelId::BossHead)
+            ink::addBossPool(world.ink, glm::vec3(prop.transform[3]), 1.0f - prop.dissolve, m_time);
     }
 
     for (const SeaTrainRules::Treasure& treasure : m_rules.treasures()) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/RenderTypes.h"
+#include "world/Earthworks.h"
 #include "world/TrackMesh.h"
 #include "world/World.h"
 
@@ -41,9 +42,25 @@ private:
         std::vector<char> isDistant;
     };
 
+    // A tree or a rock where it stands without a track.
+    struct Plant {
+        size_t kind = 0;
+        bool palm = false;
+        glm::vec2 local{0.0f}; // on its island
+        Instance instance;
+        float raised = 0.0f;   // with the ground
+        bool visible = true;
+    };
+    struct TunnelMeshes {
+        Mesh stones;
+        Mesh lining;
+        Mesh floor;
+    };
+
     void buildSites(const World& world);
     void rebuildTrack(const World& world, bool adaptive);
-    void rebuildTunnels(const World& world, size_t site);
+    void rebuildGround(const World& world, const TrackSamples& track, size_t site);
+    void placePlants();
     void loadCreatures(int detail);
     void updateDetail(const glm::vec3& eye, bool enabled);
     void addGroup(const InstanceGroup& group, bool instancing);
@@ -58,12 +75,15 @@ private:
     std::vector<glm::mat4> m_lighthouseTransforms;
     Mesh m_lamp;
     std::vector<glm::vec3> m_lampPositions;
+    std::vector<size_t> m_lighthouseSites; // the islands that they stand on
+    std::vector<char> m_siteCleared;       // a track runs through the lighthouse of that island
 
     Mesh m_rails;
     Mesh m_supports;
     InstanceGroup m_ties;
-    std::vector<std::vector<Mesh>> m_tunnels; // per island
-    Track m_tunnelTrack; // the one they were built for
+    std::vector<std::vector<TunnelMeshes>> m_tunnels; // per island
+    std::vector<std::vector<Plant>> m_plants;         // per island
+    Track m_groundTrack; // the one they were built for
     Mesh m_controlPoint;
     Mesh m_controlUp;
 
@@ -77,6 +97,8 @@ private:
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
     std::vector<Mesh> m_dynamic;
+    MarchingCubes m_inkSurface;
+    Mesh m_ink;
 
     unsigned m_trackRevision = 0;
     float m_gapBegin = 0.0f;

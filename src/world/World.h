@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/MarchingCubes.h"
 #include "core/Models.h"
 #include "world/Track.h"
 #include "world/Train.h"
@@ -39,6 +40,7 @@ struct World {
     // Rebuilt by the active game mode every step.
     std::vector<Prop> props;
     std::vector<MeshData> dynamicMeshes; // world space, for example tentacles
+    std::vector<Metaball> ink;           // drawn as one implicit surface
 
     // Stretch of track that is broken, as arc lengths; empty when begin == end.
     float gapBegin = 0.0f;

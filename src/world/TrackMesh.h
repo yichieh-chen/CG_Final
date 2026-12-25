@@ -22,6 +22,3 @@ struct TrackMesh {
 };
 
 TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options = {});
-// Horseshoe tunnel that follows the track between two arc lengths (wraps when end < begin).
-// radius is the inner half-width; the floor is open.
-MeshData buildTunnel(const Track& track, float begin, float end, float radius);

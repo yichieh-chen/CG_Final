@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -20,10 +21,11 @@ constexpr glm::vec3 kTracerColor{1.0f, 0.62f, 0.16f};
 constexpr glm::vec3 kCaseColor{0.95f, 0.55f, 0.12f};
 constexpr float kBossRadius = 13.0f;
 constexpr float kWeakSpotRadius = 7.0f;
+constexpr glm::vec3 kTitleTarget{0.0f, 26.0f, 0.0f};
 
 } // namespace
 
-SeaTrainMode::SeaTrainMode(const World& world) : m_rules(world)
+SeaTrainMode::SeaTrainMode(const World& world, std::string scoreFile) : m_rules(world), m_best(std::move(scoreFile))
 {
 }
 
@@ -31,25 +33,61 @@ void SeaTrainMode::enter(GameContext& context)
 {
     World& world = context.world;
     m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train};
-    m_wantsToLeave = false;
+    m_wantsToLeave = m_wantsToQuit = false;
+    showTitle(context);
+}
+
+void SeaTrainMode::play(GameContext& context, Difficulty difficulty)
+{
+    m_difficulty = difficulty;
     startRound(context);
+}
+
+void SeaTrainMode::prepareTrain(World& world) const
+{
+    world.train.setCarCount(std::max(world.train.carCount(), 2)); // the gun needs the caboose
+    world.train.usePhysics = false;
+    world.train.useArcLength = true;
+    world.train.running = true;
+}
+
+// The train goes round without a round being played.
+void SeaTrainMode::showTitle(GameContext& context)
+{
+    World& world = context.world;
+    m_boss.stop(context);
+    prepareTrain(world);
+    world.train.boost = 0.0f;
+    world.gapBegin = world.gapEnd = 0.0f;
+    m_title = true;
+    m_paused = m_restart = m_toTitle = false;
+    m_time = 0.0f;
+    // The train begins a little before the stretch in front of the camera and comes into view at once.
+    const glm::vec3 eye = titleView(1.0f).eye;
+    const glm::vec3 front = glm::mix(eye, kTitleTarget, 0.5f);
+    float nearest = 0.0f;
+    for (float s = 0.0f; s < world.track.length(); s += 5.0f) {
+        if (glm::distance(world.track.frameAt(s).position, front) < glm::distance(world.track.frameAt(nearest).position, front))
+            nearest = s;
+    }
+    world.train.place(world.track, nearest - 70.0f);
+    context.post.dashStrength = 0.0f;
+    context.particles.clear();
+    context.audio.setMusic(Audio::Music::Calm);
 }
 
 void SeaTrainMode::startRound(GameContext& context)
 {
     World& world = context.world;
     m_boss.stop(context);
-    world.train.setCarCount(std::max(world.train.carCount(), 2)); // the gun needs the caboose
-    world.train.usePhysics = false;
-    world.train.useArcLength = true;
-    world.train.running = true;
+    prepareTrain(world);
     world.train.place(world.track, 0.0f);
-    m_rules.start(world, ++m_round);
+    m_rules.start(world, ++m_round, m_difficulty);
     m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
     m_popups.clear();
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
-    m_paused = m_restart = m_newBest = false;
+    m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
     context.particles.clear();
     playEvents(context);
     world.props.clear();
@@ -76,17 +114,51 @@ void SeaTrainMode::leave(GameContext& context)
     context.post.dashStrength = 0.0f;
     context.particles.clear();
     context.audio.setMusic(Audio::Music::None);
-    m_paused = false;
+    m_title = m_paused = false;
+}
+
+bool SeaTrainMode::goBack()
+{
+    if (m_title)
+        return false;
+    if (m_rules.act() == SeaTrainRules::Act::Results)
+        m_toTitle = true;
+    else
+        setPaused(!m_paused);
+    return true;
+}
+
+// Drifts to and fro in front of the evening sun.
+PassView SeaTrainMode::titleView(float aspect) const
+{
+    const float yaw = 3.35f + 0.22f * std::sin(0.11f * m_time);
+    const glm::vec3 back(std::sin(yaw), 0.0f, std::cos(yaw));
+    const glm::vec3 side(back.z, 0.0f, -back.x);
+    const glm::vec3 target = kTitleTarget - 42.0f * side; // leaves room for the lettering
+    PassView view;
+    view.eye = target + 168.0f * back + glm::vec3(0.0f, 14.0f, 0.0f);
+    view.view = glm::lookAt(view.eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
+    view.projection = glm::perspective(0.87f, aspect, 0.5f, 1500.0f);
+    return view;
 }
 
 void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt)
 {
+    if (m_toTitle)
+        showTitle(context);
     if (m_restart)
         startRound(context);
     if (m_paused)
         return;
     World& world = context.world;
     m_time += dt;
+    if (m_title) {
+        m_rules.updateCars(world);
+        world.props.clear();
+        world.dynamicMeshes.clear();
+        addGun(world);
+        return;
+    }
     m_hurtSoundIn -= dt;
     ++m_step;
     m_aim = input.aim.direction;
@@ -109,7 +181,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
 
     const float dash = m_rules.dashing() ? 1.0f : 0.0f;
     context.post.dashStrength += (dash - context.post.dashStrength) * std::min(6.0f * dt, 1.0f);
-    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt);
+    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt, m_boss.focus());
 }
 
 void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, float dt)
@@ -190,7 +262,7 @@ void SeaTrainMode::playEvents(GameContext& context)
                 break;
             case SeaTrainRules::Act::Boss:
                 audio.setMusic(Audio::Music::Boss);
-                m_boss.start(context);
+                m_boss.start(context, m_rules.settings().bossHealth);
                 if (!m_boss.active())
                     m_rules.bossDefeated();
                 break;
@@ -279,9 +351,7 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_hitMarker = 1.0f;
             break;
         case Type::RoundEnded: {
-            const int score = m_rules.score();
-            m_newBest = score > m_bestScore;
-            m_bestScore = std::max(m_bestScore, score);
+            m_newBest = !m_autoplayed && m_best.submit(m_rules.difficulty(), m_rules.score());
             m_popups.clear();
             const bool lost = m_rules.outcome() == SeaTrainRules::Outcome::Lost;
             audio.setMusic(Audio::Music::Calm);
@@ -308,6 +378,14 @@ void SeaTrainMode::emitTrails(GameContext& context)
     }
 }
 
+void SeaTrainMode::addGun(World& world) const
+{
+    const glm::mat4& car = m_rules.gunCar();
+    world.props.push_back({ModelId::TurretBase, m_rules.turret().baseMatrix(car)});
+    world.props.push_back({ModelId::TurretBarrel, m_rules.turret().barrelMatrix(car)});
+    world.props.push_back({ModelId::GunBarrels, m_rules.turret().barrelsMatrix(car)});
+}
+
 void SeaTrainMode::addProps(World& world) const
 {
     const auto add = [&](ModelId model, const glm::mat4& transform, const glm::vec4& tint = glm::vec4(1.0f)) -> Prop& {
@@ -321,10 +399,7 @@ void SeaTrainMode::addProps(World& world) const
     const glm::mat4 identity(1.0f);
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
 
-    add(ModelId::TurretBase, m_rules.turret().baseMatrix(m_rules.gunCar()));
-    add(ModelId::TurretBarrel, m_rules.turret().barrelMatrix(m_rules.gunCar()));
-
-    add(ModelId::GunBarrels, m_rules.turret().barrelsMatrix(m_rules.gunCar()));
+    addGun(world);
     const auto pointAlong = [&](const glm::vec3& position, const glm::vec3& direction) {
         const glm::vec3 side = std::abs(direction.y) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : up;
         return glm::inverse(glm::lookAt(position, position - direction, side)); // +Z along the direction
@@ -388,23 +463,32 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
     if (m_boss.active()) {
         state.bossHealth = m_boss.healthFraction();
         state.bossHint = m_boss.hint();
+        state.bossFocus = m_boss.focus();
         state.trackBroken = m_boss.trackBroken();
     }
     state.hitMarker = m_hitMarker;
     state.damageFlash = m_damageFlash;
     state.time = m_time;
-    state.bestScore = m_bestScore;
+    state.best = &m_best;
     state.newBest = m_newBest;
+    state.title = m_title;
     state.paused = m_paused;
-    switch (m_hud.draw(state, width, height)) {
+    switch (m_hud.draw(state, m_difficulty, width, height)) {
+    case SeaTrainHud::Action::Start:
     case SeaTrainHud::Action::Restart:
         m_restart = true;
         break;
     case SeaTrainHud::Action::Resume:
         m_paused = false;
         break;
+    case SeaTrainHud::Action::Title:
+        m_toTitle = true;
+        break;
     case SeaTrainHud::Action::Leave:
         m_wantsToLeave = true;
+        break;
+    case SeaTrainHud::Action::Quit:
+        m_wantsToQuit = true;
         break;
     case SeaTrainHud::Action::None:
         break;
@@ -413,6 +497,7 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
 
 GameInput SeaTrainMode::autoplay()
 {
+    m_autoplayed = true;
     if (m_boss.active() && m_boss.trackBroken() && m_boss.hint())
         return mendTrack(*m_boss.hint());
     m_mendStart = -1.0f;

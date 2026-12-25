@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Rng.h"
+#include "game/Difficulty.h"
 #include "game/GameMode.h"
 #include "game/Terrain.h"
 #include "game/Turret.h"
@@ -27,7 +28,6 @@ public:
     static constexpr float kTreasureScale = 2.2f;
     static constexpr float kInkRadius = 1.9f;    // of the core, which must reach a car
     static constexpr float kInkHitRadius = 3.8f; // for bullets; the drops around the core go this far
-    static constexpr int kMonsterHealth = 12; // bullets
     static constexpr float kMonsterRadius = 8.0f;
 
     struct Monster {
@@ -43,7 +43,7 @@ public:
         float attackIn = 0.0f;
         float flash = 0.0f;       // 1 right after a hit
         float dissolve = 0.0f;
-        int health = kMonsterHealth;
+        int health = 1; // bullets
 
         glm::vec3 center() const { return position + glm::vec3(0.0f, 7.0f, 0.0f); }
         bool alive() const { return state != State::Dying && state != State::Leaving; }
@@ -83,7 +83,7 @@ public:
 
     explicit SeaTrainRules(const World& world);
 
-    void start(World& world, std::uint32_t seed);
+    void start(World& world, std::uint32_t seed, Difficulty difficulty = Difficulty::Normal);
     void step(World& world, const WaterSettings& water, const GameInput& input, const BossLink& boss, float dt);
 
     // Reported by the owner of the boss.
@@ -91,6 +91,8 @@ public:
     void trainFell(const glm::vec3& position);
     void trackRepaired(const glm::vec3& position);
 
+    Difficulty difficulty() const { return m_difficulty; }
+    const DifficultySettings& settings() const { return settingsOf(m_difficulty); }
     Act act() const { return m_act; }
     float actTime() const { return m_actTime; }
     float roundTime() const { return m_roundTime; }
@@ -121,6 +123,7 @@ public:
     const Terrain& terrain() const { return m_terrain; }
     bool targetLocked() const { return m_locked; }    // something worth shooting is under the crosshair
     bool onTarget() const { return m_onTarget; }      // the barrel has reached the direction asked for
+    bool tooLow() const { return m_tooLow; }          // the roof keeps the barrel from pointing that far down
     bool canPointAt(const glm::vec3& target) const;   // in range, barrel clear of the roof, no hill in between
 
     // After the train has been moved by hand.
@@ -160,6 +163,7 @@ private:
     std::vector<Projectile> m_ink;
     std::vector<Event> m_events;
 
+    Difficulty m_difficulty = Difficulty::Normal;
     Act m_act = Act::Results;
     Outcome m_outcome = Outcome::Lost;
     float m_actTime = 0.0f;
@@ -171,6 +175,7 @@ private:
     float m_reload = 0.0f;
     bool m_locked = false;
     bool m_onTarget = false;
+    bool m_tooLow = false;
 
     int m_score = 0;
     int m_combo = 0;

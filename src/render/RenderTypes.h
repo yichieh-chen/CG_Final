@@ -16,6 +16,7 @@ struct RenderItem {
     bool instanced = false;
     bool castShadow = true;
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
+    bool seeThrough = false;     // opens around FrameContext::aim
 };
 using RenderList = std::vector<RenderItem>;
 
@@ -33,6 +34,8 @@ struct FrameContext {
     float time = 0.0f;
     int width = 0;
     int height = 0;
+    // The player aims there: what is his own and in the way turns into dots. Zero = off.
+    glm::vec3 aim{0.0f};
 
     // Dots and ink lines are designed for a height of 720 pixels and grow with the picture.
     float pixelScale() const { return static_cast<float>(height) / 720.0f; }

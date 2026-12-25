@@ -53,10 +53,10 @@ struct App::Scene {
     ParticleSystem particles;
     EditorPanel editor;
     Audio audio;
-    SeaTrainMode game{world};
+    SeaTrainMode game;
     SceneStats stats; // of the last finished frame
 
-    Scene()
+    explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
     {
         sky.bake(world.sunDirection);
         water.setSky(sky.cubemap());
@@ -74,11 +74,15 @@ App::App(const AppOptions& options) : m_options(options)
     try {
         createWindow();
         initUi();
-        m_scene = std::make_unique<Scene>();
+        m_scene = std::make_unique<Scene>(options.scoreFile);
         if (!options.track.empty())
             m_scene->world.track.load(assetPath("tracks/" + options.track));
-        if (options.play)
+        if (options.start != StartScreen::Editor)
             setPlaying(true);
+        if (options.start == StartScreen::Game) {
+            GameContext context = gameContext();
+            m_scene->game.play(context, Difficulty::Normal);
+        }
     } catch (...) {
         shutdown(); // the destructor does not run when a constructor throws
         throw;
@@ -101,6 +105,9 @@ void App::createWindow()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE); // full screen stays while another window has the focus
+    if (m_options.screenshotPath.empty()) // a picture has exactly the size asked for
+        glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     m_window = glfwCreateWindow(m_options.width, m_options.height, "Sea Train", nullptr, nullptr);
     if (!m_window)
         throw std::runtime_error("cannot create an OpenGL 4.1 core window");
@@ -109,6 +116,10 @@ void App::createWindow()
     if (!gladLoadGL(glfwGetProcAddress))
         throw std::runtime_error("cannot load OpenGL functions");
     glfwSwapInterval(1);
+
+    unsigned char pixels[4 * 16 * 16] = {};
+    const GLFWimage nothing{16, 16, pixels};
+    m_noCursor = glfwCreateCursor(&nothing, 0, 0);
 }
 
 void App::initUi()
@@ -142,6 +153,92 @@ void App::shutdown()
         glfwTerminate();
         m_glfwReady = false;
     }
+    m_noCursor = nullptr; // glfwTerminate() has destroyed it
+}
+
+void App::watchWindow()
+{
+    if (!m_options.screenshotPath.empty())
+        return;
+    // A window that never gets the focus, as without a window manager, cannot lose it either.
+    m_hadFocus = m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    const bool focused = !m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    if (m_focused && !focused && m_playing)
+        m_scene->game.setPaused(true);
+    m_focused = focused;
+
+    // On a dense screen the content is to be larger, as far as the units of the window are not larger already.
+    float content = 1.0f;
+    int points = 0;
+    int pixels = 0;
+    glfwGetWindowContentScale(m_window, &content, nullptr);
+    glfwGetWindowSize(m_window, &points, nullptr);
+    glfwGetFramebufferSize(m_window, &pixels, nullptr);
+    if (points <= 0 || pixels <= 0)
+        return; // minimised
+    const float scale = glm::clamp(content * static_cast<float>(points) / static_cast<float>(pixels), 1.0f, 4.0f);
+    if (scale != m_uiScale) {
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.ScaleAllSizes(scale / m_uiScale);
+        style.FontScaleDpi = scale;
+        m_uiScale = scale;
+    }
+}
+
+void App::toggleFullscreen()
+{
+    if (m_fullscreen) {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowed[0], m_windowed[1], m_windowed[2], m_windowed[3], GLFW_DONT_CARE);
+        m_fullscreen = false;
+        return;
+    }
+    glfwGetWindowPos(m_window, &m_windowed[0], &m_windowed[1]);
+    glfwGetWindowSize(m_window, &m_windowed[2], &m_windowed[3]);
+
+    // The monitor that shows the middle of the window. Its current mode is kept, so nothing flickers.
+    const int x = m_windowed[0] + m_windowed[2] / 2;
+    const int y = m_windowed[1] + m_windowed[3] / 2;
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    GLFWmonitor* best = glfwGetPrimaryMonitor();
+    for (int i = 0; i < count; ++i) {
+        int left = 0;
+        int top = 0;
+        glfwGetMonitorPos(monitors[i], &left, &top);
+        const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+        if (mode && x >= left && x < left + mode->width && y >= top && y < top + mode->height)
+            best = monitors[i];
+    }
+    const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr;
+    if (!mode)
+        return;
+    glfwSetWindowMonitor(m_window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
+    m_fullscreen = true;
+}
+
+void App::updatePointer()
+{
+    const bool capture = m_playing && !m_scene->game.usesPointer() && m_focused && m_options.screenshotPath.empty();
+    ImGuiIO& io = ImGui::GetIO();
+    if (capture && m_captured && ImGui::IsMousePosValid())
+        m_aimAt = glm::clamp(glm::vec2(io.MousePos.x, io.MousePos.y), glm::vec2(0.0f), windowSize());
+    if (capture == m_captured)
+        return;
+    m_captured = capture;
+    if (capture) {
+        // Dear ImGui would release the pointer again when it sets its own cursor.
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+        const glm::vec2 at = m_aimAt.value_or(0.5f * windowSize());
+        glfwSetCursorPos(m_window, static_cast<double>(at.x), static_cast<double>(at.y));
+        io.AddMousePosEvent(at.x, at.y); // GLFW reports only what the hand does
+        glfwSetCursor(m_window, m_noCursor); // the crosshair takes its place
+        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_CAPTURED);
+        m_pending = {}; // the click on the button was not meant for the gun
+    } else {
+        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        glfwSetCursor(m_window, nullptr);
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+    }
 }
 
 glm::vec2 App::windowSize() const
@@ -154,6 +251,8 @@ glm::vec2 App::windowSize() const
 
 PassView App::currentView(float aspect) const
 {
+    if (m_playing && m_scene->game.atTitle())
+        return m_scene->game.titleView(aspect);
     return m_playing && m_chaseView ? m_scene->game.chaseView(aspect) : m_camera.view(aspect);
 }
 
@@ -183,6 +282,7 @@ void App::run()
     double accumulator = 0.0;
     while (!glfwWindowShouldClose(m_window)) {
         glfwPollEvents();
+        watchWindow();
         const double now = glfwGetTime();
         accumulator += std::min(now - previous, kMaxFrameTime);
         previous = now;
@@ -208,6 +308,7 @@ void App::setPlaying(bool playing)
     m_playing = playing;
     m_pending = {};
     m_dashing = m_dragging = false;
+    m_aimAt.reset();
     GameContext context = gameContext();
     if (playing) {
         m_editCamera = m_camera;
@@ -221,12 +322,14 @@ void App::setPlaying(bool playing)
 
 void App::handleKeys()
 {
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
+        toggleFullscreen();
     if (ImGui::GetIO().WantTextInput)
         return;
     // Reserve Tab for the next frame: Dear ImGui would move the focus into a field of the
     // panel with it, and the field would then swallow all keys.
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
-    const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
     if (escape || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
         setPlaying(!m_playing);
     else if (m_playing)
@@ -249,7 +352,7 @@ void App::handlePlayKeys()
     if (ImGui::IsKeyPressed(ImGuiKey_3, false))
         view(CameraMode::Ride);
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
-        m_scene->game.togglePause();
+        m_scene->game.setPaused(!m_scene->game.paused());
 }
 
 void App::handleEditKeys()
@@ -294,7 +397,7 @@ void App::handleInput()
 
 GameInput App::gameInput()
 {
-    if (m_options.play && !m_options.screenshotPath.empty())
+    if (m_options.start == StartScreen::Game && !m_options.screenshotPath.empty())
         return m_scene->game.autoplay();
     const ImGuiIO& io = ImGui::GetIO();
     GameInput input;
@@ -347,6 +450,8 @@ void App::updateEditing(const Ray& ray)
 
 void App::update(float dt)
 {
+    if (m_playing && m_scene->game.wantsToQuit())
+        glfwSetWindowShouldClose(m_window, GLFW_TRUE);
     if (m_playing && m_scene->game.wantsToLeave())
         setPlaying(false);
     if (m_playing)
@@ -448,6 +553,8 @@ void App::render()
     const RenderList& items = s.worldRenderer.build(s.world, view);
     s.sceneRenderer.stats() = {};
     s.sceneRenderer.renderShadowMap(items, frame);
+    if (m_playing && m_chaseView && !s.game.usesPointer())
+        frame.aim = s.game.aim();
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
     const auto drawOpaque = [&](const PassView& pass) {
         s.sceneRenderer.draw(items, pass, frame, caustics);
@@ -464,6 +571,7 @@ void App::render()
 
     s.game.setView(frame.camera);
     drawUi();
+    updatePointer();
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
@@ -481,7 +589,7 @@ bool App::drawModeButton(const char* label) const
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 200, 48, 255));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 244, 222, 255));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 122, 48, 255));
-    ImGui::PushFont(nullptr, 20.0f * scale);
+    ImGui::PushFont(nullptr, 20.0f * scale / ImGui::GetStyle().FontScaleDpi);
     ImGui::Begin("##mode", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
     const bool pressed = ImGui::Button(label);
@@ -500,16 +608,19 @@ void App::drawUi()
     if (m_playing) {
         const glm::vec2 size = windowSize();
         s.game.drawHud(gameContext(), size.x, size.y);
-        if (!s.game.usesPointer() && !ImGui::GetIO().WantCaptureMouse)
-            ImGui::SetMouseCursor(ImGuiMouseCursor_None); // the crosshair takes its place
-        if (drawModeButton("EDIT (Tab)"))
-            setPlaying(false);
         return;
     }
     if (m_showUi) {
         EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight,
                                      s.stats, s.worldRenderer.railFrames(), s.particles.count()};
         s.editor.draw(targets);
+        if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
+            for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+                if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
+                    ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
+            }
+            m_panelScale = m_uiScale;
+        }
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);

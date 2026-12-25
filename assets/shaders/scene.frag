@@ -57,6 +57,7 @@ uniform sampler2DShadow uHeadlightShadow;
 
 uniform float uDissolve;
 uniform vec3 uDissolveGlow;
+uniform vec3 uAim; // see aimOpening()
 
 bool insideMap(vec3 ndc) { return all(lessThan(abs(ndc), vec3(1.0))); }
 
@@ -307,6 +308,9 @@ void main()
         if (margin < 0.0)
             discard;
     }
+    float opening = aimOpening(uAim, vWorldPosition - uEye);
+    if (halftone(gl_FragCoord.xy, 8.0, opening) > 0.5)
+        discard;
 
     vec3 local = normalize(vLocalNormal) * (gl_FrontFacing ? vFacing : -vFacing);
     vec3 surfaceNormal = normalize(vLocalToWorld * local);
@@ -353,6 +357,9 @@ void main()
         float edge = 1.0 - smoothstep(0.05, 0.10, margin);
         color = mix(color, uDissolveGlow * (margin < 0.035 ? 1.0 : 0.45), edge * min(uDissolve * 20.0, 1.0));
     }
+
+    if (opening > 0.0)
+        outlined = 0.0; // or every dot would get its own ink line
 
     if (!uOrtho) {
         vec3 toSurface = -v;

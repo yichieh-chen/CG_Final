@@ -23,7 +23,7 @@ constexpr float kFarAim = 320.0f;
 
 constexpr float kTreasureActTime = 34.0f;
 constexpr float kMonsterActTime = 65.0f;
-constexpr float kBossActTime = 115.0f;
+constexpr float kBossActTime = 130.0f;
 
 constexpr float kRiseTime = 1.3f;
 constexpr float kRiseDepth = 18.0f;
@@ -34,7 +34,7 @@ constexpr float kMonsterStay = 24.0f;
 constexpr float kLoseSight = 185.0f;
 constexpr float kInkGravity = 16.0f;
 
-constexpr float kInkDamage = 0.08f;
+constexpr float kInkDamage = 0.08f; // shares of the train's health on Normal
 constexpr float kFallDamage = 0.2f;
 constexpr float kRailRepair = 0.05f;
 constexpr float kComboTime = 6.0f;
@@ -89,9 +89,10 @@ SeaTrainRules::SeaTrainRules(const World& world) : m_terrain(world.sites)
     updateCars(world);
 }
 
-void SeaTrainRules::start(World& world, std::uint32_t seed)
+void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficulty)
 {
-    m_rng = Rng(seed);
+    m_difficulty = difficulty;
+    m_rng = Rng(Rng(seed).next()); // the streams of neighbouring seeds are one stream, shifted: rounds would repeat
     m_turret.reset();
     m_monsters.clear();
     m_treasures.clear();
@@ -224,6 +225,8 @@ void SeaTrainRules::updateGun(const World& world, const GameInput& input, const 
     m_turret.turnTowards(car, shot.direction, dt);
     m_locked = target.locked;
     m_onTarget = glm::dot(m_turret.direction(car), shot.direction) > 0.9998f;
+    const glm::vec3 local = glm::transpose(glm::mat3(car)) * shot.direction;
+    m_tooLow = std::asin(glm::clamp(local.y, -1.0f, 1.0f)) < Turret::minPitch(std::atan2(local.x, local.z)) - 0.02f;
 
     m_reload -= dt;
     const bool wanted = (input.fire || input.firePressed) && !input.mouseOverUi && !boss.holdFire;
@@ -438,7 +441,8 @@ void SeaTrainRules::updateMonsters(const World& world, const WaterSettings& wate
             Monster monster;
             monster.id = m_nextId++;
             monster.position = *spot;
-            monster.attackIn = m_rng.range(0.8f, 1.8f);
+            monster.health = settings().monsterHealth;
+            monster.attackIn = settings().attackPause * m_rng.range(0.8f, 1.8f);
             monster.yaw = yawTowards(monster.position, Turret::pivot(gunCar()));
             m_monsters.push_back(monster);
             ++m_monstersAdded;
@@ -490,7 +494,7 @@ void SeaTrainRules::updateMonsters(const World& world, const WaterSettings& wate
             if (monster.timer > kTelegraphTime) {
                 throwInk(world, monster);
                 enter(State::Swimming);
-                monster.attackIn = m_rng.range(2.6f, 4.0f);
+                monster.attackIn = settings().attackPause * m_rng.range(2.6f, 4.0f);
             }
             break;
         case State::Dying:
@@ -518,7 +522,7 @@ void SeaTrainRules::throwInk(const World& world, Monster& monster)
     const glm::vec3 from = monster.center() + 4.0f * glm::vec3(std::sin(monster.yaw), 0.0f, std::cos(monster.yaw));
     // Aims where the car will be if the train keeps its speed, so that a dash or the brakes dodge it.
     const float s = world.train.position() - 3.0f - car * kCarPitch;
-    const float time = glm::clamp(glm::distance(from, world.track.frameAt(s).position) / 42.0f, 1.7f, 3.4f);
+    const float time = glm::clamp(glm::distance(from, world.track.frameAt(s).position) / 42.0f, 1.7f, 3.4f) / settings().inkSpeed;
     const Frame goal = world.track.frameAt(s + world.train.speed() * time);
     const glm::vec3 to = goal.position + 4.0f * goal.up;
     const glm::vec3 velocity = (to - from) / time + glm::vec3(0.0f, 0.5f * kInkGravity * time, 0.0f);
@@ -640,7 +644,7 @@ void SeaTrainRules::hurtTrain(Event::Type type, const glm::vec3& position, float
     if (ending())
         return;
     m_combo = 0;
-    m_health = std::max(m_health - damage, 0.0f);
+    m_health = std::max(m_health - damage / settings().trainHealth, 0.0f);
 }
 
 std::vector<SeaTrainRules::Event> SeaTrainRules::takeEvents()

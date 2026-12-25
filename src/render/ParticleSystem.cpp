@@ -299,6 +299,7 @@ void ParticleSystem::draw(const FrameContext& frame, const Texture& sceneDepth)
     s.set("uDepthToView", depthToViewConstants(view.projection));
     s.set("uSunDirection", frame.sunDirection);
     s.set("uPixelScale", frame.pixelScale());
+    s.set("uAim", frame.aim);
     s.set("uSceneDepth", 0);
     sceneDepth.bind(0);
     glBindVertexArray(m_vao);

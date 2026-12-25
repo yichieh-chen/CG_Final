@@ -57,10 +57,10 @@ void ringOfDrops(Water& water, const glm::vec3& center, float radius, int count,
 
 } // namespace
 
-void BossFight::start(GameContext& context)
+void BossFight::start(GameContext& context, float health)
 {
     stop(context);
-    m_logic.start(context.world);
+    m_logic.start(context.world, health);
     m_effectTimer = 0.0f;
     m_flash = 0.0f;
     m_eyesOpen = 0.0f;
@@ -505,11 +505,12 @@ bool BossFight::trackBroken() const
 
 std::optional<glm::vec3> BossFight::hint() const
 {
-    if (m_logic.trackBroken())
-        return m_logic.brokenPoint();
-    if (m_logic.weakSpotsOpen())
-        return transformed(m_logic.headTransform(), BossLogic::kMouth);
-    return std::nullopt;
+    return m_logic.hint();
+}
+
+std::optional<glm::vec3> BossFight::focus() const
+{
+    return m_logic.focus();
 }
 
 bool BossFight::capturingMouse() const

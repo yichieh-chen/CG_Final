@@ -14,7 +14,7 @@
 // scoring and the train's health itself from the values returned.
 class BossFight {
 public:
-    void start(GameContext& context);
+    void start(GameContext& context, float health);
     void stop(GameContext& context); // removes everything it added and restores the player's track
     bool active() const { return m_logic.state() != BossLogic::State::Inactive; }
 
@@ -32,6 +32,7 @@ public:
     float healthFraction() const;              // 0..1
     bool trackBroken() const;
     std::optional<glm::vec3> hint() const;     // where the player should look: weak spot or the glowing point
+    std::optional<glm::vec3> focus() const;    // where the view should lead: the hint or its goal, else the head
     bool capturingMouse() const;               // the player is dragging the point, so do not fire
 
 private:

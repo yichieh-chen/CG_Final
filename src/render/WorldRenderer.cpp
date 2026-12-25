@@ -450,7 +450,10 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         }
     }
 
+    const size_t firstOfTrain = m_list.size();
     addTrain(world, settings);
+    for (size_t i = firstOfTrain; i < m_list.size(); ++i)
+        m_list[i].seeThrough = true;
     addFlock(world, settings.instancing);
 
     for (const Prop& prop : world.props) {

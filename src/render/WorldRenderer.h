@@ -47,6 +47,7 @@ private:
     void loadCreatures(int detail);
     void updateDetail(const glm::vec3& eye, bool enabled);
     void addGroup(const InstanceGroup& group, bool instancing);
+    void addTrain(const World& world, const WorldViewSettings& settings);
 
     RenderList m_list;
     Mesh m_seaFloor;
@@ -70,10 +71,9 @@ private:
     Mesh m_locomotive;
     Mesh m_passengerCars[2];
     Mesh m_caboose;
-    Mesh m_bogie;
-    std::array<Mesh, 5> m_riders; // hands down to hands up
-    float m_hands = 0.0f;
-    float m_lastTime = 0.0f;
+    // Parts that every car has several of. The rods are drawn twice, once mirrored.
+    enum TrainPart { kBogie, kWheelset, kDriveWheelset, kDriveFrame, kSideRod, kMainRod, kPistonRod, kRiderBody, kUpperArms, kForearms, kTrainParts };
+    std::array<InstanceGroup, kTrainParts> m_trainParts;
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
     std::vector<Mesh> m_dynamic;

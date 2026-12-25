@@ -1,0 +1,8 @@
+* text=auto
+*.png binary
+*.jpg binary
+*.wav binary
+*.zip binary
+*.pdf binary
+*.doc binary
+third_party/** linguist-vendored

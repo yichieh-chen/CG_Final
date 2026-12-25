@@ -1,0 +1,25 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # Pinned: windows-latest no longer ships Visual Studio 2022.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake --preset vs2022
+      - run: cmake --build --preset vs2022-debug
+      - run: cmake --build --preset vs2022-release
+      - run: ctest --test-dir build/vs2022 -C Release --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SeaTrain-windows
+          path: |
+            build/vs2022/Release/SeaTrain.exe
+            build/vs2022/Release/assets

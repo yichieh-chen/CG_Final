@@ -1,0 +1,48 @@
+#pragma once
+
+#include "core/Models.h"
+#include "world/Track.h"
+#include "world/Train.h"
+
+#include <functional>
+#include <vector>
+
+struct IslandSite {
+    glm::vec3 position{0.0f};
+    models::IslandParams params;
+    float lighthouseHeight = 0.0f; // 0 = none
+    int palms = 0;
+    int rocks = 0;
+};
+
+// Meshes that gameplay may place without knowing about rendering.
+enum class ModelId { SeaMonster, BossHead, Treasure, Buoy, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker, Count };
+
+struct Prop {
+    ModelId model = ModelId::Buoy;
+    glm::mat4 transform{1.0f};
+    glm::vec4 tint{1.0f};
+    float dissolve = 0.0f; // 0 = intact, 1 = gone
+    bool emissive = false;
+};
+
+// Everything that exists in the scene, without any drawing.
+struct World {
+    World();
+
+    Track track;
+    Train train;
+    std::vector<IslandSite> sites;
+    glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
+    float time = 0.0f;
+
+    // Rebuilt by the active game mode every step.
+    std::vector<Prop> props;
+    std::vector<MeshData> dynamicMeshes; // world space, for example tentacles
+
+    // Stretch of track that is broken, as arc lengths; empty when begin == end.
+    float gapBegin = 0.0f;
+    float gapEnd = 0.0f;
+
+    void loadStartTrack(); // the scenic default in assets/tracks/archipelago.txt
+};

@@ -16,3 +16,4 @@ jobs:
       - run: cmake --preset vs2022
       - run: cmake --build --preset vs2022-debug
       - run: cmake --build --preset vs2022-release
+      - run: ctest --test-dir build/vs2022 -C Release --output-on-failure

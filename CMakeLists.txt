@@ -9,18 +9,35 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_subdirectory(third_party)
 
-add_executable(SeaTrain
-    src/main.cpp
-    src/app/App.h
-    src/app/App.cpp)
-target_include_directories(SeaTrain PRIVATE src)
-target_link_libraries(SeaTrain PRIVATE glfw glad glm imgui stb miniaudio)
+file(GLOB_RECURSE SEATRAIN_SOURCES CONFIGURE_DEPENDS src/*.h src/*.cpp)
+list(REMOVE_ITEM SEATRAIN_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
+
+# Everything but main(), so that tests can link the same code.
+add_library(seatrain_lib STATIC ${SEATRAIN_SOURCES})
+target_include_directories(seatrain_lib PUBLIC src)
+target_compile_definitions(seatrain_lib PRIVATE SEATRAIN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(seatrain_lib PUBLIC glfw glad glm imgui stb miniaudio)
 if(MSVC)
-    target_compile_options(SeaTrain PRIVATE /W4 /utf-8 /permissive-)
+    target_compile_options(seatrain_lib PUBLIC /W4 /utf-8 /permissive-)
+    target_compile_definitions(seatrain_lib PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
 else()
-    target_compile_options(SeaTrain PRIVATE -Wall -Wextra)
+    target_compile_options(seatrain_lib PUBLIC -Wall -Wextra)
 endif()
 
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES
-    src/main.cpp src/app/App.h src/app/App.cpp)
+add_executable(SeaTrain src/main.cpp)
+target_link_libraries(SeaTrain PRIVATE seatrain_lib)
+# Keep the executable's folder complete, so it can be copied and handed in as is.
+add_custom_command(TARGET SeaTrain POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:SeaTrain>/assets)
+
+enable_testing()
+file(GLOB SEATRAIN_TESTS CONFIGURE_DEPENDS tests/test_*.cpp)
+foreach(test_source ${SEATRAIN_TESTS})
+    get_filename_component(test_name ${test_source} NAME_WE)
+    add_executable(${test_name} ${test_source})
+    target_link_libraries(${test_name} PRIVATE seatrain_lib)
+    add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SEATRAIN_SOURCES})
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT SeaTrain)

@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "core/Assets.h"
 
 #include <cstdio>
 #include <exception>
@@ -18,6 +19,7 @@ int main(int argc, char** argv)
     }
 
     try {
+        initAssets(argv[0]);
         App app(options);
         app.run();
     } catch (const std::exception& e) {

@@ -311,7 +311,7 @@ void BossFight::aimTentacles(const World& world)
     }
 }
 
-void BossFight::strike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate)
+void BossFight::updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate)
 {
     const World& world = context.world;
     Strike& strike = m_strikes[arm];
@@ -415,7 +415,7 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         default: break;
         }
         if (front)
-            strike(context, i, dt, pose, direction, rate);
+            updateStrike(context, i, dt, pose, direction, rate);
         m_tentacles[i].update(pose, direction, rate, dt);
         context.world.dynamicMeshes.push_back(m_tentacles[i].mesh());
     }

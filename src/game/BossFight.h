@@ -42,7 +42,7 @@ private:
     void aimTentacles(const World& world);
     void moveTentacles(GameContext& context, float dt);
     // Lets a front arm rear up over its place on the rails, come down on it and let go.
-    void strike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
+    void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
     void addProps(World& world);
 
     BossLogic m_logic;

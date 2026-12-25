@@ -1,6 +1,7 @@
 #include "app/App.h"
 
 #include "app/Audio.h"
+#include "app/Benchmark.h"
 #include "core/Assets.h"
 #include "core/Models.h"
 #include "game/SeaTrainMode.h"
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -219,6 +221,11 @@ void App::run()
         return;
     }
 
+    if (m_options.benchmark) {
+        runBenchmark();
+        return;
+    }
+
     double previous = glfwGetTime();
     double accumulator = 0.0;
     while (!glfwWindowShouldClose(m_window)) {
@@ -234,6 +241,93 @@ void App::run()
         m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
         glfwSwapBuffers(m_window);
     }
+}
+
+// The same scene and camera path once with all performance tricks, once without each of them and
+// once without any.
+void App::runBenchmark()
+{
+    glfwSwapInterval(0);
+    Scene& s = *m_scene;
+    m_view.controlPoints = false;
+    m_showUi = false;
+    const std::vector<PerformanceTrick> tricks = performanceTricks(s.sceneRenderer, s.water.settings, m_view);
+    const int runCount = static_cast<int>(tricks.size()) + 2;
+
+    // Draws a run and measures all but its first frames. False when the user closes the window.
+    const auto measure = [&](benchmark::Run& run) {
+        s.world.time = 0.0f;
+        s.world.train.place(s.world.track, 0.0f);
+        s.world.train.running = true;
+        s.particles.clear();
+        double begin = 0.0;
+        for (int i = -benchmark::kWarmUpFrames; i < run.frames; ++i) {
+            glfwPollEvents();
+            if (glfwWindowShouldClose(m_window))
+                return false;
+            if (i == 0) {
+                glFinish();
+                s.gpuTimer.resetSum();
+                begin = glfwGetTime();
+            }
+            const double frameBegin = glfwGetTime();
+            update(kFixedDt);
+            FrameContext frame;
+            glfwGetFramebufferSize(m_window, &frame.width, &frame.height);
+            frame.width = std::max(frame.width, 1);
+            frame.height = std::max(frame.height, 1);
+            const float t = static_cast<float>(std::max(i, 0)) / static_cast<float>(run.frames);
+            frame.camera = benchmark::cameraAt(t, static_cast<float>(frame.width) / static_cast<float>(frame.height), s.world.track);
+            frame.sunDirection = s.world.sunDirection;
+            frame.time = s.world.time;
+            renderScene(frame, editView(frame.camera, static_cast<float>(frame.height)));
+            s.gpuTimer.endFrame();
+            if (i >= 0) {
+                run.cpuMilliseconds += 1000.0 * (glfwGetTime() - frameBegin) / run.frames;
+                run.drawCalls += static_cast<double>(s.stats.drawCalls) / run.frames;
+                run.triangles += static_cast<double>(s.stats.triangles) / run.frames;
+            }
+            glfwSwapBuffers(m_window);
+        }
+        glFinish();
+        run.frameMilliseconds = 1000.0 * (glfwGetTime() - begin) / run.frames;
+        s.gpuTimer.finish();
+        for (size_t i = 0; i < run.gpu.size(); ++i)
+            run.gpu[i] = s.gpuTimer.sum()[i] / std::max(s.gpuTimer.summedFrames(), 1);
+        return true;
+    };
+
+    int frames = m_options.benchmarkFrames;
+    if (frames <= 0) {
+        benchmark::Run trial{"", 30};
+        if (!measure(trial))
+            return;
+        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount);
+    }
+    std::vector<benchmark::Run> runs;
+    for (int i = 0; i < runCount; ++i) {
+        const bool one = i > 0 && i <= static_cast<int>(tricks.size());
+        for (int k = 0; k < static_cast<int>(tricks.size()); ++k)
+            *tricks[static_cast<size_t>(k)].on = i <= static_cast<int>(tricks.size()) && k != i - 1;
+        benchmark::Run run{i == 0 ? "All tricks on" : one ? std::string("Without: ") + tricks[static_cast<size_t>(i - 1)].name : "All tricks off", frames};
+        std::fprintf(stderr, "Run %d of %d: %s, %d frames\n", i + 1, runCount, run.name.c_str(), frames);
+        if (!measure(run))
+            return;
+        runs.push_back(run);
+    }
+
+    benchmark::Machine machine;
+    const auto text = [](GLenum name) { return std::string(reinterpret_cast<const char*>(glGetString(name))); };
+    machine.gpu = text(GL_RENDERER);
+    machine.driver = text(GL_VERSION);
+    glfwGetFramebufferSize(m_window, &machine.width, &machine.height);
+    const std::string report = benchmark::report(machine, runs);
+    std::fputs(report.c_str(), stdout);
+    std::ofstream file(m_options.benchmarkPath);
+    file << report;
+    file.close();
+    if (!file)
+        throw std::runtime_error("cannot write " + m_options.benchmarkPath);
 }
 
 GameContext App::gameContext()

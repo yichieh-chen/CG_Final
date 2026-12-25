@@ -13,7 +13,8 @@ int usage(const char* program)
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
                  "       [--track FILE_IN_ASSETS_TRACKS] [--play]\n"
-                 "       [--screenshot out.png [--time SECONDS]]\n",
+                 "       [--screenshot out.png [--time SECONDS]]\n"
+                 "       [--benchmark [report.txt] [--frames FRAMES_PER_RUN]]\n",
                  program);
     return 2;
 }
@@ -47,6 +48,14 @@ int main(int argc, char** argv)
                 return usage(argv[0]);
         } else if (arg == "--track" && left >= 1) {
             options.track = argv[++i];
+        } else if (arg == "--benchmark") {
+            options.benchmark = true;
+            if (left >= 1 && argv[i + 1][0] != '-')
+                options.benchmarkPath = argv[++i];
+        } else if (arg == "--frames" && left >= 1) {
+            options.benchmarkFrames = std::atoi(argv[++i]);
+            if (options.benchmarkFrames < 1)
+                return usage(argv[0]);
         } else if (arg == "--play") {
             options.play = true;
         } else if (arg == "--no-ui") {

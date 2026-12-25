@@ -23,6 +23,10 @@ struct AppOptions {
     bool showUi = true;
     bool play = false; // start in play mode; for a screenshot a computer player takes over
     std::string track; // file name in assets/tracks; empty = the default track
+
+    bool benchmark = false; // measure the performance tricks and exit
+    std::string benchmarkPath = "benchmark.txt";
+    int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -69,6 +73,7 @@ private:
     GameInput gameInput();
     void render();
     void renderScene(const FrameContext& frame, const WorldViewSettings& view);
+    void runBenchmark();
     void drawUi();
     void drawOverlay();
     bool drawModeButton(const char* label) const;

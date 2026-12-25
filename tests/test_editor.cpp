@@ -1,12 +1,16 @@
-// Undo history and picking in the top view: editor logic without a window.
+// Undo history, picking in the top view and the benchmark's report: editor logic without a window.
+#include "app/Benchmark.h"
 #include "check.h"
 #include "core/Assets.h"
+#include "game/Terrain.h"
 #include "ui/TrackOverlay.h"
 #include "world/TrackHistory.h"
+#include "world/World.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -111,6 +115,48 @@ void testTopViewPicking()
     }
 }
 
+void testBenchmark()
+{
+    const World world;
+    const Terrain terrain(world.sites);
+    for (int i = 0; i < 400; ++i) {
+        const PassView view = benchmark::cameraAt(static_cast<float>(i) / 400.0f, 16.0f / 9.0f, world.track);
+        CHECK(std::isfinite(view.view[0][0]) && view.eye.y > 5.0f);
+        // The second half follows the track, through the tunnel too.
+        CHECK(i >= 200 || view.eye.y > terrain.height(view.eye.x, view.eye.z) + 2.0f);
+    }
+
+    CHECK(benchmark::framesPerRun(1.0, 11) == 360);
+    CHECK(benchmark::framesPerRun(2000.0, 11) == 20);
+    const int frames = benchmark::framesPerRun(40.0, 11);
+    CHECK(40.0 * 11 * (frames + benchmark::kWarmUpFrames) <= 90000.0 && frames > 150);
+
+    benchmark::Run on{"All tricks on", 100};
+    on.gpu[0] = 4.0;
+    on.drawCalls = 200.0;
+    benchmark::Run off{"All tricks off", 100};
+    off.gpu[0] = 6.0;
+    off.triangles = 1234567.0;
+    const std::string report = benchmark::report({"Some GPU", "4.1", 1280, 720}, {on, off});
+    CHECK(report.find("Some GPU") != std::string::npos && report.find("1280 x 720") != std::string::npos);
+    CHECK(report.find("+50.0 %") != std::string::npos && report.find("1234567") != std::string::npos);
+    // Every line of a table has the same width.
+    size_t width = 0;
+    for (size_t begin = 0; begin < report.size();) {
+        const size_t end = report.find('\n', begin);
+        const size_t length = end - begin;
+        if (report[begin] != '|')
+            width = 0;
+        else if (width == 0)
+            width = length;
+        else
+            CHECK(length == width);
+        begin = end + 1;
+    }
+    on.gpu = off.gpu = {};
+    CHECK(benchmark::report({"No timer", "4.1", 1, 1}, {on, off}).find('%') == std::string::npos);
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -118,5 +164,6 @@ int main(int, char** argv)
     initAssets(argv[0]);
     testHistory();
     testTopViewPicking();
+    testBenchmark();
     return 0;
 }

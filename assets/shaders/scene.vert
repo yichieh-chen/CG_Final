@@ -13,6 +13,7 @@ out vec3 vWorldPosition;
 out vec3 vLocalPosition; // scaled but neither rotated nor moved, so that patterns stick to moving objects
 out vec3 vLocalNormal;
 out vec4 vColor;
+out vec2 vUv;
 flat out mat3 vLocalToWorld;
 flat out float vFacing; // -1 when the view or model matrix mirrors, which swaps front and back faces
 
@@ -25,6 +26,7 @@ void main()
     vLocalNormal = aNormal / scale;
     vLocalToWorld = mat3(aModel[0].xyz / scale.x, aModel[1].xyz / scale.y, aModel[2].xyz / scale.z);
     vColor = vec4(aColor, 1.0) * aTint;
+    vUv = aUv;
     vFacing = sign(determinant(mat3(uView)) * determinant(vLocalToWorld));
     gl_ClipDistance[0] = dot(uClipPlane, world);
     gl_Position = uProjection * uView * world;

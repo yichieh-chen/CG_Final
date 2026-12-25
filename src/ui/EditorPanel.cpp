@@ -196,6 +196,7 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Bloom", &p.bloom);
     ImGui::Checkbox("Shadows", &t.scene.shadows);
+    ImGui::Checkbox("Parallax bricks", &t.scene.parallax);
     ImGui::Checkbox("Frustum culling", &t.scene.frustumCulling);
     ImGui::Checkbox("Instancing", &t.view.instancing);
     ImGui::Checkbox("Level of detail", &t.view.levelOfDetail);

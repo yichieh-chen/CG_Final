@@ -2,6 +2,7 @@
 
 #include "core/Picking.h"
 
+class Audio;
 struct World;
 class Water;
 class ParticleSystem;
@@ -13,6 +14,7 @@ struct GameContext {
     Water& water;
     ParticleSystem& particles;
     PostSettings& post;
+    Audio& audio;
 };
 
 struct GameInput {

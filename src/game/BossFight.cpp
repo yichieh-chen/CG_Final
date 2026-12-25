@@ -62,13 +62,19 @@ void BossFight::start(GameContext& context)
     m_flash = 0.0f;
     m_eyesOpen = 0.0f;
     m_lastRing = false;
+    growTentacles();
+    context.audio.playAt(Sound::BossRoar, m_logic.home(), 0.7f);
+}
+
+void BossFight::growTentacles()
+{
     m_tentacles.clear();
+    m_tentacleHome = m_logic.home();
     for (size_t i = 0; i < std::size(kTentacleSpread); ++i) {
         const float direction = m_logic.yaw() + kTentacleSpread[i];
-        const glm::vec3 root = m_logic.home() + glm::vec3(21.0f * std::sin(direction), -10.0f, 21.0f * std::cos(direction));
+        const glm::vec3 root = m_tentacleHome + glm::vec3(21.0f * std::sin(direction), -10.0f, 21.0f * std::cos(direction));
         m_tentacles.emplace_back(root, direction, m_random.range(50.0f, 58.0f), m_random.range(2.9f, 3.4f), m_random.range(0.0f, kTwoPi));
     }
-    context.audio.playAt(Sound::BossRoar, m_logic.home(), 0.7f);
 }
 
 void BossFight::stop(GameContext& context)
@@ -102,10 +108,13 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
         return result;
     }
 
+    if (m_tentacleHome != m_logic.home())
+        growTentacles();
+
     m_flash = std::max(m_flash - 5.0f * dt, 0.0f);
     m_eyesOpen += glm::clamp((m_logic.weakSpotsOpen() ? 1.0f : 0.0f) - m_eyesOpen, -5.0f * dt, 5.0f * dt);
     moveTentacles(context, dt);
-    if (m_logic.state() == State::Rising || m_logic.state() == State::Dying)
+    if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
     if (m_logic.wave().running)
         emitWave(context);
@@ -127,6 +136,8 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
 
     if (events.roar)
         audio.playAt(Sound::BossRoar, home);
+    if (events.dived)
+        audio.playAt(Sound::Splash, home, 1.5f);
     if (events.slam) {
         audio.playAt(Sound::Splash, home, 1.5f);
         water.addDrop(flat(home), 14.0f, -7.0f);
@@ -236,6 +247,10 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         case State::Rising:
             pose.emerge = m_logic.stateProgress() > 0.25f + 0.08f * static_cast<float>(i) ? 1.0f : 0.0f;
             rate = 1.6f;
+            break;
+        case State::Diving:
+            pose = {0.0f, 0.3f, 0.6f, 1.2f, 0.2f};
+            rate = 3.5f;
             break;
         case State::Telegraph:
             pose = front ? TentaclePose{1.0f, -0.30f, -0.45f, 1.3f, 0.14f} : TentaclePose{1.0f, 0.3f, 0.6f, 2.2f, 0.5f};

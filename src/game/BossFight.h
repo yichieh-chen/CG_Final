@@ -34,6 +34,7 @@ public:
     bool capturingMouse() const;               // the player is dragging the point, so do not fire
 
 private:
+    void growTentacles();
     void playEvents(GameContext& context, const BossLogic::Events& events);
     void emitWave(GameContext& context);
     void emitUpheaval(GameContext& context, float dt);
@@ -42,6 +43,7 @@ private:
 
     BossLogic m_logic;
     std::vector<Tentacle> m_tentacles;
+    glm::vec3 m_tentacleHome{0.0f}; // where the boss was when they grew
     float m_effectTimer = 0.0f;
     float m_flash = 0.0f;    // after a hit
     float m_eyesOpen = 0.0f; // 0..1

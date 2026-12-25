@@ -12,13 +12,14 @@
 // mends the track, and reports what happened so that BossFight can turn it into effects.
 class BossLogic {
 public:
-    enum class State { Inactive, Rising, Idle, Telegraph, Slam, Recover, Dying };
+    enum class State { Inactive, Rising, Idle, Telegraph, Slam, Recover, Diving, Dying };
 
     static constexpr float kGapLength = 24.0f;
     static constexpr float kFairSeconds = 8.0f; // the train never needs less time to reach a new gap
 
     struct Events {
         bool roar = false;
+        bool dived = false;         // it swims to a place with a better view of the train
         bool slam = false;          // the wave starts; see wave()
         bool trackBroken = false;
         bool trackRepaired = false; // by the player
@@ -64,8 +65,8 @@ public:
     // The pointer is on the glowing point, or the button that dragged it is still down.
     bool capturingMouse() const { return m_break.active ? m_dragging || m_hovering : m_holdUntilRelease; }
 
-    // Open water near the track, away from islands.
-    static glm::vec3 findHome(const World& world);
+    // Open water near the track and away from islands, in sight of the train from `delay` seconds on.
+    static glm::vec3 findHome(const World& world, float delay = 0.0f);
 
     // In the coordinates of the head model.
     static constexpr glm::vec3 kEye{5.7f, 26.9f, 7.3f}; // and its mirror image
@@ -81,6 +82,17 @@ private:
         float age = 0.0f;
         float healIn = 0.0f;
     };
+
+    struct Spot {
+        glm::vec2 position{0.0f};
+        float cost = 0.0f; // for the place alone, wherever the train is
+    };
+
+    static std::vector<Spot> findSpots(const World& world);
+    static float viewCost(const World& world, const glm::vec2& spot, float delay);
+    static Spot bestSpot(const World& world, const std::vector<Spot>& spots, float delay);
+    bool wantsToMove(const World& world) const;
+    void surface(const World& world, const Spot& spot, float riseTime);
 
     void enterState(State state);
     void moveHead(const World& world, float swell, float dt);
@@ -100,6 +112,11 @@ private:
     float m_health = 0.0f;
     float m_openLeft = 0.0f;
 
+    std::vector<Spot> m_spots;
+    Spot m_spot; // the one at m_home
+    bool m_moved = false; // since the last attack
+    float m_riseTime = 1.0f;
+    float m_diveFrom = 0.0f;
     glm::vec3 m_home{0.0f};
     float m_yaw = 0.0f;
     float m_pitch = 0.0f;

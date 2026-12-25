@@ -2,6 +2,7 @@
 
 #include "core/Assets.h"
 #include "game/BossLogic.h"
+#include "game/Terrain.h"
 #include "game/Tentacle.h"
 #include "world/TrackMesh.h"
 
@@ -100,6 +101,36 @@ void testHome()
     }
 }
 
+// The boss is of no use behind an island. Every attack must begin in sight of the train.
+void testInSight()
+{
+    for (const char* name : kTracks) {
+        World world = makeWorld(name);
+        const Terrain terrain(world.sites);
+        BossLogic boss;
+        boss.start(world);
+        Player player{{-30.0f, 62.0f, -184.0f}};
+        int seen = 0;
+        int samples = 0;
+        std::vector<glm::vec3> homes;
+        for (int step = 0; step < 60 * 90 && boss.state() != BossLogic::State::Dying; ++step) {
+            world.time += kDt;
+            world.train.update(world.track, kDt);
+            GameInput input = player.play(boss, step);
+            boss.update(world, input, 0.0f, kDt);
+            if (homes.empty() || homes.back() != boss.home())
+                homes.push_back(boss.home());
+            if (boss.state() != BossLogic::State::Rising && boss.state() != BossLogic::State::Diving && step % 10 == 0) {
+                const glm::vec3 eye = world.train.carPose(world.track, 1).center + glm::vec3(0.0f, 10.0f, 0.0f);
+                seen += terrain.clearLine(eye, boss.home() + glm::vec3(0.0f, 26.0f, 0.0f));
+                ++samples;
+            }
+        }
+        std::printf("%-12s in sight %3d%% of the time, %d places\n", name, 100 * seen / samples, static_cast<int>(homes.size()));
+        CHECK(4 * seen > 3 * samples);
+    }
+}
+
 void testPlayerWins()
 {
     for (const char* name : kTracks) {
@@ -151,6 +182,7 @@ void testIdlePlayer()
             const GameInput idle = aimAt({0.0f, 300.0f, 0.0f}, {0.0f, 400.0f, 0.0f});
             int falls = 0;
             int breaks = 0;
+            int dives = 0;
             int fallsThisBreak = 0;
             float brokenFor = 0.0f;
             for (int step = 0; step < 60 * 150; ++step) {
@@ -158,6 +190,7 @@ void testIdlePlayer()
                 world.train.update(world.track, kDt);
                 const BossLogic::Events e = boss.update(world, idle, 0.0f, kDt);
                 brokenFor += kDt;
+                dives += e.dived;
                 if (e.trackBroken) {
                     ++breaks;
                     brokenFor = 0.0f;
@@ -174,7 +207,7 @@ void testIdlePlayer()
                 if (e.trackHealed)
                     checkRestored(world, original);
             }
-            std::printf("%-12s speed %2.0f: %d breaks, %d falls\n", name, static_cast<double>(speed), breaks, falls);
+            std::printf("%-12s speed %2.0f: %d breaks, %d falls, %d dives\n", name, static_cast<double>(speed), breaks, falls, dives);
             CHECK(falls >= 3);
             boss.stop(world);
             checkRestored(world, original);
@@ -325,6 +358,7 @@ int main(int, char** argv)
 {
     initAssets(argv[0]);
     testHome();
+    testInSight();
     testHits();
     testDrag();
     testPlayerWins();

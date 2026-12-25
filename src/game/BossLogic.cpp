@@ -20,6 +20,8 @@ constexpr PhaseTiming kPhases[] = {{2.6f, 2.0f, 9.0f, 11.0f}, {1.8f, 1.6f, 7.5f,
 constexpr int kPhaseCount = 3;
 
 constexpr float kRiseTime = 4.5f;
+constexpr float kDiveTime = 1.6f;
+constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
 constexpr float kDyingTime = 5.5f;
 
@@ -73,48 +75,107 @@ bool insideEllipsoid(const glm::vec3& p, const glm::vec3& center, const glm::vec
 
 } // namespace
 
-glm::vec3 BossLogic::findHome(const World& world)
+std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
 {
     constexpr float kFromTrack = 47.0f;
     constexpr float kFromIsland = 26.0f;
     constexpr float kArea = 168.0f;
     constexpr float kCalmBorder = 145.0f; // ripples fade out beyond
     constexpr float kStep = 7.0f;
+    constexpr float kTolerance = 40.0f; // how much worse than the best a spot may be
 
     std::vector<glm::vec2> path;
     for (float s = 0.0f; s < world.track.length(); s += 4.0f)
         path.push_back(flat(world.track.frameAt(s).position));
-    // Against the light, so that the boss stands out against the sunset.
-    const glm::vec2 sun = glm::normalize(flat(world.sunDirection) + glm::vec2(1e-4f, 0.0f));
 
-    const glm::vec2 viewer = -190.0f * sun; // about where the default camera stands
-
-    glm::vec2 best(0.0f);
-    float bestCost = std::numeric_limits<float>::max();
+    std::vector<Spot> spots;
+    float lowest = std::numeric_limits<float>::max();
     for (float x = -kArea; x <= kArea; x += kStep) {
         for (float z = -kArea; z <= kArea; z += kStep) {
-            const glm::vec2 p(x, z);
+            Spot spot{{x, z}, 0.0f};
             float fromTrack = std::numeric_limits<float>::max();
             for (const glm::vec2& q : path)
-                fromTrack = std::min(fromTrack, glm::distance(p, q));
-            float cost = fromTrack < kFromTrack ? 12.0f * (kFromTrack - fromTrack) : fromTrack - kFromTrack;
+                fromTrack = std::min(fromTrack, glm::distance(spot.position, q));
+            spot.cost = fromTrack < kFromTrack ? 12.0f * (kFromTrack - fromTrack) : fromTrack - kFromTrack;
             for (const IslandSite& site : world.sites) {
-                const float fromIsland = glm::distance(p, flat(site.position)) - site.params.radius;
-                cost += 12.0f * std::max(kFromIsland - fromIsland, 0.0f);
-                const glm::vec2 line = viewer - p;
-                const float t = glm::clamp(glm::dot(flat(site.position) - p, line) / glm::dot(line, line), 0.0f, 1.0f);
-                const float fromView = glm::distance(p + t * line, flat(site.position));
-                cost += 0.8f * std::max(site.params.radius - fromView, 0.0f); // hidden behind the island
+                const float fromIsland = glm::distance(spot.position, flat(site.position)) - site.params.radius;
+                spot.cost += 12.0f * std::max(kFromIsland - fromIsland, 0.0f);
             }
-            cost += 2.0f * std::max(std::max(std::abs(x), std::abs(z)) - kCalmBorder, 0.0f);
-            cost -= 0.15f * glm::dot(p, sun);
-            if (cost < bestCost) {
-                bestCost = cost;
-                best = p;
-            }
+            spot.cost += 2.0f * std::max(std::max(std::abs(x), std::abs(z)) - kCalmBorder, 0.0f);
+            lowest = std::min(lowest, spot.cost);
+            spots.push_back(spot);
         }
     }
-    return {best.x, 0.0f, best.y};
+    spots.erase(std::remove_if(spots.begin(), spots.end(), [&](const Spot& s) { return s.cost > lowest + kTolerance; }), spots.end());
+    return spots;
+}
+
+// How badly the train sees a boss there during the next attack: hidden, far away or behind it.
+float BossLogic::viewCost(const World& world, const glm::vec2& spot, float delay)
+{
+    constexpr float kGunHeight = 8.0f; // above the rails
+    constexpr float kBossHeight = 24.0f;
+    constexpr float kGoodDistance = 80.0f;
+    constexpr int kSamples = 6;
+    constexpr float kInterval = 2.5f; // seconds
+
+    float cost = 0.0f;
+    for (int i = 0; i < kSamples; ++i) {
+        const float time = delay + kInterval * static_cast<float>(i);
+        const Frame frame = world.track.frameAt(wrap(world.train.position() + time * world.train.speed(), world.track.length()));
+        const glm::vec2 eye = flat(frame.position);
+        const glm::vec2 line = spot - eye;
+        const float distance = std::max(glm::length(line), 1.0f);
+        cost += 0.4f * std::abs(distance - kGoodDistance);
+        cost += 25.0f * std::max(-glm::dot(flat(frame.tangent), line / distance), 0.0f);
+        for (const IslandSite& site : world.sites) {
+            const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);
+            const bool crosses = glm::distance(eye + t * line, flat(site.position)) < 0.8f * site.params.radius;
+            if (crosses && glm::mix(frame.position.y + kGunHeight, kBossHeight, t) < site.params.height)
+                cost += 80.0f;
+        }
+    }
+    return cost / static_cast<float>(kSamples);
+}
+
+BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>& spots, float delay)
+{
+    Spot best;
+    float bestCost = std::numeric_limits<float>::max();
+    for (const Spot& spot : spots) {
+        const float cost = spot.cost + viewCost(world, spot.position, delay);
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = spot;
+        }
+    }
+    return best;
+}
+
+glm::vec3 BossLogic::findHome(const World& world, float delay)
+{
+    const Spot spot = bestSpot(world, findSpots(world), delay);
+    return {spot.position.x, 0.0f, spot.position.y};
+}
+
+bool BossLogic::wantsToMove(const World& world) const
+{
+    constexpr float kWorthIt = 20.0f;
+    const float delay = kDiveTime + kSurfaceTime;
+    const Spot best = bestSpot(world, m_spots, delay);
+    return best.cost + viewCost(world, best.position, delay) + kWorthIt < m_spot.cost + viewCost(world, m_spot.position, 0.0f);
+}
+
+void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
+{
+    m_spot = spot;
+    m_home = {spot.position.x, 0.0f, spot.position.y};
+    const glm::vec3 toTrain = world.train.carPose(world.track, 0).center - m_home;
+    m_yaw = std::atan2(toTrain.x, toTrain.z);
+    m_pitch = m_roll = 0.0f;
+    m_lift = kSunk;
+    m_riseTime = riseTime;
+    enterState(State::Rising);
 }
 
 void BossLogic::start(World& world)
@@ -123,14 +184,11 @@ void BossLogic::start(World& world)
     *this = BossLogic();
     m_savedPoints = world.track.points();
     m_savedType = world.track.curveType();
-    m_home = findHome(world);
-    const glm::vec3 toTrain = world.train.carPose(world.track, 0).center - m_home;
-    m_yaw = std::atan2(toTrain.x, toTrain.z);
-    m_lift = kSunk;
     m_health = kMaxHealth;
     m_trainPosition = world.train.position();
     world.gapBegin = world.gapEnd = 0.0f;
-    enterState(State::Rising);
+    m_spots = findSpots(world);
+    surface(world, bestSpot(world, m_spots, kRiseTime), kRiseTime);
 }
 
 void BossLogic::stop(World& world)
@@ -164,7 +222,8 @@ float BossLogic::stateProgress() const
 {
     float length = 1.0f;
     switch (m_state) {
-    case State::Rising: length = kRiseTime; break;
+    case State::Rising: length = m_riseTime; break;
+    case State::Diving: length = kDiveTime; break;
     case State::Idle: length = kPhases[m_phase].idle; break;
     case State::Telegraph: length = kPhases[m_phase].telegraph; break;
     case State::Slam: length = kSlamTime; break;
@@ -193,6 +252,12 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     if (m_state == State::Rising) {
         const float rest = 1.0f - stateProgress();
         m_lift = kSunk * rest * rest;
+        return;
+    }
+
+    if (m_state == State::Diving) {
+        const float t = stateProgress();
+        m_lift = glm::mix(m_diveFrom, kSunk, t * t);
         return;
     }
 
@@ -452,18 +517,29 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
 
     switch (m_state) {
     case State::Rising:
-        if (m_stateTime >= kRiseTime) {
+        if (m_stateTime >= m_riseTime) {
             events.roar = true;
             enterState(State::Idle);
         }
         break;
     case State::Idle:
-        if (m_stateTime >= kPhases[m_phase].idle) {
+        if (m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
+            break;
+        if (!m_moved && m_attacks > 0 && wantsToMove(world)) {
+            m_moved = true;
+            m_diveFrom = m_lift;
+            events.dived = true;
+            enterState(State::Diving);
+        } else {
             const float expected = kPhases[m_phase].telegraph + kSlamTime + 0.7f * kMaxWaveTime;
             m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
             events.roar = true;
             enterState(State::Telegraph);
         }
+        break;
+    case State::Diving:
+        if (m_stateTime >= kDiveTime)
+            surface(world, bestSpot(world, m_spots, kSurfaceTime), kSurfaceTime);
         break;
     case State::Telegraph:
         if (m_stateTime >= kPhases[m_phase].telegraph)
@@ -473,6 +549,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         if (m_stateTime >= kSlamTime) {
             launchWave(world);
             ++m_attacks;
+            m_moved = false;
             m_openLeft = kPhases[m_phase].open;
             events.slam = true;
             enterState(State::Recover);

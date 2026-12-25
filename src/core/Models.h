@@ -81,6 +81,13 @@ MeshData turretBase();
 MeshData turretBarrel();                           // points along +Z, pitches around the origin
 MeshData gunBarrels();                             // the bundle inside it, spins around +Z
 
+// A gull in parts, about 8 units from tip to tip. The right wing reaches along +X and turns around Z.
+constexpr glm::vec3 kGullShoulder{0.6f, 0.3f, 0.15f};  // on the body
+constexpr glm::vec3 kGullWrist{1.9f, 0.0f, 0.0f};      // on the inner wing
+MeshData gullBody();
+MeshData gullInnerWing();
+MeshData gullOuterWing();
+
 // Enemies and pickups. level = number of subdivision steps from the control cage.
 MeshData seaMonster(int level);                    // about 10 units tall, waterline at y = 0
 MeshData bossHead(int level);                      // about 35 units tall

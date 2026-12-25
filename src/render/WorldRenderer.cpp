@@ -147,6 +147,12 @@ WorldRenderer::WorldRenderer(const World& world)
         m_trainParts[i].material = i < kRiderBody ? Material::Metal : Material::Plain;
     }
 
+    const std::array<MeshData, 3> gull{{models::gullBody(), models::gullInnerWing(), models::gullOuterWing()}};
+    for (size_t i = 0; i < gull.size(); ++i) {
+        m_gullParts[i].mesh = Mesh(gull[i]);
+        m_gullParts[i].castShadow = false; // too small and too high up to be worth a pass of their own
+    }
+
     const auto model = [this](ModelId id) -> Mesh& { return m_models[static_cast<size_t>(id)]; };
     model(ModelId::Treasure) = Mesh(models::treasure());
     model(ModelId::Buoy) = Mesh(models::buoy());
@@ -323,6 +329,7 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
     RenderItem item;
     item.mesh = &group.mesh;
     item.material = group.material;
+    item.castShadow = group.castShadow;
     if (instancing) {
         item.instanced = true;
         m_list.push_back(item);
@@ -333,6 +340,15 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
         item.tint = instance.color;
         m_list.push_back(item);
     }
+}
+
+void WorldRenderer::addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing)
+{
+    if (!sameInstances(group.instances, instances)) { // a standing train keeps its cached shadow
+        group.instances = std::move(instances);
+        group.mesh.setInstances(group.instances);
+    }
+    addGroup(group, instancing);
 }
 
 void WorldRenderer::addTrain(const World& world, const WorldViewSettings& settings)
@@ -385,14 +401,23 @@ void WorldRenderer::addTrain(const World& world, const WorldViewSettings& settin
             place(kForearms, arms.forearms);
         }
     }
-    for (size_t i = 0; i < parts.size(); ++i) {
-        InstanceGroup& group = m_trainParts[i];
-        if (!sameInstances(group.instances, parts[i])) { // a standing train keeps its cached shadow
-            group.instances = std::move(parts[i]);
-            group.mesh.setInstances(group.instances);
+    for (size_t i = 0; i < parts.size(); ++i)
+        addMoving(m_trainParts[i], parts[i], settings.instancing);
+}
+
+void WorldRenderer::addFlock(const World& world, bool instancing)
+{
+    std::array<std::vector<Instance>, 3> parts;
+    for (const Gull& gull : world.flock.gulls()) {
+        const GullPose pose = gullPose(gull);
+        parts[0].push_back({pose.body, glm::vec4(1.0f)});
+        for (size_t side = 0; side < 2; ++side) {
+            parts[1].push_back({pose.innerWings[side], glm::vec4(1.0f)});
+            parts[2].push_back({pose.outerWings[side], glm::vec4(1.0f)});
         }
-        addGroup(group, settings.instancing);
     }
+    for (size_t i = 0; i < parts.size(); ++i)
+        addMoving(m_gullParts[i], parts[i], instancing);
 }
 
 const RenderList& WorldRenderer::build(const World& world, const WorldViewSettings& settings)
@@ -440,6 +465,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
 
     addTrain(world, settings);
+    addFlock(world, settings.instancing);
 
     for (const Prop& prop : world.props) {
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);

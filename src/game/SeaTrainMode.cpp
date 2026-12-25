@@ -172,6 +172,9 @@ void SeaTrainMode::playEvents(GameContext& context)
         const glm::vec3& p = event.position;
         if (event.points > 0)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
+        if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
+            || event.type == Type::TrainHit)
+            context.world.flock.scare(p);
         switch (event.type) {
         case Type::ActStarted:
             switch (m_rules.act()) {

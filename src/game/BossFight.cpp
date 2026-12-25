@@ -147,6 +147,8 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
         audio.playAt(Sound::BossRoar, home);
     if (events.dived)
         audio.playAt(Sound::Splash, home, 1.5f);
+    if (events.slam || events.trackBroken)
+        context.world.flock.scare(events.slam ? home : m_logic.repairTarget(), 90.0f);
     if (events.slam) {
         audio.playAt(Sound::Splash, home, 1.5f);
         water.addDrop(flat(home), 14.0f, -7.0f);

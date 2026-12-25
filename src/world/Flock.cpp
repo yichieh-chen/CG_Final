@@ -201,8 +201,9 @@ void Flock::update(const World& world, float dt)
         steering += calm * limited(0.35f * (goal - gull.position), 11.0f);
         steering += 0.6f * (kCruise - glm::length(gull.velocity)) * directionOr(gull.velocity, {0.0f, 0.0f, 1.0f});
         if (gull.alarm > 0.0f) {
-            const glm::vec3 outward = directionOr(gull.position - gull.danger, {0.0f, 1.0f, 0.0f});
-            steering += 46.0f * gull.alarm * directionOr(outward + glm::vec3(0.0f, 0.35f, 0.0f), outward);
+            // To the sides, because there is little room above them.
+            const glm::vec3 outward = directionOr(flat(gull.position - gull.danger), {1.0f, 0.0f, 0.0f});
+            steering += 46.0f * gull.alarm * glm::normalize(outward + glm::vec3(0.0f, 0.35f, 0.0f));
         }
         // Even in a panic they do not leave the islands.
         const float outside = std::max(glm::length(flat(gull.position)) - kRange, 0.0f);

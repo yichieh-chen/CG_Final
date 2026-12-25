@@ -332,7 +332,7 @@ void App::updateEditing(const Ray& ray)
             const glm::vec3 p = ray.at(*t);
             m_scene->water.addDrop({p.x, p.z}, 3.0f, -3.0f);
             m_scene->particles.splash(p, 1.2f);
-            m_scene->world.flock.scare(p, 60.0f);
+            m_scene->world.flock.scare(p, 80.0f);
         }
     }
     if (m_dragging && m_view.selectedPoint >= 0) {

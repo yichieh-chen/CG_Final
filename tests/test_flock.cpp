@@ -163,6 +163,19 @@ void testScare()
     std::printf("spread %.1f, scared %.1f, later %.1f\n", static_cast<double>(before), static_cast<double>(scattered), static_cast<double>(spread(world.flock)));
     CHECK(spread(world.flock) < 1.3f * before);
 
+    // A splash on the water below them: there is little room above, so they part to the sides.
+    const float calm = spread(world.flock);
+    const glm::vec3 center = middle(world.flock);
+    world.flock.scare({center.x, 0.0f, center.z}, 80.0f);
+    float widest = 0.0f;
+    for (int i = 0; i < 60 * 4; ++i) {
+        step(world);
+        checkBirds(world, terrain);
+        widest = std::max(widest, spread(world.flock));
+    }
+    std::printf("spread %.1f, after a splash below %.1f\n", static_cast<double>(calm), static_cast<double>(widest));
+    CHECK(widest > 1.5f * calm);
+
     // A machine gun next to them for a minute, once right on top of a bird.
     for (int i = 0; i < 60 * 60; ++i) {
         if (i % 5 == 0)

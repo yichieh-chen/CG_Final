@@ -4,7 +4,7 @@
 #include "world/Track.h"
 
 struct TrackMeshOptions {
-    float gauge = 5.0f;          // distance between the two rails
+    float gauge = 5.0f;          // distance between the two rails; the rail plane is the rail top
     float tieSpacing = 3.0f;     // arc length between ties
     float supportSpacing = 18.0f;
     float supportBaseY = -18.0f; // supports reach the sea floor
@@ -20,5 +20,6 @@ struct TrackMesh {
 };
 
 TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options = {});
-// Tunnel that follows the track between two arc lengths (wraps when end < begin).
+// Horseshoe tunnel that follows the track between two arc lengths (wraps when end < begin).
+// radius is the inner half-width; the floor is open.
 MeshData buildTunnel(const Track& track, float begin, float end, float radius);

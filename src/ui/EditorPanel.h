@@ -40,9 +40,9 @@ public:
         int particleCount;
 
         // Set by the panel for the application to carry out.
+        bool showBombs = false;
         bool frameTrack = false;
         bool lookAtShowcase = false;
-        bool showBombs = false;
         bool settingsChanged = false;
     };
     void draw(Targets& t);

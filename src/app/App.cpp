@@ -584,47 +584,17 @@ void App::frameTrack()
     m_camera.frameTop(lo, hi, size.x / size.y, panelShare());
 }
 
-void App::lookAtShowcase(float nearest)
+void App::lookAtShowcase()
 {
     constexpr float kYaw = 0.12f;
     constexpr float kTanHalfFov = 0.466f;
     const glm::vec2 size = windowSize();
     const float halfWidth = kTanHalfFov * size.x / size.y; // at distance 1
     const float covered = panelShare();
-    const float distance = std::max(1.2f * m_scene->showcase.halfWidth() / (halfWidth * (1.0f - covered)), nearest);
+    const float distance = std::max(1.2f * m_scene->showcase.halfWidth() / (halfWidth * (1.0f - covered)), 38.0f);
     const glm::vec3 right(std::cos(kYaw), 0.0f, -std::sin(kYaw));
     m_camera.setOrbit(Showcase::kCenter + glm::vec3(0.0f, 8.0f, 0.0f) - covered * halfWidth * distance * right, kYaw, 0.14f, distance);
     m_camera.mode = CameraMode::Orbit;
-}
-
-// The boss head of the showcase spits a salvo, as in the game.
-void App::showBombs()
-{
-    Scene& s = *m_scene;
-    s.showcase.settings.visible = true;
-    s.showcase.settings.creature = 1;
-    s.bombsToShow = InkBombs::kSalvo;
-    s.nextBombIn = 0.5f;
-    lookAtShowcase(66.0f); // the bombs fly high
-}
-
-void App::updateBombShow(float dt)
-{
-    Scene& s = *m_scene;
-    GameContext context = gameContext();
-    s.nextBombIn -= dt;
-    if (s.bombsToShow > 0 && s.nextBombIn <= 0.0f) {
-        s.nextBombIn = 0.27f;
-        const float direction = 0.55f * (static_cast<float>(--s.bombsToShow) - 2.5f);
-        const InkBombs::Place place{Showcase::kCenter + 24.0f * glm::vec3(std::sin(direction), 0.0f, std::cos(direction))};
-        s.shownBombs.throwAt(Showcase::kCenter + Showcase::kBossMouth, place, 2.7f);
-    }
-    bombview::playEvents(context, s.shownBombs.update(s.world, dt));
-    bombview::emitTrails(context, s.shownBombs, dt);
-    s.world.props.clear();
-    s.world.ink.clear();
-    bombview::addTargetRings(context, s.shownBombs);
-    ink::addBombs(s.world.ink, s.shownBombs);
 }
 
 // Runs inside an ImGui frame, whose input state it uses.
@@ -800,6 +770,37 @@ void App::updatePlayMode(float dt)
         s.particles.update(dt);
         emitSteam(dt);
     }
+}
+
+// The boss head of the showcase spits a salvo, as in the game.
+void App::showBombs()
+{
+    Scene& s = *m_scene;
+    s.showcase.settings.visible = true;
+    s.showcase.settings.creature = 1;
+    s.bombsToShow = InkBombs::kSalvo;
+    s.nextBombIn = 0.5f;
+    lookAtShowcase();
+    m_camera.zoom(-5.0f); // the bombs fly high
+}
+
+void App::updateBombShow(float dt)
+{
+    Scene& s = *m_scene;
+    GameContext context = gameContext();
+    s.nextBombIn -= dt;
+    if (s.bombsToShow > 0 && s.nextBombIn <= 0.0f) {
+        s.nextBombIn = 0.27f; // this and the flight are as in the game
+        const float direction = 0.55f * (static_cast<float>(--s.bombsToShow) - 2.5f);
+        const glm::vec3 beside = 24.0f * glm::vec3(std::sin(direction), 0.0f, std::cos(direction));
+        s.shownBombs.throwAt(Showcase::kCenter + Showcase::kBossMouth, {Showcase::kCenter + beside}, 2.7f);
+    }
+    bombview::playEvents(context, s.shownBombs.update(s.world, dt));
+    bombview::emitTrails(context, s.shownBombs, dt);
+    s.world.props.clear();
+    s.world.ink.clear();
+    bombview::addTargetRings(context, s.shownBombs);
+    ink::addBombs(s.world.ink, s.shownBombs);
 }
 
 void App::emitSteam(float dt)
@@ -980,10 +981,10 @@ void App::drawUi()
         }
         if (targets.frameTrack)
             frameTrack();
-        if (targets.lookAtShowcase)
-            lookAtShowcase();
         if (targets.showBombs)
             showBombs();
+        if (targets.lookAtShowcase)
+            lookAtShowcase();
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);

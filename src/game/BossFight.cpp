@@ -504,7 +504,7 @@ void BossFight::addInk(std::vector<Metaball>& ink, float time) const
     ink::addBombs(ink, m_logic.bombs());
     if (m_logic.attack() == BossLogic::Attack::Bombs && (state == State::Telegraph || state == State::Strike)) {
         const float progress = m_logic.stateProgress();
-        const float full = state == State::Telegraph ? glm::smoothstep(0.1f, 1.0f, progress) : 1.0f - 0.8f * progress;
+        const float full = state == State::Telegraph ? glm::smoothstep(0.0f, 0.65f, progress) : 1.0f - 0.8f * progress;
         ink::addMouthful(ink, glm::translate(head, glm::vec3(0.0f, 15.0f, 15.5f)), full, time);
     }
 }

@@ -509,14 +509,14 @@ MeshData targetRing()
     constexpr float kLine = 0.05f;
     const glm::vec3 white(1.0f), ink(0.02f);
     const auto band = [](float inner, float outer, float bottom, float top, const glm::vec3& color) {
-        return lathe({{inner, bottom}, {outer, bottom}, {outer, top}, {inner, top}, {inner, bottom}}, 48, color);
+        return lathe({{inner, bottom}, {outer, bottom}, {outer, top}, {inner, top}, {inner, bottom}}, 30, color);
     };
     MeshData mesh = band(0.82f, 1.0f, 0.0f, kHeight, white);
     mesh.append(band(0.82f - kLine, 1.0f + kLine, -kLine, 0.4f * kHeight, ink));
     for (int i = 0; i < 4; ++i) {
         const glm::mat4 turned = place(glm::vec3(0.0f), {0.0f, 90.0f * static_cast<float>(i), 0.0f});
-        mesh.append(bevelBox({0.055f, 0.5f * kHeight, 0.27f}, 0.01f, white), turned * place({0.0f, 0.5f * kHeight, 1.0f}));
-        mesh.append(bevelBox({0.055f + kLine, 0.25f * kHeight, 0.27f + kLine}, 0.01f, ink), turned * place({0.0f, 0.1f * kHeight, 1.0f}));
+        mesh.append(box({0.055f, 0.5f * kHeight, 0.27f}, white), turned * place({0.0f, 0.5f * kHeight, 1.0f}));
+        mesh.append(box({0.055f + kLine, 0.25f * kHeight, 0.27f + kLine}, ink), turned * place({0.0f, 0.1f * kHeight, 1.0f}));
     }
     return mesh;
 }

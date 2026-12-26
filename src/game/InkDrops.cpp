@@ -150,12 +150,12 @@ void addMouthful(std::vector<Metaball>& balls, const glm::mat4& mouth, float ful
     constexpr int kBubbles = 5;
     if (full <= 0.0f)
         return;
-    balls.push_back({glm::vec3(mouth[3]), 4.0f * full});
+    balls.push_back({glm::vec3(mouth[3]), 5.0f * full});
     for (int i = 0; i < kBubbles; ++i) {
         const float a = 1.2566f * static_cast<float>(i) + 5.0f * time;
         const float beat = std::sin(9.0f * time + 2.0f * static_cast<float>(i));
-        const glm::vec3 local(3.6f * std::cos(a), 1.6f * std::sin(a) + 0.8f * beat, 2.2f + 1.6f * beat);
-        balls.push_back({glm::vec3(mouth * glm::vec4(full * local, 1.0f)), (1.4f + 0.4f * beat) * full});
+        const glm::vec3 local(4.6f * std::cos(a), 2.4f * std::sin(a) + 0.8f * beat, 2.6f + 1.6f * beat);
+        balls.push_back({glm::vec3(mouth * glm::vec4(full * local, 1.0f)), (1.7f + 0.4f * beat) * full});
     }
 }
 

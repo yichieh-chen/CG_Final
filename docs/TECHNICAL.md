@@ -105,9 +105,9 @@
 | Something cool 3 | 從黃昏到暴風雨：雨、閃電和延遲的雷聲 | FROM DUSK TO STORM；`Storm`、`Strike now` | `src/world/Weather.cpp`、`src/render/Storm.cpp` | 14 |
 | Something cool 4 | 漩渦會拉住火車 | `Open a whirlpool`；海龍戰的第三階段 | `src/game/Vortex.cpp`、`src/game/VortexView.cpp` | 10、19 |
 | Something cool 5 | 自動播放的導覽，每一站會自己切換開關 | 在標題畫面按 T | `src/app/Tour.cpp`、`src/app/TourStops.cpp` | 21 |
-| Something cool 6 | 程式合成的音樂和音效，有混音和壓縮 | 進行遊戲 | `src/core/Synth*.cpp`、`src/app/Mixer.cpp` | 22 |
+| Something cool 6 | 程式合成的音樂和音效，有混音和限制器 | 進行遊戲 | `src/core/Synth*.cpp`、`src/app/Mixer.cpp` | 22 |
 | Something cool 7 | 不會翻轉的座標框架，一鍵插入垂直迴圈 | 載入 `sea_loop.txt`；`Insert loop` | `Track::rebuildUps`、`Track::insertLoop` | 3、5 |
-| Artistic points 1 | 統一的黃昏色盤，三種天氣 | GUIDED TOUR、FROM DUSK TO STORM | `style.glsl`、`sky.glsl` | 12 |
+| Artistic points 1 | 統一的色盤，三種天氣 | GUIDED TOUR、FROM DUSK TO STORM | `style.glsl`、`sky.glsl` | 12 |
 | Artistic points 2 | 漫畫的線條、網點和速度線 | DRAWN LIKE A COMIC | `post_outline.frag`、`style.glsl` | 12 |
 | Artistic points 3 | 自製的火車、海龍、海怪、飛魚和船 | GUIDED TOUR；`Showcase` | `src/core/Models*.cpp` | 16 |
 | Artistic points 4 | 漫畫風格的標題、介面和導覽字幕 | 標題畫面 | `src/ui/ComicStyle.cpp`、`src/game/HudCanvas.cpp` | |

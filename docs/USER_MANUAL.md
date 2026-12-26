@@ -227,6 +227,8 @@ cmake --build --preset release
 | 墨汁炸彈 | 2 | 海龍抓住鐵軌，一次吐出 6 顆。紅圈表示炸彈會落在哪裡。可以煞車、衝刺或把它們射掉。一顆命中扣 10 % 的血量。 |
 | 漩渦 | 3 | 漩渦會拉住火車。射破中間的心臟，或衝刺離開。 |
 
+表中扣除的血量是 `NORMAL` 難度的數值。
+
 ![墨汁炸彈：紅圈表示落點](images/bombs.jpg)
 
 ![大浪打斷軌道，把發亮的控制點拖回原位就能修復](images/broken-track.jpg)
@@ -343,9 +345,9 @@ cmake --build --preset release
 | --- | --- |
 | `Sunset`、`Dusk`、`Storm` | 切換傍晚、黃昏和暴風雨。天空、海面和光線會在 5 秒內慢慢改變。 |
 | `Moving clouds` | 雲會慢慢移動。 |
-| `Wind` | 棕櫚樹、草和旗子隨風擺動。 |
+| `Wind` | 棕櫚樹和旗子隨風擺動。 |
 | `Lighthouse beams` | 開關燈塔旋轉的光束。 |
-| `Boats and buoys` | 顯示或隱藏漁船、帆船和浮標。 |
+| `Boats and buoys` | 顯示或隱藏帆船和浮標。 |
 | `Rain` | 暴風雨時下雨。 |
 | `Lightning` | 開關閃電。這個設定會儲存。 |
 | `Strike now` | 立刻打一次閃電。只有暴風雨時可以使用。 |

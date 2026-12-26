@@ -15,6 +15,7 @@ struct WorldViewSettings {
     int hoveredPoint = -1;
     float minPointSize = 0.0f;       // radius of a control point per unit of distance: a minimum on screen
     bool hideTrain = false;          // while riding, the locomotive would block the view
+    bool onlooker = false;           // the camera watches the game from beside: no shell that flies past it may fill the picture
     bool adaptiveRails = true;
     bool samplePoints = false;       // where the curve is sampled for the rails
     bool compareSampling = false;    // the same number of points at even distances, with rails of their own

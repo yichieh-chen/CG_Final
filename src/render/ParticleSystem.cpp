@@ -94,7 +94,10 @@ void ParticleSystem::steamPuff(const glm::vec3& position, const glm::vec3& veloc
 void ParticleSystem::splash(const glm::vec3& position, float size)
 {
     const glm::vec3 surface(position.x, std::max(position.y, 0.05f), position.z);
-    for (int i = 0; i < 70; ++i) {
+    // A big splash is made of more drops, which grow less than the column does: otherwise they look like balls.
+    const float dropSize = std::sqrt(size);
+    const int drops = static_cast<int>(64.0f * dropSize);
+    for (int i = 0; i < drops; ++i) {
         Particle* p = spawn(Kind::Drop);
         if (!p)
             return;
@@ -108,9 +111,10 @@ void ParticleSystem::splash(const glm::vec3& position, float size)
         p->velocity = around * outward + glm::vec3(0.0f, upward, 0.0f);
         p->colorStart = p->colorEnd = i % 2 ? kWaterDrop : kFoam;
         p->life = 6.0f; // until it lands
-        p->radius = size * random(0.10f, 0.28f);
+        const float share = random(0.0f, 1.0f);
+        p->radius = dropSize * glm::mix(0.09f, 0.30f, share * share); // most of them are small
         p->gravity = kGravity;
-        p->reportsWaterHit = true;
+        p->reportsWaterHit = i < 70; // each ring on the water costs a pass of the simulation
     }
     for (int i = 0; i < 14; ++i) {
         Particle* p = spawn(Kind::Puff);
@@ -313,7 +317,7 @@ ParticleSystem::GpuParticle ParticleSystem::toGpu(const Particle& p)
         wobble = -1.0f;                                // tells the shader to draw a square
     } else if (p.kind == Kind::Drop) {
         radius *= std::min((1.0f - t) * 4.0f, 1.0f);
-        stretch = 0.03f * p.velocity;
+        stretch = 0.04f * p.velocity;
     } else {
         radius *= 1.0f - t * t;
         stretch = 0.06f * p.velocity;

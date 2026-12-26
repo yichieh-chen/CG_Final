@@ -572,7 +572,14 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         addBoats(world, settings);
 
     for (const Prop& prop : world.props) {
-        RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
+        glm::mat4 transform = prop.transform;
+        if (settings.onlooker && prop.model == ModelId::Bullet) {
+            const float size = glm::smoothstep(10.0f, 50.0f, glm::distance(settings.eye, glm::vec3(transform[3])));
+            if (size < 0.01f)
+                continue;
+            transform = glm::scale(transform, glm::vec3(size));
+        }
+        RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
         item.dissolve = prop.dissolve;
         item.rage = prop.model >= ModelId::BossHead && prop.model <= ModelId::BossBrow ? world.bossRage : 0.0f;
         item.creature = prop.model >= ModelId::SeaMonster && prop.model <= ModelId::BossBrow;

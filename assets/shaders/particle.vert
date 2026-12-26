@@ -14,6 +14,7 @@ flat out float vGlow;
 flat out vec3 vShape;
 flat out vec3 vAxisX;
 flat out vec3 vAxisY;
+flat out float vTail; // of a drop of water: 0 = round .. 1 = pointed behind
 
 void main()
 {
@@ -33,5 +34,6 @@ void main()
     vColor = aColor;
     vGlow = aStretchGlow.w;
     vShape = aShape;
+    vTail = aShape.y == 0.0 && aShape.z == 0.0 ? clamp(0.8 * streakLength / aPositionSize.w - 0.4, 0.0, 1.0) : 0.0;
     gl_Position = uProjection * center;
 }

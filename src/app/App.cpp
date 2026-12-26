@@ -1016,6 +1016,7 @@ WorldViewSettings App::editView(const PassView& camera, float height) const
     view.minPointSize = 2.0f * kMinPointPixels / (camera.projection[1][1] * height);
     view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride;
     view.samplePoints = m_view.samplePoints && !m_playing;
+    view.onlooker = m_playing && !m_chaseView;
     return view;
 }
 

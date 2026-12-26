@@ -10,6 +10,7 @@ flat in float vGlow;
 flat in vec3 vShape;
 flat in vec3 vAxisX;
 flat in vec3 vAxisY;
+flat in float vTail;
 
 layout(location = 0) out vec4 oColor; // premultiplied; alpha 0 adds light
 
@@ -30,7 +31,10 @@ float viewDistance(float depth)
 void main()
 {
     bool square = vShape.y < 0.0;
-    float r = square ? max(abs(vCorner.x), abs(vCorner.y)) : length(vCorner);
+    bool water = vShape.y == 0.0 && vShape.z == 0.0;
+    // A fast drop of water has a round front and a pointed tail.
+    vec2 p = vec2(vCorner.x, vCorner.y / pow(max(0.5 + 0.5 * vCorner.x, 0.001), vTail));
+    float r = square ? max(abs(p.x), abs(p.y)) : length(p);
     // A lumpy rim makes puffs look hand drawn.
     float angle = atan(vCorner.y, vCorner.x + 1e-6); // without the sum there is no angle in the very middle
     float rim = 1.0 - max(vShape.y, 0.0) * (0.5 + 0.5 * sin(angle * 5.0 + vShape.x * 40.0) * cos(angle * 3.0 - vShape.x * 17.0));
@@ -50,7 +54,9 @@ void main()
         discard;
 
     vec3 v = uOrtho ? uViewBack : normalize(uEye - vCenter);
-    vec3 n = normalize(vAxisX * vCorner.x + vAxisY * vCorner.y + uViewBack * sqrt(max(1.0 - d * d, 0.0)));
+    vec3 n = normalize(vAxisX * p.x + vAxisY * p.y + uViewBack * sqrt(max(1.0 - d * d, 0.0)));
+    if (water)
+        n = normalize(n + uSunDirection); // light goes through water, so only the far edge of a drop is dark
     vec3 lit = styleShade(vColor.rgb, n, v, uSunDirection, 1.0, gl_FragCoord.xy);
     if (vShape.y > 0.0) {
         // The lower part of a puff is a tone darker, with an edge of curls: in full light it would be a blank disc.

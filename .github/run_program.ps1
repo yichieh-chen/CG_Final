@@ -53,7 +53,7 @@ try {
             $file = Join-Path $folder "圖 $($name.Split('-')[1]).png"
             $colors = Test-Picture $file
             Copy-Item $file "$pictures\$name.png"
-            Write-Host "::notice title=$name::$report, $colors colors"
+            Write-Host "::notice title=${name}::$report, $colors colors"
         }
     }
 } finally {

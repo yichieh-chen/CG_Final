@@ -99,6 +99,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     m_boss.stop(context);
     prepareTrain(world);
     world.train.boost = 0.0f;
+    world.ink.clear(); // of the round before, or of the show in the editor
     world.gapBegin = world.gapEnd = 0.0f;
     world.weather.jumpTo(Weather::Mood::Dusk); // the lighthouses are lit
     m_title = true;

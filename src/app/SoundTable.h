@@ -27,7 +27,7 @@ struct SoundTraits {
 const SoundTraits& of(Sound sound);
 
 // Sounds that never stop. They fill the room, so they belong to the ambience.
-enum class Loop { Sea, Rain, Whirl, Count };
+enum class Loop { Sea, Rain, Whirl, Roller, Count };
 struct LoopTraits {
     synth::Buffer (*make)();
     float level; // as above, when the game asks for all of it

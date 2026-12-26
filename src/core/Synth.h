@@ -34,7 +34,8 @@ Buffer fanShot();   // one round of the machine gun with the spread shot
 // Seamless loops: waves and wind, rain on the sea, and rushing water.
 Buffer sea();
 Buffer rain();
-Buffer whirl(); // the open whirlpool
+Buffer whirl();  // the open whirlpool
+Buffer roller(); // the wall of water on its way
 
 // Interleaved stereo, 16 bit to keep half a minute per track small. Seamless loops:
 // the tails and the reverb of the last notes are already mixed into the start.

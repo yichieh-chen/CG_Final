@@ -1290,8 +1290,12 @@ void App::updateAudio()
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
     const Whirlpool& whirlpool = s.water.whirlpool;
-    const float away = glm::distance(view.eye, glm::vec3(whirlpool.center.x, 0.0f, whirlpool.center.y));
-    s.audio.setWhirlpool(m_playing && s.game.paused() ? 0.0f : whirlpool.strength * std::min(100.0f / (away + 1.0f), 1.0f));
+    const Water::Crest wave = s.water.bigWave({view.eye.x, view.eye.z});
+    const auto closeTo = [&](const glm::vec2& place, float reach) { // 1 up to that distance
+        return paused ? 0.0f : std::min(reach / (glm::distance(view.eye, glm::vec3(place.x, 0.0f, place.y)) + 1.0f), 1.0f);
+    };
+    s.audio.setWhirlpool(whirlpool.strength * closeTo(whirlpool.center, 100.0f));
+    s.audio.setBigWave(wave.stands * closeTo(wave.nearest, 45.0f));
     if (s.storm.thunder())
         s.audio.playAt(Sound::Thunder, *s.storm.thunder(), 1.4f); // its rolling has to pass the music
 }

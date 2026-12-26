@@ -34,6 +34,7 @@ constexpr LoopTraits kLoops[] = {
     {synth::sea, -14.5f},
     {synth::rain, -16.0f},
     {synth::whirl, -11.5f},
+    {synth::roller, -9.5f},
 };
 static_assert(sizeof(kLoops) / sizeof(kLoops[0]) == kLoopCount, "one entry per loop");
 

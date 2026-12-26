@@ -220,6 +220,11 @@ void Audio::setWhirlpool(float level)
     m_impl->setLoop(soundtable::Loop::Whirl, level);
 }
 
+void Audio::setBigWave(float level)
+{
+    m_impl->setLoop(soundtable::Loop::Roller, level);
+}
+
 void Audio::setMusic(Music music)
 {
     m_impl->mixer.music.store(static_cast<int>(music) - 1, std::memory_order_relaxed);

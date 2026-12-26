@@ -49,6 +49,7 @@ public:
     void setSea(float level);                                          // 0..1
     void setRain(float level);                                         // 0..1
     void setWhirlpool(float level);                                    // 0..1
+    void setBigWave(float level);                                      // 0..1
     enum class Music { None, Calm, Battle, Boss };
     void setMusic(Music music);                                        // changes on the next beat
     void setPaused(bool paused);                                       // the world waits in silence, the music goes on quietly

@@ -64,6 +64,12 @@ public:
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength, float reach = 90.0f);
     // How much that wall lifts something afloat: its shape without the small peaks of the crest.
     float bigWaveHeight(const glm::vec2& xz) const;
+    // The point of its crest next to a place, and how much of it stands: 0 when there is none, 1 between rising and breaking.
+    struct Crest {
+        glm::vec2 nearest{0.0f};
+        float stands = 0.0f;
+    };
+    Crest bigWave(const glm::vec2& xz) const;
 
     void calm(); // no ripples, no wall of water and no whirlpool
 

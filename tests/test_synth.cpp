@@ -298,6 +298,8 @@ Audio& silentMixer()
     audio.setTrain({0, 0, 0}, 0.0f);
     audio.setSea(0.0f);
     audio.setRain(0.0f);
+    audio.setWhirlpool(0.0f);
+    audio.setBigWave(0.0f);
     audio.setMusic(Audio::Music::None);
     pull(audio, 10.0f);
     CHECK(audio.activeVoices() == 0);
@@ -397,6 +399,10 @@ void testBalance()
     const float wheels = loudnessOf([](Audio& audio) { audio.setTrain({0, 0, -20}, 24.0f); }, 10.0f, 60.0f);
     CHECK(sea > -23.0f && sea < -16.0f);
     CHECK(rain > -24.0f && rain < -17.0f);
+    const float pool = loudnessOf([](Audio& audio) { audio.setWhirlpool(1.0f); }, 10.0f, 60.0f);
+    const float wave = loudnessOf([](Audio& audio) { audio.setBigWave(1.0f); }, 8.0f, 60.0f);
+    CHECK(pool > sea && pool < -11.0f);
+    CHECK(wave > pool && wave < -9.0f);
     CHECK(wheels > -24.0f && wheels < -17.0f);
 }
 
@@ -586,6 +592,8 @@ int main()
     testMusic();
     testLoop(synth::sea());
     testLoop(synth::rain());
+    testLoop(synth::whirl());
+    testLoop(synth::roller());
     testThunder();
     testTrain();
     testLimiter();

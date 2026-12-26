@@ -140,6 +140,30 @@ Buffer whirl()
     return buffer;
 }
 
+// Tons of water that tumble over and over: a rumble one feels more than hears, and foam that hisses on top of each turn.
+Buffer roller()
+{
+    constexpr float kLength = 6.0f;
+    Buffer buffer = silence(kLength + 1.0f);
+    Rng rng(45);
+    Filter depth;
+    Filter body;
+    Filter foam;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float turn = 2.0f * kPi * timeOf(i) / kLength; // whole cycles per loop
+        const float tumble = 0.6f * std::sin(8.0f * turn) + 0.4f * std::sin(13.0f * turn + 1.0f);
+        const float over = std::max(0.6f * std::sin(8.0f * turn - 1.1f) + 0.4f * std::sin(13.0f * turn - 0.1f), 0.0f); // follows it
+        const float x = noise(rng);
+        buffer[i] = (2.2f + 0.5f * tumble) * depth.step(x, 62.0f, 0.9f).low + (0.8f + 0.35f * tumble) * body.step(x, 230.0f + 70.0f * tumble, 0.8f).band
+            + (0.10f + 0.22f * over) * foam.step(x, 2100.0f + 900.0f * over, 0.7f).band;
+    }
+    foldLoop(buffer, static_cast<std::size_t>(toFrames(kLength)));
+    for (int i = 0; i < 16; ++i)
+        addGulp(buffer, rng, kLength * (static_cast<float>(i) + 0.7f * rng.uniform()) / 16.0f, rng.range(0.06f, 0.18f));
+    setLoudness(buffer, 0.085f);
+    return buffer;
+}
+
 // A rush of air that carries a run of bells up over two octaves; the last three stay as a chord.
 Buffer powerUp()
 {

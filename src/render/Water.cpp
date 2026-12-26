@@ -343,6 +343,16 @@ float Water::bigWaveHeight(const glm::vec2& xz) const
     return wall.drawnHeight() * std::exp(-across * across - along * along * along * along);
 }
 
+Water::Crest Water::bigWave(const glm::vec2& xz) const
+{
+    const Impl::Wall& wall = m_impl->wall;
+    if (wall.width == 0.0f || !settings.waveEquation)
+        return {};
+    const glm::vec2 side(-wall.direction.y, wall.direction.x);
+    const float along = glm::clamp(glm::dot(xz - wall.crest, side), -WaterSim::kCrestHalfLength, WaterSim::kCrestHalfLength);
+    return {wall.crest + along * side, wall.stands()};
+}
+
 void Water::calm()
 {
     m_impl->ripples.calm();

@@ -4,6 +4,7 @@
 #include "game/SeaTrainRules.h"
 
 #include <optional>
+#include <string>
 #include <vector>
 
 struct ImDrawList;
@@ -16,6 +17,13 @@ public:
         glm::vec3 position{0.0f};
         int points = 0;
         float age = 0.0f;
+    };
+    // Something that has just happened, in large letters.
+    struct Callout {
+        std::string text;
+        std::string detail;
+        bool reward = false;
+        float age = 1e3f; // seconds; it disappears after kCalloutLife
     };
     struct State {
         State(const SeaTrainRules& r, const PassView& v, const std::vector<Popup>& p) : rules(r), view(v), popups(p) {}
@@ -31,6 +39,7 @@ public:
         float hitMarker = 0.0f;   // 1 right after a hit
         float damageFlash = 0.0f; // 1 right after damage
         float time = 0.0f;
+        const Callout* callout = nullptr;
         const BestScores* best = nullptr;
         bool newBest = false;
         bool title = false;
@@ -39,6 +48,7 @@ public:
     enum class Action { None, Start, Restart, Resume, Title, Leave, Quit };
 
     static constexpr float kPopupLife = 1.2f;
+    static constexpr float kCalloutLife = 2.6f;
 
     // difficulty is the choice on the title, which the player changes there.
     Action draw(const State& state, Difficulty& difficulty, float width, float height);
@@ -51,6 +61,8 @@ private:
     void drawPopups(const Canvas& c, const State& state) const;
     void drawStatus(const Canvas& c, const State& state) const;
     void drawBanner(const Canvas& c, const State& state) const;
+    void drawSchools(const Canvas& c, const SeaTrainRules& rules) const;
+    void drawCallout(const Canvas& c, const State& state) const;
     void drawCrosshair(const Canvas& c, const State& state) const;
     Action drawTitle(const Canvas& c, const State& state, Difficulty& difficulty) const;
     Action drawResults(const Canvas& c, const State& state) const;

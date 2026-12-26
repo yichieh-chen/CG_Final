@@ -14,6 +14,7 @@ const glm::vec3 kSteam(1.0f, 0.80f, 0.68f);
 const glm::vec3 kWaterDrop(1.0f, 0.62f, 0.42f);
 const glm::vec3 kFoam(1.0f, 0.86f, 0.70f);
 const glm::vec3 kFire(3.2f, 1.35f, 0.25f);
+const glm::vec3 kDanger(3.0f, 0.42f, 0.22f);
 const glm::vec3 kSmoke(0.16f, 0.07f, 0.17f);
 const glm::vec3 kSpark(4.0f, 2.2f, 0.7f);
 
@@ -125,6 +126,46 @@ void ParticleSystem::splash(const glm::vec3& position, float size)
         p->drag = 3.0f;
         p->gravity = 3.0f;
     }
+}
+
+void ParticleSystem::spray(const glm::vec3& position, const glm::vec3& velocity, int count)
+{
+    for (int i = 0; i < count; ++i) {
+        Particle* p = spawn(Kind::Drop);
+        if (!p)
+            return;
+        p->position = position + 0.8f * randomInSphere();
+        p->velocity = velocity + 1.5f * randomInSphere();
+        p->colorStart = p->colorEnd = i % 2 ? kWaterDrop : kFoam;
+        p->life = 6.0f; // until it lands
+        p->radius = random(0.16f, 0.36f);
+        p->gravity = kGravity;
+        p->reportsWaterHit = true;
+    }
+}
+
+void ParticleSystem::foam(const glm::vec3& position, float size)
+{
+    Particle* p = spawn(Kind::Puff);
+    if (!p)
+        return;
+    p->position = position + size * glm::vec3(random(-1.0f, 1.0f), 0.0f, random(-1.0f, 1.0f));
+    p->colorStart = p->colorEnd = kFoam;
+    p->life = random(0.4f, 1.1f);
+    p->radius = size * random(0.4f, 1.2f);
+}
+
+void ParticleSystem::trail(const glm::vec3& position, float size)
+{
+    Particle* p = spawn(Kind::Puff);
+    if (!p)
+        return;
+    p->position = position + 0.2f * size * randomInSphere();
+    p->colorStart = kDanger;
+    p->colorEnd = 0.45f * kDanger;
+    p->glow = 1.0f;
+    p->life = 0.8f;
+    p->radius = size * random(0.8f, 1.2f);
 }
 
 void ParticleSystem::explosion(const glm::vec3& position, float size)

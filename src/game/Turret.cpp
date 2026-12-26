@@ -45,6 +45,11 @@ Solution intercept(const glm::vec3& from, const Motion& target)
     return best;
 }
 
+Motion toss(const glm::vec3& from, const glm::vec3& to, float time, float gravity)
+{
+    return {from, (to - from) / time + glm::vec3(0.0f, 0.5f * gravity * time, 0.0f), gravity};
+}
+
 } // namespace ballistics
 
 namespace {
@@ -91,6 +96,12 @@ float Turret::minPitch(float yaw)
         }
     }
     return lowest;
+}
+
+bool Turret::clearsRoof(const glm::mat4& car, const glm::vec3& worldDirection, float tolerance)
+{
+    const glm::vec3 local = glm::transpose(glm::mat3(car)) * worldDirection;
+    return std::asin(glm::clamp(local.y, -1.0f, 1.0f)) >= minPitch(std::atan2(local.x, local.z)) - tolerance;
 }
 
 void Turret::turnTowards(const glm::mat4& car, const glm::vec3& worldDirection, float dt)

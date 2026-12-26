@@ -10,14 +10,14 @@ class ParticleSystem;
 
 struct ShowcaseSettings {
     bool visible = false;
-    int creature = 0;            // 0 = sea monster, 1 = boss head
+    int creature = 0;            // 0 = sea monster, 1 = boss head, 2 = flying fish
     bool compareLevels = false;  // all four subdivision levels side by side
     bool wireframe = false;
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
 };
 
-// Creatures of the game on stone stands in the sea, so that their subdivision and the pixel
-// shatter can be shown in the editor.
+// Creatures of the game on stone stands in the sea, so that their subdivision, the pixel shatter
+// and the beating wings of the flying fish can be shown in the editor.
 class Showcase {
 public:
     static constexpr int kLevels = 4; // 0..3
@@ -45,14 +45,20 @@ private:
         glm::vec3 stand;
         int level;
     };
-    std::vector<Exhibit> exhibits(int level) const;
-    void load(int creature, int level);
-
     struct CreatureMesh {
         Mesh surface;
         Mesh edges; // the same shape in white, for the wireframe
     };
+    bool isFish() const { return settings.creature == 2; }
+    std::vector<Exhibit> exhibits(int level) const;
+    const CreatureMesh& load(int level);
+    void addFish(RenderList& items, const glm::mat4& stand);
+    void add(RenderList& items, const CreatureMesh& mesh, const glm::mat4& model) const;
+
     std::array<std::array<CreatureMesh, kLevels>, 2> m_creatures;
+    CreatureMesh m_fish;
+    CreatureMesh m_fishWing;
     Mesh m_stand;
+    float m_time = 0.0f;         // for the wings
     float m_shatterTime = -1.0f; // negative = not running
 };

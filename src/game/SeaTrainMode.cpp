@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/FishView.h"
 #include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -87,6 +88,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_rules.start(world, ++m_round, m_difficulty);
     m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
     m_popups.clear();
+    m_callout = {};
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
@@ -178,6 +180,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
         p.age += dt;
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const SeaTrainHud::Popup& p) { return p.age >= SeaTrainHud::kPopupLife; }), m_popups.end());
 
+    m_callout.age += dt;
     playEvents(context);
     emitTrails(context);
     addProps(world);
@@ -251,10 +254,10 @@ void SeaTrainMode::playEvents(GameContext& context)
 
     for (const SeaTrainRules::Event& event : m_rules.takeEvents()) {
         const glm::vec3& p = event.position;
-        if (event.points > 0)
+        if (event.points > 0 && event.type != Type::SchoolBeaten)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
         if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
-            || event.type == Type::TrainHit)
+            || event.type == Type::FishShot || event.type == Type::TrainHit)
             context.world.flock.scare(p);
         switch (event.type) {
         case Type::ActStarted:
@@ -347,6 +350,30 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_damageFlash = 1.0f;
             audio.playAt(Sound::Explosion, p);
             break;
+        case Type::SchoolCame:
+            m_callout = {"FLYING FISH!", "One bullet each. Shoot all six for a bonus!", false, 0.0f};
+            break;
+        case Type::FishLeapt:
+            fishview::leap(context, p, event.direction);
+            break;
+        case Type::FishDived:
+            fishview::dive(context, p);
+            break;
+        case Type::FishShot:
+            fishview::burst(context, p);
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::Explosion, p, 0.35f);
+            break;
+        case Type::FishHitTrain:
+            fishview::burst(context, p);
+            particles.splash(p, 0.8f);
+            m_damageFlash = std::max(m_damageFlash, 0.5f);
+            audio.playAt(Sound::Explosion, p, 0.6f);
+            break;
+        case Type::SchoolBeaten:
+            m_callout = {"WHOLE SCHOOL!", "+" + std::to_string(event.points), true, 0.0f};
+            audio.play(Sound::PowerUp);
+            break;
         case Type::Dash:
             audio.play(Sound::Whistle, 0.8f);
             break;
@@ -380,6 +407,8 @@ void SeaTrainMode::emitTrails(GameContext& context)
         for (const SeaTrainRules::Projectile& ink : m_rules.ink())
             particles.shatter(ink.motion.position, 0.8f, 1, kInkColor);
     }
+    for (const FishSchool& school : m_rules.schools())
+        fishview::emitTrails(context, school, m_step);
     for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
         if (monster.state == SeaTrainRules::Monster::State::Dying && monster.dissolve < 0.85f)
             particles.shatter(monster.center() - glm::vec3(0.0f, 2.0f, 0.0f), 0.8f * SeaTrainRules::kMonsterRadius, 9, kMonsterColor);
@@ -449,6 +478,9 @@ void SeaTrainMode::addProps(World& world) const
         add(ModelId::Treasure, glm::scale(m, glm::vec3(std::max(grow, 0.01f))));
     }
 
+    for (const FishSchool& school : m_rules.schools())
+        fishview::addProps(world, school);
+
     for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
         using State = SeaTrainRules::Monster::State;
         const bool angry = monster.state == State::Telegraph;
@@ -477,6 +509,7 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
     state.hitMarker = m_hitMarker;
     state.damageFlash = m_damageFlash;
     state.time = m_time;
+    state.callout = &m_callout;
     state.best = &m_best;
     state.newBest = m_newBest;
     state.title = m_title;

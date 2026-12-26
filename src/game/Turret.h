@@ -24,7 +24,14 @@ struct Motion {
     float gravity = 0.0f;
 
     glm::vec3 at(float t) const { return position + velocity * t - glm::vec3(0.0f, 0.5f * gravity * t * t, 0.0f); }
+    void advance(float dt)
+    {
+        position = at(dt);
+        velocity.y -= gravity * dt;
+    }
 };
+// Reaches a point after the given time.
+Motion toss(const glm::vec3& from, const glm::vec3& to, float time, float gravity);
 // Aims ahead of a moving target. Out of range gives the direction of the longest shot.
 Solution intercept(const glm::vec3& from, const Motion& target);
 
@@ -40,6 +47,7 @@ public:
 
     // Lowest pitch at which the barrel clears the roof and the cupola of the caboose.
     static float minPitch(float yaw);
+    static bool clearsRoof(const glm::mat4& car, const glm::vec3& worldDirection, float tolerance = 0.0f);
 
     void reset() { *this = Turret(); }
     void turnTowards(const glm::mat4& car, const glm::vec3& worldDirection, float dt);

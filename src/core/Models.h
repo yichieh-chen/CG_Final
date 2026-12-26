@@ -205,6 +205,8 @@ MeshData sailboat();                               // waterline at y = 0
 constexpr glm::vec3 kFishWing{0.45f, 0.2f, 0.3f};  // on the body
 MeshData flyingFish();
 MeshData flyingFishWing();
+// Where a wing is on the body: side is -1 or 1, raise an angle, fold turns it back from 0 to 1 (along the body).
+glm::mat4 fishWingPose(float side, float raise, float fold);
 // Bonuses that float on the sea, about as large as treasure(), standing on y = 0.
 MeshData repairKit();
 MeshData spreadShot();

@@ -276,10 +276,13 @@ int partsInBuildings(const Built& built, const Islands& islands)
         const Earthworks& works = built.works[i];
         const models::TunnelShape& shape = works.shape();
         const glm::mat4 place = glm::translate(glm::mat4(1.0f), islands.sites[i].position);
+        unsigned seed = 11u + 101u * static_cast<unsigned>(i); // as in WorldRenderer::rebuildGround()
         for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
             add(models::whaleBones(shape, works.ribs(tunnel)), place);
-            for (const Earthworks::Portal& portal : tunnel.portals)
-                add(models::tunnelPortal(shape, portal.roll, [&](float x) { return works.groundBefore(portal, x); }, 11u), place * portal.matrix());
+            for (const Earthworks::Portal& portal : tunnel.portals) {
+                add(models::tunnelPortal(shape, portal.roll, [&](float x, float z) { return works.groundAround(portal, x, z); }, seed), place * portal.matrix());
+                seed += 17u;
+            }
             for (const glm::mat4& section : works.sections(tunnel)) {
                 const glm::mat4 m = place * section;
                 buildings.push_back({glm::vec3(m * glm::vec4(0.0f, 4.0f, 0.0f, 1.0f)),

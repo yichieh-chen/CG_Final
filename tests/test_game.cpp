@@ -26,6 +26,8 @@ struct Round {
     int treasures = 0;
     int risen = 0;
     int trainHits = 0;
+    int schools = 0;
+    int fish = 0;
     char rank = ' ';
     float actSeconds[SeaTrainRules::kActs] = {};
 };
@@ -84,6 +86,7 @@ Round play(const std::string& trackFile, int cars, Player player, std::uint32_t 
         for (const SeaTrainRules::Event& event : rules.takeEvents()) {
             round.trainHits += event.type == Type::TrainHit;
             round.risen += event.type == Type::MonsterRose;
+            round.schools += event.type == Type::SchoolCame;
         }
         if (rules.act() != Act::Results)
             round.actSeconds[static_cast<int>(rules.act())] += kDt;
@@ -102,6 +105,7 @@ Round play(const std::string& trackFile, int cars, Player player, std::uint32_t 
     round.health = rules.health();
     round.beaten = rules.monstersBeaten();
     round.treasures = rules.treasuresTaken();
+    round.fish = rules.fishShot();
     round.rank = rules.rank();
 
     // The result screen keeps running without trouble.
@@ -115,10 +119,10 @@ Round play(const std::string& trackFile, int cars, Player player, std::uint32_t 
 
 void report(const std::string& name, int cars, const char* player, const Round& r)
 {
-    std::printf("%-11s %d cars %-4s: %s %c %6d pts, %3.0f s (%2.0f %2.0f %2.0f), accuracy %.2f, health %.2f, monsters %d/%d, treasure %d, hits taken %d\n",
+    std::printf("%-11s %d cars %-4s: %s %c %6d pts, %3.0f s (%2.0f %2.0f %2.0f), accuracy %.2f, health %.2f, monsters %d/%d, fish %d in %d schools, treasure %d, hits taken %d\n",
                 name.c_str(), cars, player, r.outcome == Outcome::Won ? "won " : r.outcome == Outcome::Lost ? "lost" : "esc.", r.rank, r.score,
                 static_cast<double>(r.seconds), static_cast<double>(r.actSeconds[0]), static_cast<double>(r.actSeconds[1]), static_cast<double>(r.actSeconds[2]),
-                static_cast<double>(r.accuracy), static_cast<double>(r.health), r.beaten, r.risen, r.treasures, r.trainHits);
+                static_cast<double>(r.accuracy), static_cast<double>(r.health), r.beaten, r.risen, r.fish, r.schools, r.treasures, r.trainHits);
 }
 
 void testRounds()
@@ -130,13 +134,14 @@ void testRounds()
             CHECK(bot.outcome == Outcome::Won);
             CHECK(bot.seconds > 45.0f && bot.seconds < 200.0f);
             CHECK(bot.accuracy > 0.4f && bot.score > 5000);
-            CHECK(bot.beaten >= 5 && bot.treasures >= 5);
+            CHECK(bot.schools == Waves::kSchools && bot.risen > Waves::kMonsters / 2);
+            CHECK(bot.beaten >= 1 && bot.beaten + bot.fish >= 6 && bot.treasures >= 5);
 
             const Round idle = play(name, cars, Player::Idle, 1);
             report(name, cars, "idle", idle);
             CHECK(idle.outcome != Outcome::Won);
             CHECK(idle.seconds > 40.0f && idle.seconds < 250.0f);
-            CHECK(idle.trainHits > 0 && idle.beaten == 0);
+            CHECK(idle.trainHits > 0 && idle.beaten == 0 && idle.fish == 0);
             CHECK(idle.score < bot.score / 2);
         }
     }

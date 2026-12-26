@@ -22,7 +22,6 @@ constexpr float kTreasureRadius = 5.0f;
 constexpr float kFarAim = 320.0f;
 
 constexpr float kTreasureActTime = 34.0f;
-constexpr float kMonsterActTime = 65.0f;
 constexpr float kBossActTime = 130.0f;
 
 constexpr float kRiseTime = 1.3f;
@@ -30,12 +29,13 @@ constexpr float kRiseDepth = 18.0f;
 constexpr float kTelegraphTime = 1.0f;
 constexpr float kDissolveTime = 1.2f;
 constexpr float kLeaveTime = 1.4f;
-constexpr float kMonsterStay = 24.0f;
+constexpr float kMonsterStay = 16.0f;
 constexpr float kLoseSight = 185.0f;
 constexpr float kInkGravity = 16.0f;
 
 constexpr float kInkDamage = 0.08f; // shares of the train's health on Normal
 constexpr float kBombDamage = 0.1f;
+constexpr float kFishDamage = 0.03f;
 constexpr float kFallDamage = 0.2f;
 constexpr float kRailRepair = 0.05f;
 constexpr float kComboTime = 6.0f;
@@ -59,12 +59,6 @@ float segmentDistance(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b
 template <class T, class F> void eraseIf(std::vector<T>& items, const F& test)
 {
     items.erase(std::remove_if(items.begin(), items.end(), test), items.end());
-}
-
-void fly(ballistics::Motion& motion, float dt)
-{
-    motion.position = motion.at(dt);
-    motion.velocity.y -= motion.gravity * dt;
 }
 
 // From a to b along the track, in (-length/2, length/2].
@@ -100,17 +94,19 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_shells.clear();
     m_ink.clear();
     m_threats.clear();
+    m_schools.clear();
     m_events.clear();
     m_outcome = Outcome::Lost;
     m_roundTime = m_endingIn = 0.0f;
     m_health = m_energy = 1.0f;
     m_dashing = false;
     m_reload = 0.0f;
-    m_score = m_combo = m_shotsFired = m_shotsHit = m_treasuresTaken = m_monstersBeaten = 0;
+    m_score = m_combo = m_shotsFired = m_shotsHit = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
     m_comboLeft = 0.0f;
-    m_nextId = m_seaTreasuresAdded = m_monstersAdded = 0;
+    m_nextId = m_seaTreasuresAdded = 0;
     m_nextSeaTreasure = 0.0f;
     m_nextRailTreasure = 2.5f;
+    m_schoolSide = m_rng.uniform() < 0.5f ? -1.0f : 1.0f;
 
     world.train.cruiseSpeed = kCruiseSpeed;
     world.train.boost = 0.0f;
@@ -145,7 +141,9 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
     updateGun(world, input, boss, dt);
     updateShells(boss, dt);
     updateTreasures(world, water, dt);
+    updateWaves(world, dt);
     updateMonsters(world, water, dt);
+    updateFish(world, water, dt);
     updateInk(dt);
     updateAct(world, boss, dt);
 }
@@ -205,12 +203,12 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
     if (boss.center && best.motion.position == *boss.center)
         best.motion.position = aim.at(nearest); // it is large: shoot the part the player points at
 
-    // Ink is small and fast, so it wins over what is behind it and gets a wider margin.
+    // What flies is small and fast, so it wins over what is behind it and gets a wider margin.
     float closest = 1.0f;
-    const auto considerFlying = [&](const ballistics::Motion& motion) {
+    const auto considerFlying = [&](const ballistics::Motion& motion, float margin) {
         const glm::vec3 d = motion.position - aim.origin;
         const float along = glm::dot(d, aim.direction);
-        const float offset = glm::length(d - along * aim.direction) / (3.0f + 0.04f * along);
+        const float offset = glm::length(d - along * aim.direction) / (margin + 0.04f * along);
         if (along > 0.0f && offset < closest) {
             closest = offset;
             best.motion = motion;
@@ -218,9 +216,16 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
         }
     };
     for (const Projectile& ink : m_ink)
-        considerFlying(ink.motion);
+        considerFlying(ink.motion, 3.0f);
     for (const ballistics::Motion& threat : boss.threats)
-        considerFlying(threat);
+        considerFlying(threat, 3.0f);
+    for (const FishSchool& school : m_schools) {
+        for (const FishSchool::Fish& fish : school.fish()) {
+            const float flight = glm::distance(fish.motion.position, Turret::pivot(gunCar())) / ballistics::kShellSpeed;
+            if (fish.inAir() && fish.motion.at(flight).y > kWaterLevel) // it will not have dived before the bullet arrives
+                considerFlying(fish.motion, 4.0f);
+        }
+    }
     return best;
 }
 
@@ -232,8 +237,7 @@ void SeaTrainRules::updateGun(const World& world, const GameInput& input, const 
     m_turret.turnTowards(car, shot.direction, dt);
     m_locked = target.locked;
     m_onTarget = glm::dot(m_turret.direction(car), shot.direction) > 0.9998f;
-    const glm::vec3 local = glm::transpose(glm::mat3(car)) * shot.direction;
-    m_tooLow = std::asin(glm::clamp(local.y, -1.0f, 1.0f)) < Turret::minPitch(std::atan2(local.x, local.z)) - 0.02f;
+    m_tooLow = !Turret::clearsRoof(car, shot.direction, 0.02f);
 
     m_reload -= dt;
     const bool wanted = (input.fire || input.firePressed) && !input.mouseOverUi && !boss.holdFire;
@@ -257,10 +261,7 @@ bool SeaTrainRules::canPointAt(const glm::vec3& target) const
     const glm::mat4& car = gunCar();
     const glm::vec3 pivot = Turret::pivot(car);
     const auto shot = ballistics::solve(pivot, target);
-    if (!shot)
-        return false;
-    const glm::vec3 local = glm::transpose(glm::mat3(car)) * shot->direction;
-    if (std::asin(glm::clamp(local.y, -1.0f, 1.0f)) < Turret::minPitch(std::atan2(local.x, local.z)))
+    if (!shot || !Turret::clearsRoof(car, shot->direction))
         return false;
     ballistics::Motion path{pivot, ballistics::kShellSpeed * shot->direction, ballistics::kShellGravity};
     constexpr int kSteps = 16;
@@ -276,7 +277,7 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
     eraseIf(m_shells, [&](Projectile& shell) {
         const glm::vec3 before = shell.motion.position;
         const glm::vec3 velocity = shell.motion.velocity;
-        fly(shell.motion, dt);
+        shell.motion.advance(dt);
         shell.age += dt;
         const glm::vec3 now = shell.motion.position;
 
@@ -288,6 +289,10 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
                 m_ink.erase(m_ink.begin() + static_cast<std::ptrdiff_t>(i));
                 return true;
             }
+        }
+        if (shootFish(before, now)) {
+            ++m_shotsHit;
+            return true;
         }
         for (Monster& monster : m_monsters) {
             if (monster.alive() && segmentDistance(monster.center(), before, now) < kMonsterRadius) {
@@ -341,6 +346,24 @@ void SeaTrainRules::hitMonster(Monster& monster, const glm::vec3& shellVelocity)
     monster.timer = 0.0f;
     ++m_monstersBeaten;
     award(Event::Type::MonsterBeaten, monster.center(), 300, direction);
+}
+
+bool SeaTrainRules::shootFish(const glm::vec3& from, const glm::vec3& to)
+{
+    for (FishSchool& school : m_schools) {
+        for (size_t i = 0; i < school.fish().size(); ++i) {
+            const FishSchool::Fish& fish = school.fish()[i];
+            if (!fish.inAir() || segmentDistance(fish.motion.position, from, to) > FishSchool::kHitRadius)
+                continue;
+            school.remove(i, true);
+            ++m_fishShot;
+            award(Event::Type::FishShot, fish.motion.position, 75, fish.motion.velocity);
+            if (school.shot() == FishSchool::kFish)
+                award(Event::Type::SchoolBeaten, fish.motion.position, 500);
+            return true;
+        }
+    }
+    return false;
 }
 
 // A place in open water beside the track ahead, which the gun can see from the
@@ -438,28 +461,38 @@ void SeaTrainRules::updateTreasures(const World& world, const WaterSettings& wat
     });
 }
 
+void SeaTrainRules::updateWaves(const World& world, float dt)
+{
+    if (m_act != Act::Monsters || ending())
+        return;
+    const auto alive = std::count_if(m_monsters.begin(), m_monsters.end(), [](const Monster& m) { return m.alive(); });
+    const Waves::Call call = m_waves.step(dt, static_cast<int>(alive), static_cast<int>(m_schools.size()));
+    if (call == Waves::Call::Monster && !addMonster(world))
+        m_waves.postpone(call);
+    if (call == Waves::Call::School) {
+        m_schools.emplace_back(m_rng.next(), 2, m_schoolSide);
+        m_schoolSide = -m_schoolSide;
+    }
+}
+
+bool SeaTrainRules::addMonster(const World& world)
+{
+    const auto spot = findSeaSpot(world, 36.0f, 68.0f);
+    if (!spot)
+        return false;
+    Monster monster;
+    monster.id = m_nextId++;
+    monster.position = *spot;
+    monster.health = settings().monsterHealth;
+    monster.attackIn = settings().attackPause * m_rng.range(0.8f, 1.8f);
+    monster.yaw = yawTowards(monster.position, Turret::pivot(gunCar()));
+    m_monsters.push_back(monster);
+    m_events.push_back({Event::Type::MonsterRose, monster.position});
+    return true;
+}
+
 void SeaTrainRules::updateMonsters(const World& world, const WaterSettings& water, float dt)
 {
-    m_nextMonster -= dt;
-    const auto alive = std::count_if(m_monsters.begin(), m_monsters.end(), [](const Monster& m) { return m.alive(); });
-    const auto limit = m_monstersAdded < 3 ? 2 : 3;
-    if (m_act == Act::Monsters && !ending() && m_monstersAdded < kMonsters && alive < limit && m_nextMonster <= 0.0f) {
-        if (const auto spot = findSeaSpot(world, 36.0f, 68.0f)) {
-            Monster monster;
-            monster.id = m_nextId++;
-            monster.position = *spot;
-            monster.health = settings().monsterHealth;
-            monster.attackIn = settings().attackPause * m_rng.range(0.8f, 1.8f);
-            monster.yaw = yawTowards(monster.position, Turret::pivot(gunCar()));
-            m_monsters.push_back(monster);
-            ++m_monstersAdded;
-            m_nextMonster = 1.6f;
-            m_events.push_back({Event::Type::MonsterRose, monster.position});
-        } else {
-            m_nextMonster = 0.3f;
-        }
-    }
-
     const glm::vec3 gun = Turret::pivot(gunCar());
     eraseIf(m_monsters, [&](Monster& monster) {
         using State = Monster::State;
@@ -531,26 +564,56 @@ void SeaTrainRules::throwInk(const World& world, Monster& monster)
     const float s = world.train.position() - 3.0f - car * kCarPitch;
     const float time = glm::clamp(glm::distance(from, world.track.frameAt(s).position) / 42.0f, 1.7f, 3.4f) / settings().inkSpeed;
     const Frame goal = world.track.frameAt(s + world.train.speed() * time);
-    const glm::vec3 to = goal.position + 4.0f * goal.up;
-    const glm::vec3 velocity = (to - from) / time + glm::vec3(0.0f, 0.5f * kInkGravity * time, 0.0f);
-    m_ink.push_back({{from, velocity, kInkGravity}, 0.0f});
+    const ballistics::Motion flight = ballistics::toss(from, goal.position + 4.0f * goal.up, time, kInkGravity);
+    m_ink.push_back({flight, 0.0f});
     monster.tilt = 0.3f;
-    m_events.push_back({Event::Type::InkThrown, from, glm::normalize(velocity)});
+    m_events.push_back({Event::Type::InkThrown, from, glm::normalize(flight.velocity)});
+}
+
+bool SeaTrainRules::touchesTrain(const glm::vec3& position, float radius) const
+{
+    constexpr float kHalfWidth = 3.3f;
+    return std::any_of(m_cars.begin(), m_cars.end(), [&](const TrainCarPose& car) {
+        const glm::vec3 half = 4.0f * glm::vec3(car.body[2]);
+        return segmentDistance(position, car.center - half, car.center + half) < kHalfWidth + radius;
+    });
+}
+
+void SeaTrainRules::updateFish(const World& world, const WaterSettings& water, float dt)
+{
+    constexpr float kBodyRadius = 1.5f;
+    eraseIf(m_schools, [&](FishSchool& school) {
+        const bool there = school.coming();
+        school.step(world, water, m_terrain, dt);
+        if (school.coming() && !there)
+            m_events.push_back({Event::Type::SchoolCame, school.stage()});
+        for (const FishSchool::Splash& splash : school.splashes())
+            m_events.push_back({splash.leaving ? Event::Type::FishLeapt : Event::Type::FishDived, splash.motion.position, splash.motion.velocity});
+        for (size_t i = 0; i < school.fish().size(); ++i) {
+            const FishSchool::Fish& fish = school.fish()[i];
+            if (fish.state != FishSchool::Fish::State::Attacking)
+                continue;
+            const glm::vec3 p = fish.motion.position;
+            if (touchesTrain(p, kBodyRadius)) {
+                school.remove(i, false);
+                hurtTrain(Event::Type::FishHitTrain, p, kFishDamage);
+            } else if (m_terrain.solid(p)) {
+                school.remove(i, false);
+            }
+        }
+        return school.over();
+    });
 }
 
 void SeaTrainRules::updateInk(float dt)
 {
-    constexpr float kCarReach = 3.3f + kInkRadius;
     eraseIf(m_ink, [&](Projectile& ink) {
-        fly(ink.motion, dt);
+        ink.motion.advance(dt);
         ink.age += dt;
         const glm::vec3 p = ink.motion.position;
-        for (const TrainCarPose& car : m_cars) {
-            const glm::vec3 half = 4.0f * glm::vec3(car.body[2]);
-            if (segmentDistance(p, car.center - half, car.center + half) < kCarReach) {
-                hurtTrain(Event::Type::TrainHit, p, kInkDamage);
-                return true;
-            }
+        if (touchesTrain(p, kInkRadius)) {
+            hurtTrain(Event::Type::TrainHit, p, kInkDamage);
+            return true;
         }
         if (p.y < kWaterLevel || m_terrain.solid(p)) {
             m_events.push_back({Event::Type::InkSplash, p});
@@ -567,6 +630,7 @@ void SeaTrainRules::updateAct(const World& world, const BossLink& boss, float dt
         if (m_endingIn <= 0.0f) {
             m_endingIn = 0.0f;
             m_monsters.clear();
+            m_schools.clear();
             m_ink.clear();
             m_shells.clear();
             m_treasures.clear();
@@ -585,10 +649,8 @@ void SeaTrainRules::updateAct(const World& world, const BossLink& boss, float dt
             beginAct(Act::Monsters);
         break;
     case Act::Monsters:
-        if (m_monstersAdded == kMonsters && m_monsters.empty() && m_ink.empty())
+        if (m_waves.over() && m_monsters.empty() && m_schools.empty() && m_ink.empty())
             beginAct(Act::Boss);
-        else if (m_actTime > kMonsterActTime)
-            m_monstersAdded = kMonsters; // no more, the ones in sight finish their visit
         break;
     case Act::Boss: {
         // Do not cut off a repair, but do not wait for it forever either.
@@ -606,7 +668,8 @@ void SeaTrainRules::beginAct(Act act)
 {
     m_act = act;
     m_actTime = 0.0f;
-    m_nextMonster = 2.5f;
+    if (act == Act::Monsters)
+        m_waves.start();
     m_events.push_back({Event::Type::ActStarted});
 }
 

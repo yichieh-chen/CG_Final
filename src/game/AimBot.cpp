@@ -31,6 +31,12 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
         if (glm::distance(threat.position, gun) > 25.0f)
             consider(threat.position, -2.0f);
     }
+    for (const FishSchool& school : rules.schools()) {
+        for (const FishSchool::Fish& fish : school.fish()) {
+            if (fish.inAir() && fish.timer > 0.5f) // a person waits until they hang in the air
+                consider(fish.motion.position, -1.0f);
+        }
+    }
     for (const SeaTrainRules::Monster& monster : rules.monsters()) {
         if (monster.alive() && monster.position.y > -6.0f)
             consider(monster.center(), 0.0f);

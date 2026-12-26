@@ -372,10 +372,13 @@ void EditorPanel::drawShowcase(Targets& t)
     if (ImGui::Checkbox("Show a creature of the game", &s.visible) && s.visible)
         t.lookAtShowcase = true;
     ImGui::BeginDisabled(!s.visible);
-    if (ImGui::Combo("Creature", &s.creature, "Sea monster\0Boss head\0"))
+    if (ImGui::Combo("Creature", &s.creature, "Sea monster\0Boss head\0Flying fish\0"))
         t.lookAtShowcase = true;
+    const bool subdivided = s.creature != 2;
+    ImGui::BeginDisabled(!subdivided);
     if (ImGui::Checkbox("Compare levels 0 to 3", &s.compareLevels))
         t.lookAtShowcase = true;
+    ImGui::EndDisabled();
     ImGui::Checkbox("Wireframe", &s.wireframe);
     ImGui::EndDisabled();
     ImGui::SliderInt("Subdivision", &t.view.creatureDetail, 0, Showcase::kLevels - 1);

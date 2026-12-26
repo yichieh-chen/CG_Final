@@ -1,160 +1,219 @@
-# 海上列車：架構規劃
+# 海上列車架構說明
 
-火車沿軌道繞行群島，玩家控制車速與砲塔，收集寶物、打海怪，最後擋下 Boss。一局約 2 到 3 分鐘。軌道（P3）和水面（P4）都是玩法的一部分：子彈落水會激起真的水波，Boss 的大浪會打斷軌道，玩家要拖控制點接回去。
+本文件說明程式的分層、每個類別的工作、主迴圈和資料的流向，適合要閱讀或修改原始碼的人。演算法的原理請看[技術文件](TECHNICAL.md)，操作方式請看[使用手冊](USER_MANUAL.md)。
 
-## 1. 技術選擇
+程式大約有 34,000 行 C++、2,700 行 GLSL，另外有 38 個自動測試。
 
-| 項目 | 決定 | 理由 |
+## 1. 使用的工具和函式庫
+
+| 項目 | 選擇 | 理由 |
 | --- | --- | --- |
-| 語言 | C++17 | Visual Studio 2022 與 GCC 都完整支援 |
-| 建置 | CMake 3.21 以上，Visual Studio 2022 x64 | 3.21 起支援 VS 2022 與 presets |
-| 圖形 API | OpenGL 4.1 core，GLSL 410 | 已有 tessellation、instancing、float FBO，涵蓋所有規劃的效果，對教室電腦的要求也比 template 的 4.6 低 |
-| 視窗、輸入 | GLFW 3.4 | P3 規格點名可用 GLFW；3.4 已推出多年，資料多 |
-| 編輯介面 | Dear ImGui 1.92.9b | 按鈕、slider、即時調參數。不用 1.93，因為它剛改寫 ImDrawList 繪圖，準星和 HUD 會用到 |
-| OpenGL 載入 | glad 2.0.8 | 只產生 4.1 core 加 debug 與 anisotropic 兩個 extension |
-| 數學 | GLM 1.0.3 | 語法和 GLSL 一致 |
-| 圖片 | stb_image 2.34、stb_image_write 1.19 | 單一標頭檔，取代 template 的整包 OpenCV |
-| 音效 | miniaudio 0.11.26 | 單一檔案，取代 template 的 OpenAL 與 ALUT，不用附 DLL |
+| 語言 | C++17 | Visual Studio 2022 和 GCC 都完整支援。 |
+| 建置 | CMake 3.21 以上 | 從 3.21 開始支援 Visual Studio 2022。`CMakePresets.json` 有 `vs2022` 和 `release` 兩組設定。 |
+| 圖形 API | OpenGL 4.1 core、GLSL 410 | 需要的功能都有：instancing、浮點貼圖和計時查詢。對電腦的要求比較低。 |
+| 視窗、輸入 | GLFW 3.4 | 課程規格允許使用。 |
+| 編輯介面 | Dear ImGui 1.92.9b | 按鈕、滑桿和 2D 繪圖。遊戲介面也用它的繪圖函式。 |
+| OpenGL 載入 | glad 2.0.8 | 只產生 4.1 core 和用到的 extension。 |
+| 數學 | GLM 1.0.3 | 語法和 GLSL 相同。 |
+| 圖片 | stb_image、stb_image_write | 讀取水波圖片，寫出截圖。 |
+| 聲音輸出 | miniaudio 0.11.26 | 只負責把樣本送到音效卡。聲音由程式自己合成。 |
 
-確切 commit 記在 [third_party/README.md](../third_party/README.md)。
+確切的版本記在 [third_party/README.md](../third_party/README.md)。
 
-**不沿用老師的 template。** 它使用 FLTK 1.3.5 和固定管線（`glBegin`、`glLightfv`、`GL_SELECT`），附的 `.lib` 只有 Windows 版。陰影、反射、描邊都需要可程式管線，混用兩套狀態容易出錯。規格允許換框架，但 template 原有的功能要自己補齊，清單在第 6 節的 M1。
-
-**不加入的函式庫**：Assimp（模型都由程式生成，這正是建模分數的來源）、物理引擎（只需要球體碰撞和能量守恆）、JSON（軌道檔沿用老師的文字格式）。
-
-> **需要向助教確認**：P3 規格寫明使用其他外部函式庫要先問。GLFW 已被點名允許，要問的是 Dear ImGui、GLM、glad、stb、miniaudio。GLM 和 glad 在 P4 template 裡就有。
+沒有沿用課程的 template。它使用 FLTK 和固定管線，而陰影、反射和描邊都需要 shader。Template 原有的功能都已經重新實作。
 
 ## 2. 分層
 
-上層可以用下層，下層不能反過來引用上層。
+上層可以使用下層，下層不能使用上層。
 
 ```
-app/      視窗、主迴圈、輸入、模式切換
-ui/       編輯面板、HUD                 game/    玩法規則、關卡流程
-render/   每一個繪圖 pass、水面、粒子
-world/    場景資料：軌道、火車、島嶼、敵人、砲彈
-gfx/      OpenGL 物件包裝：Shader、Texture、Mesh、Framebuffer
-core/     曲線、弧長表、物理、程式化建模（不含任何 OpenGL）
+app/              視窗、主迴圈、輸入、鏡頭、導覽、錄影、聲音輸出
+ui/      game/    編輯面板和畫軌道      遊戲規則、海龍、遊戲介面
+render/           每一個繪圖 pass、水面、天空、粒子、天氣效果
+world/            場景資料：軌道、火車、島嶼、天氣、船、海鷗
+gfx/              OpenGL 物件的包裝
+core/             不含 OpenGL 的演算法、模型和聲音合成
 ```
 
-- `core/` 不碰 OpenGL，所以曲線和弧長可以單獨寫測試。
-- `world/` 只放資料與更新邏輯，不知道自己怎麼被畫。反射、折射、陰影和主畫面因此能用同一份場景各畫一次。
-- `game/` 是最容易改的一層。每個玩法實作同一個介面 `GameMode`（`onEnter`、`update`、`handleInput`、`drawHud`），只透過 `World` 影響場景。要換成「漣漪列車」之類的玩法時，只需新增一個 `GameMode` 和它的 shader 設定，軌道、水面、渲染都不動。
+這個分法有三個好處：
 
-預計的檔案：
+- `core/`、`world/` 和 `game/` 裡的規則不使用 OpenGL，所以測試不需要開啟視窗。
+- `world/` 不知道自己如何被繪製，所以陰影、反射、折射和主畫面可以使用同一份場景。
+- 換一種玩法時，只需要新增一個 `GameMode`，軌道、水面和繪圖都不用改。
 
-```
-src/
-  core/    Spline  ArcLengthTable  TrackFrame  TrainPhysics
-           MeshData  Sweep  Subdivision  Terrain  LSystem  Rng
-  gfx/     Shader  Texture  Mesh  Framebuffer  InstanceBuffer
-  world/   World  Track  Train  Island  Enemy  Projectile  Pickup
-  render/  Renderer  ShadowPass  WaterSim  WaterRenderer  CausticsPass
-           ScenePass  ParticleSystem  PostProcess  Culling
-  game/    GameMode  EditMode  SeaTrainMode  BossFight
-  ui/      EditorPanel  Hud
-  app/     App  Input  Camera  Audio
-assets/    shaders/  textures/  tracks/  audio/
-```
+## 3. 檔案和類別
 
-## 3. 關鍵設計
+### `src/core`：演算法、模型和聲音合成
 
-### 軌道與火車
+| 檔案 | 內容 |
+| --- | --- |
+| `Frame.h` | 曲線上的正交框架。 |
+| `MeshData`、`ModelKit` | CPU 端的三角網格，以及組合模型用的基本零件。 |
+| `Sweep`、`Subdivision`、`LSystem.h`、`MarchingCubes` | 四種建模方法。 |
+| `Models*.cpp` | 所有的模型：火車、島嶼、植物、隧道、海怪和海龍、海鷗、飛魚、船、道具、漩渦的心臟。 |
+| `IkChain` | 反向運動學（FABRIK）。 |
+| `Frustum`、`Picking` | 視錐剔除，滑鼠射線和拖曳。 |
+| `Noise`、`Rng.h` | 雜訊和亂數。亂數在每一種電腦上都有相同的結果。 |
+| `Synth*.cpp` | 聲音合成：音效、音樂、遊戲音效和天氣。 |
+| `Assets`、`Platform` | 尋找 `assets` 資料夾，以及 Windows 專用的處理。 |
 
-- 封閉的均勻 cubic B-spline，C2 連續，優於要求的 C1。另外提供 linear 和 cardinal，方便 demo 時比較。
-- 取樣後建立「弧長 → 參數」對照表，查表加內插。火車的位置一律用弧長 `s` 記錄。介面保留 arc-length 開關，讓助教看出差別。
-- 座標框架以控制點的 `orient` 內插當作上方向，再對切線做正交化。這樣做 loop 時不會像範例解那樣翻轉。
-- 每節車廂的前後輪各自落在軌道上，車身由兩個輪軸位置決定，因此急彎時車廂仍然相連，輪子會轉向。
-- 重力模式使用能量守恆加摩擦力，鏈條段以等速拉上坡。最低速度有下限，避免卡在半路。
-- 軌道檔沿用老師的格式：第一行是點數，每行 3 或 6 個數字。原有的範例檔可以直接讀。
+### `src/gfx`：OpenGL 物件
 
-### 水面
+`Shader`（可以用 `#include` 組合檔案）、`Texture`、`Mesh`（包含 instancing）和 `Framebuffer`。每個類別擁有一個 OpenGL 物件，解構時自動釋放。
 
-三種波各有用途，都能在面板上單獨開關：
+### `src/world`：場景資料
 
-| 來源 | 遊戲中的用途 | 作法 |
+| 檔案 | 內容 |
+| --- | --- |
+| `World` | 整個場景：軌道、火車、島嶼、天氣、船、海鷗、墨汁和遊戲放進來的物件（`Prop`）。 |
+| `Track`、`TrackHistory` | 曲線、弧長、座標框架和取樣；復原和重做。 |
+| `Train`、`TrainParts` | 火車的移動和重力；車輪、連桿和乘客手臂的姿勢。 |
+| `TrackMesh`、`TrackSupports` | 鐵軌、枕木和支架的網格。 |
+| `Earthworks` | 路塹、隧道和鯨骨拱門的位置。 |
+| `SketchLoop`、`CurveFit`、`SketchTrack` | 把手繪的線變成軌道的三個步驟。 |
+| `Weather` | 天氣、風、雨量和閃電的時間。 |
+| `Boats`、`Flock` | 船和浮標；海鷗群。 |
+
+### `src/render`：繪圖
+
+| 檔案 | 內容 |
+| --- | --- |
+| `RenderTypes.h` | 各個 pass 共用的資料：`FrameContext`、`PassView`、`RenderItem` 和 `RenderBudget`。 |
+| `WorldRenderer` | 把 `World` 轉成繪圖清單，並決定 LOD 和 instancing。軌道改變時重建網格。 |
+| `SceneRenderer` | 繪製清單：主畫面、反射、折射和陰影貼圖。 |
+| `Water`、`WaterSim`、`HeightMapSequence`、`IndexGrid`、`FocusArea` | 水面、波動方程式、高度圖、網格分塊，以及焦散和近處陰影的範圍。 |
+| `Sky`、`LightBeam`、`Storm` | 天空、燈塔的光束、雨和閃電。 |
+| `ParticleSystem` | 煙、水花、火花和碎片。 |
+| `PostProcess` | 描邊、光暈、衝刺效果、FXAA、放大和 dithering。 |
+| `Quality` | 三種畫質、動態解析度，以及第一次啟動時的量測。 |
+| `PerformanceTricks`、`GpuTimer` | 9 個技巧的開關，以及每個 pass 的計時。 |
+| `Showcase`、`SampleMarks` | 編輯模式的展示台，以及鐵軌的取樣點。 |
+
+### `src/game`：遊戲
+
+規則和畫面分開。左欄只有規則，不繪圖也不播放聲音；右欄把規則的狀態變成畫面。
+
+| 規則 | 畫面 | 內容 |
 | --- | --- | --- |
-| Sine waves | 大範圍的湧浪 | vertex shader 疊加多組波 |
-| Height map | 近看的細碎波紋 | 播放 `HeightMap.zip` 的 200 張序列圖 |
-| Wave equation | 砲彈、海怪、Boss 激起的水波 | 512×512 浮點貼圖，用 fragment shader 在兩張貼圖間交替計算 |
+| `SeaTrainRules`、`Waves`、`Difficulty.h` | `SeaTrainMode`、`SeaTrainHud` | 三幕的流程、計分、敵人出現的順序和難度。`SeaTrainMode` 是 `GameMode` 的實作。 |
+| `BossLogic` | `BossFight`、`BossFace`、`Tentacle` | 海龍的位置、攻擊和階段；表情和觸手。 |
+| `InkBombs` | `BombView`、`InkDrops` | 墨汁炸彈的落點、飛行和命中。 |
+| `Vortex` | `VortexView` | 漩渦的位置、拉力和心臟。 |
+| `FlyingFish` | `FishView` | 飛魚群。 |
+| `Bonuses` | `BonusView` | 三種道具。 |
+| `Hints`、`Rank`、`BestScores`、`Settings` | `HintPlate`、`SettingsPage` | 提示、評等、最高分和設定。 |
+| `Terrain`、`Turret` | | 島嶼的高度，機槍的彈道和角度限制。 |
+| `ChaseCamera` | | 機槍後方的鏡頭。 |
+| `AimBot` | | 電腦玩家，用於測試、導覽和錄影。 |
+| | `HudCanvas` | 遊戲介面共用的文字、長條和按鈕。 |
 
-- 水波模擬固定 60 Hz，並限制 `c·dt/dx ≤ 1/√2`，否則會發散。邊界加阻尼，避免水波反彈。
-- 高度由 GPU 計算，讀回 CPU 會卡頓。海怪和浮標的上下浮動因此只用 sine waves，在 CPU 用同一組參數重算。玩家看不出它們忽略了小漣漪。
-- Boss 的大浪是 CPU 上的一條移動波前：它決定何時打斷軌道，同時把推力注入 GPU 水波。玩法判定不依賴讀回的貼圖。
+### `src/ui`：編輯介面
 
-### 一個 frame 的繪圖順序
+`EditorPanel`（面板的所有開關）、`TrackOverlay`（俯視視角的軌道線和編號）、`SketchTool`（用滑鼠畫軌道）、`ComicStyle`（字型和顏色）。
 
-1. 更新水波高度與法線
-2. Caustics：把水面網格沿折射方向投影到海底，以面積變化算亮度
-3. Shadow map
-4. 反射：相機對水面鏡射，裁掉水面以下，半解析度
-5. 折射：裁掉水面以上，畫海底並套用 caustics
-6. 主場景：卡通上色，輸出 HDR 顏色、法線、深度
-7. 水面：依 Fresnel 混合反射與折射，加上卡通化的高光與浪花邊緣
-8. 粒子
-9. 後處理：描邊、衝刺模糊、色調映射
-10. HUD 與編輯面板
+### `src/app`：應用程式
 
-場景每個 frame 會畫 4 次（步驟 3 到 6），這是最大的效能壓力，所以 instancing 和視錐剔除在 M2 之後立刻加入。
-
-### 選取控制點
-
-Template 用的 `GL_SELECT` 在 core profile 已移除。改由滑鼠射出一條射線，在 CPU 上和控制點的包圍球求交。同一段程式也給砲塔瞄準用。
-
-## 4. 評分對應
-
-分數範圍取自 `Final Project Grading.doc`，實際給分由助教決定。
-
-| 評分項目 | 分數 | 我們的功能 | 階段 |
-| --- | --- | --- | --- |
-| Basic Spline system | 15 | 第 6 節 M1 全部 | M1 |
-| Water Surface | 15 | 第 6 節 M2 全部 | M2 |
-| Make it a game | 5–25 | 收集、海怪、Boss 三段流程，計分與勝負 | M3、M5 |
-| Really cool shaders | 5–15 | 海怪溶解、衝刺模糊、浪花邊緣、熱氣扭曲 | M4 |
-| Hack rendering、效能 | 5–25 | Instancing、視錐剔除、LOD、半解析度反射，面板顯示開關前後的 draw call 與 FPS | M4 |
-| NPR | 10–20 | 分階上色、螢幕空間描邊、陰影網點 | M4 |
-| Very Advanced Texturing | 5–25 | 岩石 normal map、車燈投影貼圖、地形 triplanar 混合 | M4 |
-| Parametric Instancing | 5–20 | 用參數生成燈塔、軌道支架、礁石 | M4 |
-| Sweep Objects | 5–15 | 鐵軌、隧道、海怪觸手 | M1、M4 |
-| Subdivision | 5–15 | 海怪從低模做 Loop subdivision，可切換層級 | M4 |
-| Other Modeling | 5–35 | 噪聲地形島嶼、L-system 棕櫚樹、曲線自適應取樣 | M4 |
-| Animation | 5–55 | 蒸汽、水花、爆炸粒子；重力車速、多節車廂；觸手動畫；乘客下坡舉手 | M3、M4 |
-| Something cool | 5–20 | 大浪打斷軌道，即時拖控制點接回 | M5 |
-| Artistic | 5–25 | 黃昏海面、統一色盤、開場運鏡 | M4、M6 |
-
-面板上每個加分功能都要有開關，方便 demo 和錄影時證明它真的有作用。
-
-## 5. 操作
-
-| 模式 | 操作 |
+| 檔案 | 內容 |
 | --- | --- |
-| 編輯 | 左鍵拖控制點，按住 Ctrl 改高度；右鍵旋轉視角、滾輪縮放；面板可新增、刪除、存檔、讀檔 |
-| 遊戲 | 滑鼠瞄準、左鍵機槍連發；W、S 加減速；Shift 衝刺；空白鍵暫停 |
-| 共用 | 1 環繞視角、2 俯視、3 車上視角；Tab 切換編輯與遊戲；F1 顯示或隱藏面板 |
+| `App` | 視窗、主迴圈、輸入和模式切換。擁有所有其他的物件。 |
+| `Camera`、`AimPointer` | 編輯模式的三種視角；遊戲中的準星位置。 |
+| `Tour`、`TourStops`、`TourCaption` | 導覽的播放、每一站的內容和字幕。 |
+| `Recorder` | 把畫面和聲音存成檔案，再呼叫 ffmpeg。 |
+| `Audio`、`Mixer`、`SoundTable` | 聲音的入口、混音，以及每種聲音的音量表。 |
+| `Benchmark` | 量測的鏡頭路徑和報表。 |
+| `WindowIcon` | 視窗的圖示。 |
 
-ImGui 預設字型沒有中文，介面先用英文。若要中文，需另外附一個可散布的中文字型。
+### `assets`
 
-## 6. 開發順序
-
-每個階段結束都要能執行、能 demo。先拿穩基本分，再做加分。
-
-目前狀態：M0 到 M5 的功能都已完成，第二輪又補強了動畫、建模和編輯器，正在進行 M6。實際完成的項目以[技術文件](TECHNICAL.md)第 20 節為準。
-
-- **M0 骨架**：視窗、主迴圈、ImGui、函式庫版本、Windows 自動編譯。
-- **M1 軌道系統**：三種視角；控制點新增、拖曳、刪除、旋轉、存讀檔；B-spline 軌道與枕木；火車、播放與手動前後移動；車速 slider；arc-length 開關；燈光、海底與島嶼地面、簡單場景物件。
-- **M2 水面**：三種波；skybox 反射折射；場景反射折射；caustics。**到這裡基本 30 分的功能齊全。**
-- **M3 可玩的小版本**：砲塔、砲彈落水起波、寶物、一種海怪、計分與結束畫面、音效。
-- **M4 畫面與建模加分**：依第 4 節逐項加入，先做 NPR、instancing 和粒子，因為它們最影響整體觀感。
-- **M5 Boss 戰**：大浪、斷軌與修復。
-- **M6 繳交**：使用說明、技術文件、3 張截圖、1.5 到 3 分鐘影片、執行檔、自製軌道檔。缺任何一項整份 0 分，所以要留足時間。
-
-時間不夠時，依序捨棄：M5 的 Boss 戰、M4 尚未開始的項目。M1、M2、M6 不能捨棄。
-
-## 7. 風險
-
-| 風險 | 對策 |
+| 資料夾 | 內容 |
 | --- | --- |
-| 助教不接受某個函式庫 | ImGui 只出現在 `ui/` 和 `app/`，miniaudio 只出現在 `app/Audio`，可以單獨替換 |
-| 教室電腦的顯示卡或驅動太舊 | M1 完成後就帶到教室執行一次，不要等到最後 |
-| 每個 frame 畫 4 次場景太慢 | 反射半解析度、視錐剔除；最差可關閉折射中的小物件 |
-| 斷軌重接的判定難做 | 斷掉的是固定一段弧長，玩家只要把發亮的控制點拖進目標範圍 |
+| `assets/shaders` | 48 個 shader 檔案。`.vert` 和 `.frag` 是完整的 shader，`.glsl` 是共用的函式，例如 `style.glsl`（漫畫上色）、`sky.glsl`（天空）、`water_surface.glsl`（波浪）、`water_wall.glsl`（大浪）、`whirlpool.glsl`（漩渦）、`beam.glsl`（光束）和 `wind.glsl`（風）。 |
+| `assets/textures/waves` | 課程提供的 200 張水波高度圖。 |
+| `assets/tracks` | 軌道檔。 |
+
+## 4. 主迴圈
+
+`App::run` 使用固定的模擬步長：
+
+```
+處理視窗事件
+累積經過的時間（最多 0.1 秒）
+每累積 1/60 秒，執行一次 App::update
+App::render 繪製一張畫面
+```
+
+模擬的步長固定，所以結果不受電腦速度影響。截圖和錄影也因此能得到相同的畫面。
+
+`App::update` 處理導覽，再呼叫 `App::simulate`。`simulate` 依照目前的模式選擇：
+
+| 模式 | 更新的內容 |
+| --- | --- |
+| 編輯模式（`updateEditMode`） | 火車、海鷗、船、水面、粒子和展示台。 |
+| 標題和遊戲（`updatePlayMode`） | `SeaTrainMode::update`，再由它更新規則、海龍和火車。 |
+
+天氣、鏡頭和聲音在兩種模式都會更新。
+
+導覽不是另一種模式。`Tour` 站在外面，依照時間表移動鏡頭、改變開關，並在需要時請電腦玩家開始遊戲。開始前的狀態都會保存，結束後恢復。
+
+## 5. 一個 frame 的繪圖順序
+
+`App::renderScene` 依序執行：
+
+```
+WorldRenderer::build          產生繪圖清單
+Sky::update                   天空 cubemap 的一面
+Storm::updateShelter          下雨時，記錄哪裡有遮蔽
+Water::catchUp                漣漪的模擬
+SceneRenderer::renderShadowMap   太陽和車頭燈的陰影
+Water::prepare                高度圖、焦散、反射影像、折射影像
+SceneRenderer::draw、Sky::draw   主畫面的場景和天空
+Water::draw                   水面
+PostProcess::beginParticles   描邊
+LightBeam、Storm、ParticleSystem   光束、雨和閃電、粒子
+PostProcess::finish           光暈、衝刺、tone mapping、FXAA、放大、dithering
+```
+
+最後由 `App::drawUi` 用視窗的解析度畫上面板或遊戲介面。
+
+所有的 pass 使用同一個 `FrameContext`，裡面有鏡頭、太陽、時間、天氣、畫面大小和畫質。Pass 之間沒有其他隱藏的狀態。
+
+## 6. 重要的設計
+
+**一份繪圖清單。** `WorldRenderer` 每個 frame 只產生一份 `RenderList`。每個項目包含網格、材質和 instance 的矩陣。每個 pass 再依自己的視錐剔除。
+
+**規則送出事件。** `SeaTrainRules` 和 `BossLogic` 不直接產生煙、水花或聲音，只記錄發生了什麼事。`SeaTrainMode` 和 `BossFight` 讀取事件，再產生效果。測試可以直接檢查事件。
+
+**GPU 的結果不讀回 CPU。** 讀回資料會讓 CPU 等待 GPU。正弦波在 CPU 上用同一組參數再算一次，讓船和寶箱浮在水面上。大浪的位置也由 CPU 計算，再告訴 shader。
+
+**每個效果都有開關。** 開關是普通的設定值，例如 `WaterSettings`、`PostSettings` 和 `WorldViewSettings`。編輯面板和導覽改變的是同一組值，所以導覽看到的就是面板的效果。
+
+**畫質不改變開關。** `RenderBudget` 決定解析度和取樣數，和使用者的開關分開保存。
+
+**軌道改變時才重建。** `Track` 有一個版本號碼（`revision`）。鐵軌、支架、地形、隧道和船的航線，只在號碼改變時重新計算。
+
+## 7. 執行緒
+
+| 執行緒 | 工作 |
+| --- | --- |
+| 主執行緒 | 輸入、模擬、繪圖。所有的 OpenGL 呼叫都在這裡。 |
+| 音效執行緒 | 混音。透過沒有鎖的佇列（`SoundCommandQueue`）接收指令，不等待也不配置記憶體。 |
+| 載入執行緒 | 啟動時合成音效和音樂，並解壓縮水波圖片。標題畫面的音樂最先完成。 |
+| 錄影執行緒 | 把畫面壓縮成 JPG 或 PNG 並寫入檔案。 |
+
+## 8. 如何擴充
+
+| 目的 | 作法 |
+| --- | --- |
+| 增加導覽的一站 | 在 `src/app/TourStops.cpp` 寫一個回傳 `Stop` 的函式，再放進檔案最後的 `stops()`。`tests/test_tour.cpp` 會檢查長度和字幕。 |
+| 增加一個提示 | 在 `src/game/Hints.h` 的 `Kind` 加入名稱，在 `lesson()` 加入文字，在 `notice()` 決定什麼時候算是學會了，再由 `SeaTrainMode` 決定什麼時候需要它。 |
+| 增加一種聲音 | 寫一個合成函式，再到 `Sound` 和 `SoundTable.cpp` 各加一行。 |
+| 增加一個設定 | 在 `Settings` 加入數值，並在 `Settings.cpp`（檔案）和 `SettingsPage.cpp`（畫面）各加一行。 |
+| 增加一種模型 | 在 `Models.h` 宣告函式，在 `World.h` 的 `ModelId` 加入名稱，再到 `WorldRenderer.cpp` 建立它的網格。 |
+| 增加一種玩法 | 實作 `GameMode` 的 `enter`、`leave`、`update` 和 `drawHud`。 |
+| 增加一個測試 | 新增 `tests/test_名稱.cpp`，CMake 會自動加入。 |
+
+## 9. 建置和測試
+
+`CMakeLists.txt` 把 `main.cpp` 以外的程式編成函式庫 `seatrain_lib`，主程式和每個測試都連結它。Windows 使用靜態的執行階段函式庫，所以執行檔可以直接複製到其他電腦。
+
+GitHub Actions（`.github/workflows/build.yml`）在 Windows 上建置 Debug 和 Release、執行測試、實際啟動程式並儲存圖片，最後上傳可以執行的 `SeaTrain-windows`。每個測試的內容列在[技術文件](TECHNICAL.md)第 25 節。

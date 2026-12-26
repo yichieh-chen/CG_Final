@@ -141,7 +141,7 @@ cmake --build --preset release
 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來。 | |
 | THANK YOU FOR RIDING | Artistic Points | 結尾。 | |
 
-短版（`--cut short`）只有 16 站，大約 112 秒，順序也不同，適合錄影。
+短版（`--cut short`）只有 16 站，大約 112 秒，順序也不同，適合錄影。短版另外有一站 YOUR SCORE AND YOUR RANK，展示結算畫面和等級。
 
 ## 4. 編輯模式
 

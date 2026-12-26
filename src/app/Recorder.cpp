@@ -273,13 +273,15 @@ std::string Recorder::pictureFile(int picture) const
 
 std::string Recorder::soundFile() const
 {
-    return (fs::path(m_options.folder) / "sound.wav").string();
+    std::string name = "sound";
+    if (isSoundOfPart()) // must not take the place of the whole one
+        name += "_" + std::to_string(m_options.firstPicture) + "_" + std::to_string(m_options.lastPicture);
+    return (fs::path(m_options.folder) / (name + ".wav")).string();
 }
 
-// The process with the first picture saves the whole sound, whatever part of the pictures it draws.
-bool Recorder::savesSound() const
+bool Recorder::isSoundOfPart() const
 {
-    return m_options.still.empty() && (m_options.soundOnly || m_options.firstPicture == 0);
+    return m_options.soundOnly && (m_options.firstPicture > 0 || m_options.lastPicture < m_pictures - 1);
 }
 
 bool Recorder::isWanted(int picture) const
@@ -311,9 +313,9 @@ bool Recorder::run(const Program& program)
 
     // Alone, the sound may be that of a part. Beside pictures it is always the whole.
     const int soundBegin = m_options.soundOnly ? m_options.firstPicture : 0;
-    const int soundEnd = !savesSound() ? 0 : m_options.soundOnly ? m_options.lastPicture + 1 : m_pictures;
+    const int soundEnd = !savesSound(m_options) ? 0 : m_options.soundOnly ? m_options.lastPicture + 1 : m_pictures;
     std::unique_ptr<WavFile> sound;
-    if (savesSound())
+    if (savesSound(m_options))
         sound = std::make_unique<WavFile>(soundFile(), samplesUntil(soundEnd) - samplesUntil(soundBegin));
     if (!still)
         std::printf("%d pictures of %d x %d at %d per second: %s minutes\n", m_pictures, m_options.width, m_options.height, m_options.fps, minutes(static_cast<double>(m_pictures) / m_options.fps).c_str());
@@ -322,15 +324,19 @@ bool Recorder::run(const Program& program)
     PictureWriter writer;
     std::vector<float> samples(2 * static_cast<size_t>(kSamplesPerStep));
     const auto begin = std::chrono::steady_clock::now();
+    auto drawing = begin; // of the first picture; the silent way to it must not count for the time left
+    const int skipped = sound || wanted.empty() ? 0 : program.skip(wanted.front() * stepsPerPicture());
     const int end = std::max(wanted.empty() ? 0 : wanted.back() + 1, soundEnd);
     size_t done = 0;
-    for (int picture = 0; picture < end; ++picture) {
+    for (int picture = skipped / stepsPerPicture(); picture < end; ++picture) {
         if (g_stopped) {
             writer.finish();
             std::printf("\nStopped. The same command with --continue goes on from here.\n");
             return false;
         }
         for (int step = 0; step < stepsPerPicture(); ++step) {
+            if (picture * stepsPerPicture() + step < skipped)
+                continue;
             program.step();
             if (!sound)
                 continue;
@@ -348,10 +354,12 @@ bool Recorder::run(const Program& program)
         if (done == wanted.size())
             continue;
         if (picture == wanted[done]) {
+            if (done == 0)
+                drawing = std::chrono::steady_clock::now();
             writer.save(program.draw(), pictureFile(picture));
             ++done;
             if (!still)
-                showProgress(static_cast<int>(done), static_cast<int>(wanted.size()), secondsSince(begin));
+                showProgress(static_cast<int>(done), static_cast<int>(wanted.size()), secondsSince(drawing));
         } else if (wanted[done] <= picture + program.dependentSteps() / stepsPerPicture()) {
             program.draw();
         }
@@ -396,7 +404,9 @@ std::string Recorder::movieCommand() const
 
 void Recorder::finish(int done, double seconds) const
 {
-    std::printf("\nSaved %d pictures%s in %s after %s minutes.\n", done, savesSound() ? " and the sound" : "", m_options.folder.c_str(), minutes(seconds).c_str());
+    std::printf("\nSaved %d pictures%s in %s after %s minutes.\n", done, savesSound(m_options) ? " and the sound" : "", m_options.folder.c_str(), minutes(seconds).c_str());
+    if (isSoundOfPart())
+        return;
     const int missing = missingPictures();
     const bool complete = missing == 0 && fs::exists(soundFile());
     if (missing > 0)

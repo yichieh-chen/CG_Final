@@ -147,6 +147,19 @@ void testParts()
     for (const fs::directory_entry& entry : fs::directory_iterator(kFolder / "whole30"))
         CHECK(read(entry.path()) == read(kFolder / "parts" / entry.path().filename()));
 
+    // A program that can begin at every seventh step, here in the middle of picture 10
+    Counter late;
+    Recorder::Program program = late.program();
+    program.skip = [&late](int step) {
+        late.steps = step / 7 * 7;
+        return late.steps;
+    };
+    Recorder recorder(optionsFor("late", 30, 13, 27), kSteps);
+    CHECK(recorder.run(program));
+    CHECK(late.steps == 56 && late.drawnAt.size() == 15);
+    for (int picture = 13; picture <= 27; ++picture)
+        CHECK(read(recorder.pictureFile(picture)) == read(kFolder / "whole30" / fs::path(recorder.pictureFile(picture)).filename()));
+
     // Pictures that belong together: the ones before are drawn too, but not saved.
     Counter counter;
     counter.dependentUntil = 60;

@@ -447,7 +447,7 @@ struct Audio::Impl {
 
     void load() // worker thread
     {
-        if (output != Output::Offline && !openDevice())
+        if (output == Output::Nowhere || (output != Output::Offline && !openDevice()))
             return;
         for (std::size_t i = 0; i < kSoundCount; ++i)
             mixer.sounds[i] = kTraits[i].make();

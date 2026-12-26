@@ -21,6 +21,7 @@ namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
 constexpr float kLongestTour = 170.0f; // seconds, so that it fits into the video
+constexpr float kShortTour = 115.0f;   // the same for the short cut
 
 // The world moves, but nothing is drawn or heard and no round is played.
 class QuietStage final : public tour::Stage {
@@ -76,11 +77,15 @@ struct Program {
     Settings settings;
     SceneStats stats;
     QuietStage stage{world, camera, chaseView};
-    Tour tour{tour::Targets{world, camera, chaseView, water, post, view, showcase, sketch, headlight, shadows, parallax, rockRelief,
-                            {{"Instancing", "", &view.instancing}, {"Cached static shadows", "", &cachedShadows}, {"Half-size reflection", "", &water.halfReflection}},
-                            settings, stats, stage}};
+    Tour tour;
 
-    Program() { world.loadStartTrack(); }
+    explicit Program(tour::Cut cut = tour::Cut::Full)
+        : tour(tour::Targets{world, camera, chaseView, water, post, view, showcase, sketch, headlight, shadows, parallax, rockRelief,
+                            {{"Instancing", "", &view.instancing}, {"Cached static shadows", "", &cachedShadows}, {"Half-size reflection", "", &water.halfReflection}},
+                            settings, stats, stage}, cut)
+    {
+        world.loadStartTrack();
+    }
 
     void run(int steps)
     {
@@ -152,33 +157,41 @@ void useProgram(Program& p)
     p.settings.quality = p.stage.quality = Quality::Medium;
 }
 
+// Whether the parts of a stop fit into its time.
+void checkStop(const tour::Stop& stop)
+{
+    CHECK(stop.picture > 0.5f && stop.picture < stop.seconds);
+    CHECK(std::strlen(stop.look) > 0 && std::strlen(stop.look) <= 70); // read in one glance
+    CHECK(std::filesystem::exists(assetPath(std::string("tracks/") + stop.track)));
+    CHECK(!stop.ready || stop.warmUpLimit > stop.warmUp);
+
+    CHECK(!stop.shots.empty() && stop.shots.front().at == 0.0f);
+    float last = 0.0f;
+    for (const tour::Shot& shot : stop.shots) {
+        CHECK(shot.at >= last && shot.at < stop.seconds);
+        last = shot.at;
+        CHECK(shot.view == tour::View::Gun || !shot.keys.empty());
+        for (size_t i = 1; i < shot.keys.size(); ++i)
+            CHECK(shot.keys[i].at > shot.keys[i - 1].at);
+    }
+    last = 0.0f;
+    for (const tour::Cue& cue : stop.cues) {
+        CHECK(cue.at >= last && cue.at < stop.seconds);
+        last = cue.at;
+    }
+}
+
 void testTable(const std::vector<tour::Stop>& stops)
 {
     float total = 0.0f;
     std::set<std::string> items;
     std::string tags;
     for (const tour::Stop& stop : stops) {
-        total += stop.seconds;
-        CHECK(stop.seconds >= 7.0f && stop.seconds <= 12.0f);
-        CHECK(stop.picture > 0.5f && stop.picture < stop.seconds);
-        CHECK(std::strlen(stop.look) > 0 && std::strlen(stop.look) <= 70); // read in one glance
-        CHECK(std::filesystem::exists(assetPath(std::string("tracks/") + stop.track)));
-        CHECK(!stop.ready || stop.warmUpLimit > stop.warmUp);
+        checkStop(stop);
+        total += stop.length();
+        CHECK(stop.pace == 1.0f && stop.seconds >= 7.0f && stop.seconds <= 12.0f);
         items.insert(stop.item);
-
-        CHECK(!stop.shots.empty() && stop.shots.front().at == 0.0f);
-        float last = 0.0f;
-        for (const tour::Shot& shot : stop.shots) {
-            CHECK(shot.at >= last && shot.at < stop.seconds);
-            last = shot.at;
-            CHECK(shot.view == tour::View::Gun || !shot.keys.empty());
-            for (size_t i = 1; i < shot.keys.size(); ++i)
-                CHECK(shot.keys[i].at > shot.keys[i - 1].at);
-        }
-        last = 0.0f;
         for (const tour::Cue& cue : stop.cues) {
-            CHECK(cue.at >= last && cue.at < stop.seconds);
-            last = cue.at;
             if (cue.item)
                 items.insert(cue.item);
             tags += cue.tag + "\n";
@@ -197,6 +210,24 @@ void testTable(const std::vector<tour::Stop>& stops)
             std::fprintf(stderr, "no stop shows %s\n", tag);
         CHECK(tags.find(tag) != std::string::npos);
     }
+}
+
+// The short cut has time to read every stop, and still shows what counts most.
+void testShortCut(const std::vector<tour::Stop>& stops)
+{
+    float total = 0.0f;
+    std::string tags;
+    for (const tour::Stop& stop : stops) {
+        checkStop(stop);
+        total += stop.length();
+        CHECK(stop.length() >= 5.0f && stop.pace <= 1.3f);
+        for (const tour::Cue& cue : stop.cues)
+            tags += cue.tag + "\n";
+    }
+    CHECK(total >= 100.0f && total <= kShortTour);
+    for (const char* tag : {"DRAW A LINE", "INTERPOLATING", "ARC LENGTH ON", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION",
+                            "INK LINES", "PARALLAX", "PIXEL SHATTER", "ALL TRICKS OFF", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "MENDED"})
+        CHECK(tags.find(tag) != std::string::npos);
 }
 
 void testTexts(const std::vector<tour::Stop>& stops)
@@ -234,18 +265,17 @@ void checkCamera(const Program& p, const Terrain& terrain)
 }
 
 // The whole tour as one watches it. Every stop has to be the same when one jumps to it.
-void testWholeTour()
+void testWholeTour(tour::Cut cut)
 {
-    Program watched;
+    Program watched(cut);
     useProgram(watched);
     const std::vector<float> before = describe(watched);
     const Terrain terrain(watched.world.sites);
     watched.tour.start();
-    CHECK(watched.tour.length() <= kLongestTour);
     const int count = static_cast<int>(watched.tour.stops().size());
     int steps = 0;
     for (int stop = 0; stop < count; ++stop) {
-        const int length = static_cast<int>(std::lround(watched.tour.stops()[static_cast<size_t>(stop)].seconds / kDt));
+        const int length = watched.tour.steps(stop) - watched.tour.steps(stop + 1);
         for (int i = 0; i < length; ++i, ++steps) {
             watched.tour.update(kDt);
             CHECK(watched.tour.running() && watched.tour.stop() == stop && !watched.stage.muted);
@@ -253,7 +283,7 @@ void testWholeTour()
                 checkCamera(watched, terrain);
             if (i != 60)
                 continue;
-            Program jumped;
+            Program jumped(cut);
             jumped.settings = watched.settings;
             jumped.tour.start(stop);
             jumped.run(61);
@@ -387,14 +417,18 @@ int main(int, char** argv)
     io.Fonts->AddFontDefaultVector();
 
     {
-        const Program program;
-        testTable(program.tour.stops());
-        testTexts(program.tour.stops());
+        const Program full;
+        const Program brief(tour::Cut::Short);
+        testTable(full.tour.stops());
+        testShortCut(brief.tour.stops());
+        testTexts(full.tour.stops());
+        testTexts(brief.tour.stops());
     }
     testKeys();
     testFrameRate();
     testEscape();
-    testWholeTour();
+    testWholeTour(tour::Cut::Full);
+    testWholeTour(tour::Cut::Short);
     ImGui::DestroyContext();
     return 0;
 }

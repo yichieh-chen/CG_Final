@@ -26,6 +26,12 @@ struct RecordOptions {
     std::string still;              // no video: save the last picture in this file
 };
 
+// The process with the first picture saves the whole sound, whatever part of the pictures it draws.
+inline bool savesSound(const RecordOptions& options)
+{
+    return options.still.empty() && (options.soundOnly || options.firstPicture == 0);
+}
+
 struct Picture {
     int width = 0;
     int height = 0;
@@ -62,6 +68,8 @@ public:
         std::function<Picture()> draw;
         // For so many steps from now on, a picture also depends on the ones before it.
         std::function<int()> dependentSteps = [] { return 0; };
+        // Begins as close before this step as it can without simulating; returns how many it leaves out.
+        std::function<int(int step)> skip = [](int) { return 0; };
     };
 
     Recorder(RecordOptions options, int steps); // of the whole recording
@@ -76,8 +84,8 @@ public:
     std::string movieCommand() const; // for ffmpeg
 
 private:
-    bool savesSound() const;
     bool isWanted(int picture) const; // from this process
+    bool isSoundOfPart() const;
     void prepareFolder() const;
     void showProgress(int done, int wanted, double seconds) const;
     void finish(int done, double seconds) const;

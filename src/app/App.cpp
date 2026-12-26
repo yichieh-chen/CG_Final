@@ -178,7 +178,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
     try {
         createWindow();
         initUi();
-        m_scene = std::make_unique<Scene>(options.scoreFile, options.record ? Audio::Output::Offline : Audio::Output::Device);
+        const Audio::Output output = !options.record ? Audio::Output::Device : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
+        m_scene = std::make_unique<Scene>(options.scoreFile, output);
         World& world = m_scene->world;
         m_camera.setGround(cameraGround(world, m_scene->terrain));
         if (options.track.empty())
@@ -531,6 +532,8 @@ void App::record()
 
     constexpr float kMinute = 60.0f;
     const int whole = m_options.tour ? m_tour->steps(*m_options.tour) : std::numeric_limits<int>::max();
+    if (whole == 0)
+        throw std::runtime_error("the tour has no such stop");
     const float seconds = options.seconds > 0.0f ? options.seconds : m_options.tour ? m_tour->length() : kMinute;
     const int steps = std::min(static_cast<int>(std::lround(seconds * Recorder::kStepsPerSecond)), whole);
     Recorder::Program program;
@@ -546,6 +549,12 @@ void App::record()
         return readPicture();
     };
     program.dependentSteps = [this] { return m_tour->countedSteps(); };
+    program.skip = [this, whole](int step) { // a stop is the same whatever came before it
+        int left = 0;
+        while (m_tourWanted && *m_tourWanted + 1 < static_cast<int>(m_tour->stops().size()) && whole - m_tour->steps(*m_tourWanted + 1) <= step)
+            left = whole - m_tour->steps(++*m_tourWanted);
+        return left;
+    };
     Recorder(options, steps).run(program);
 }
 

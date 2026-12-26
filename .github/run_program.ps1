@@ -22,17 +22,93 @@ function Test-Picture([string]$file) {
     return $colors.Count
 }
 
-function Invoke-Program([string]$folder, [string]$name, [string]$arguments, [int]$seconds) {
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+function Start-Program([string]$folder, [string]$name, [string]$arguments) {
     $program = Start-Process (Join-Path $folder 'SeaTrain.exe') $arguments -WorkingDirectory $folder -PassThru `
         -RedirectStandardError "$pictures\$name.err.txt" -RedirectStandardOutput "$pictures\$name.out.txt"
     [void]$program.Handle # without it the exit code is lost
+    return $program
+}
+
+# Waits until the program ends, which it must do without an error.
+function Wait-Program($program, [string]$name, [int]$seconds) {
     $ended = $program.WaitForExit(1000 * $seconds)
     if (-not $ended) { $program.Kill() }
     $messages = (Get-Content "$pictures\$name.err.txt", "$pictures\$name.out.txt") -join ' | '
     if (-not $ended) { throw "$name has not ended after $seconds s. $messages" }
     if ($program.ExitCode) { throw "$name ended with code $($program.ExitCode). $messages" }
+    return $messages
+}
+
+function Invoke-Program([string]$folder, [string]$name, [string]$arguments, [int]$seconds) {
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $messages = Wait-Program (Start-Program $folder $name $arguments) $name $seconds
     return '{0}: {1:n1} s {2}' -f $name, $clock.Elapsed.TotalSeconds, $messages
+}
+
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Desktop {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr details);
+    public static void Press(IntPtr window, int key) {
+        PostMessage(window, 0x0100, new IntPtr(key), new IntPtr(1));           // WM_KEYDOWN
+        PostMessage(window, 0x0101, new IntPtr(key), new IntPtr(0xC0000001L)); // WM_KEYUP
+    }
+}
+'@
+
+function Save-Window([IntPtr]$window, [string]$file) {
+    $rect = [Desktop+Rect]::new()
+    [void][Desktop]::GetWindowRect($window, [ref]$rect)
+    $picture = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
+    $graphics = [System.Drawing.Graphics]::FromImage($picture)
+    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $picture.Size)
+    $graphics.Dispose()
+    $picture.Save($file)
+    $picture.Dispose()
+}
+
+# How much of a picture is quite another one, in percent.
+function Compare-Pictures([string]$first, [string]$second) {
+    $a = [System.Drawing.Bitmap]::new($first)
+    $b = [System.Drawing.Bitmap]::new($second)
+    $all = $other = 0
+    for ($y = 0; $y -lt $a.Height; $y += 5) {
+        for ($x = 0; $x -lt $a.Width; $x += 5) {
+            $p = $a.GetPixel($x, $y)
+            $q = $b.GetPixel($x, $y)
+            $all++
+            if ([Math]::Abs($p.R - $q.R) + [Math]::Abs($p.G - $q.G) + [Math]::Abs($p.B - $q.B) -gt 90) { $other++ }
+        }
+    }
+    $a.Dispose()
+    $b.Dispose()
+    return [int](100 * $other / $all)
+}
+
+# The program as a player starts it, with its own loop, clock and keys. It goes on until somebody closes its window.
+function Test-Live([string]$folder, [string]$name) {
+    $program = Start-Program $folder $name '--size 640 360'
+    $before = $null
+    $report = foreach ($step in @(('title', 0, 40), ('play', 0x0D, 20), ('editor', 0x09, 10))) { # with Enter and Tab
+        $where, $key, $seconds = $step
+        if ($key) { [Desktop]::Press($program.MainWindowHandle, $key) }
+        if ($program.WaitForExit(1000 * $seconds)) { throw "$name has ended in ${where}: $(Wait-Program $program $name 1)" }
+        $program.Refresh()
+        if ($program.MainWindowHandle -eq [IntPtr]::Zero -or -not $program.Responding) { throw "$name does not respond in $where" }
+        $file = "$pictures\$name-$where.png"
+        Save-Window $program.MainWindowHandle $file
+        $colors = Test-Picture $file
+        $changed = if ($before) { Compare-Pictures $before $file } else { 100 }
+        if ($changed -lt 40) { throw "$name has not gone to $where, only $changed % of the picture have changed" }
+        "$where $colors colors, $changed % new"
+        $before = $file
+    }
+    [void]$program.CloseMainWindow()
+    [void](Wait-Program $program $name 30)
+    return $report -join '; '
 }
 
 Rename-Item assets assets_of_the_source # the program would take these first
@@ -55,6 +131,7 @@ try {
             Copy-Item $file "$pictures\$name.png"
             Write-Host "::notice title=${name}::$report, $colors colors"
         }
+        if ($config -eq 'Release') { Write-Host "::notice title=$config-live::$(Test-Live $folder "$config-live")" }
     }
 } finally {
     Rename-Item assets_of_the_source assets

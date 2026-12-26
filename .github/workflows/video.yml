@@ -1,5 +1,6 @@
 name: video
-# Records the short cut of the guided tour in 1920 x 1080 with 60 pictures per second: SeaTrain-video.
+# Records the short cut of the guided tour in 1920 x 1080: SeaTrain.mp4 has 60 pictures per second,
+# SeaTrain-small.mp4 has 30 and stays below 100 MB.
 # Starts when a pull request gets the label "video" (take it off and put it on for another one), or by hand.
 on:
   pull_request:
@@ -59,7 +60,12 @@ jobs:
           merge-multiple: true
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
       - run: tar xzf program.tgz && ./video.sh join
+      # Each as it is, without a zip around it.
       - uses: actions/upload-artifact@v7
         with:
-          name: SeaTrain-video
-          path: SeaTrain*.mp4
+          path: SeaTrain.mp4
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: SeaTrain-small.mp4
+          archive: false

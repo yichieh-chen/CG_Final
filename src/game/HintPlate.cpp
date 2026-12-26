@@ -49,8 +49,10 @@ std::vector<ImVec2> importantPoints(const Canvas& c, const SeaTrainHud::State& s
             points.push_back(p.position);
     };
     add(state.view.eye + 100.0f * state.aimDirection);
-    for (const SeaTrainRules::Treasure& treasure : state.rules.treasures())
-        add(treasure.position);
+    for (const SeaTrainRules::Treasure& treasure : state.rules.treasures()) {
+        if (!treasure.onRails) // the train collects those by itself
+            add(treasure.position);
+    }
     for (const SeaTrainRules::Monster& monster : state.rules.monsters())
         add(monster.center());
     for (const SeaTrainRules::Projectile& ink : state.rules.ink())

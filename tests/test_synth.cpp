@@ -134,6 +134,23 @@ void testMusic()
         const std::size_t second = static_cast<std::size_t>(synth::kSampleRate) * 2;
         for (std::size_t start = 0; start + second <= x.size(); start += second) // no holes
             CHECK(measure(std::vector<float>(x.begin() + static_cast<std::ptrdiff_t>(start), x.begin() + static_cast<std::ptrdiff_t>(start + second))).rms > 0.03f);
+
+        // Where the end meets the start, the level changes no more than on other beats.
+        const int frames = music.frames();
+        const auto level = [&](int from) {
+            double sum = 0.0;
+            for (int i = from; i < from + synth::kSampleRate / 5; ++i) {
+                const float y = x[static_cast<std::size_t>(2 * ((i + frames) % frames))];
+                sum += static_cast<double>(y) * y;
+            }
+            return static_cast<float>(sum);
+        };
+        const auto change = [&](int beat) { return level(beat * music.beat) / level(beat * music.beat - synth::kSampleRate / 5); };
+        CHECK(frames % music.beat == 0);
+        float largest = 0.0f;
+        for (int beat = 1; beat < frames / music.beat; ++beat)
+            largest = std::max(largest, change(beat));
+        CHECK(change(0) < largest && change(0) > 0.3f);
     }
 }
 
@@ -227,6 +244,19 @@ void testLimiter()
     CHECK(stats.peak > 0.7f);
     const std::vector<float> quiet(x.begin() + 256, x.begin() + 3500); // untouched before the burst
     CHECK(closeTo(measure(quiet).peak, 0.5f, 0.01f));
+
+    // The samples of this tone never meet its crests, which are higher.
+    synth::Limiter another;
+    std::vector<float> tone;
+    for (int i = 0; i < 64 * synth::Limiter::kBlock; ++i) {
+        const float y = 1.2f * std::sin(2.0f * 3.14159265f * (static_cast<float>(i % 6) + 0.5f) / 6.0f);
+        tone.push_back(y);
+        tone.push_back(y);
+    }
+    for (std::size_t i = 0; i < tone.size(); i += static_cast<std::size_t>(synth::Limiter::kBlock) * 2)
+        another.process(&tone[i]);
+    const std::vector<float> settled(tone.begin() + 4096, tone.end());
+    CHECK(measure(settled).rms * std::sqrt(2.0f) < 0.891f); // -1 dBFS
 }
 
 // The meter against the reference tone of the standard, and against a sound that is only loud for a moment.

@@ -4,6 +4,7 @@
 #   video.sh part N COUNT    records part N of COUNT equal ones, from 0 on: part_NN.mp4;
 #                            part 0 also saves the sound of the whole video: sound.wav
 #   video.sh join            makes SeaTrain.mp4 and SeaTrain-small.mp4 of the parts and the sound
+#   video.sh describe FILE   prints numbers to compare two recordings
 set -euo pipefail
 
 FPS=60
@@ -59,10 +60,20 @@ join() {
         fail "the video does not have $total pictures"
     ffmpeg -y -hide_banner -loglevel warning -i SeaTrain.mp4 -r 30 -c:v libx264 -preset slow -crf 23 "${COLOURS[@]}" -c:a copy -movflags +faststart SeaTrain-small.mp4
     ls -l SeaTrain.mp4 SeaTrain-small.mp4
+    describe SeaTrain-small.mp4
+}
+
+# Two recordings of the same tour agree in these numbers. A part that went wrong would stand out.
+describe() {
+    echo "brightness of each second:"
+    ffmpeg -hide_banner -loglevel error -i "$1" -vf "fps=1,scale=160:90,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" -f null - |
+        grep -oE 'YAVG=[0-9]+' | cut -d= -f2 | paste -sd' '
+    echo "sound:"
+    ffmpeg -hide_banner -nostats -i "$1" -vn -af ebur128=peak=true -f null - 2>&1 | tail -n 13 | grep -E 'I:|LRA:|Peak:'
 }
 
 case $1 in
-part | record_range) "$@" ;;
+part | record_range | describe) "$@" ;;
 join) join ;;
 *) exit 2 ;;
 esac

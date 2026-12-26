@@ -181,7 +181,7 @@ glm::vec3 lighthouseLamp(const LighthouseParams& params)
 MeshData lighthouse(const LighthouseParams& params)
 {
     const glm::vec3 white = srgb(0xFFF6E6), red = srgb(0xDE3F33), stone = srgb(0xA79A92), stoneDark = srgb(0x7F7472);
-    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0xFFE38A), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
+    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0x9FDCEB), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
     const float h = params.height;
     const float r = params.radius;
     const float deck = 0.72f * h;
@@ -217,7 +217,7 @@ MeshData lighthouse(const LighthouseParams& params)
 
     // Lamp room, bars and roof.
     const float room = topRadius * 0.82f, roomTop = 0.885f * h;
-    mesh.append(cylinder(room, room, roomTop - deck, 12, glass), place({0.0f, deck, 0.0f}));
+    mesh.append(glowing(cylinder(room, room, roomTop - deck, 12, glass), Glow::Window), place({0.0f, deck, 0.0f}));
     mesh.append(cylinder(room * 1.12f, room * 1.12f, 0.035f * h, 12, red), place({0.0f, deck, 0.0f}));
     for (int i = 0; i < 6; ++i) {
         const float a = static_cast<float>(i) / 6.0f * glm::two_pi<float>();
@@ -227,7 +227,7 @@ MeshData lighthouse(const LighthouseParams& params)
                        {0.4f * room, roomTop + 0.08f * h}, {0.0f, roomTop + 0.085f * h}}, 20, red));
     mesh.append(ellipsoid(glm::vec3(0.018f * h), 10, iron), place({0.0f, h - 0.02f * h, 0.0f}));
 
-    // Door and windows, all on the front.
+    // The door is on the front, the windows go up around the tower like the stairs inside.
     const auto arch = [](float halfWidth, float height) {
         std::vector<glm::vec2> outline{{-halfWidth, 0.0f}, {halfWidth, 0.0f}};
         for (int i = 0; i <= 8; ++i) {
@@ -240,10 +240,13 @@ MeshData lighthouse(const LighthouseParams& params)
     mesh.append(prism(arch(0.4f * r, doorHeight + 0.1f * r), 0.5f * r, stone), place({0.0f, foot, 0.86f * r}));
     mesh.append(prism(arch(0.29f * r, doorHeight), 0.56f * r, wood), place({0.0f, foot, 0.86f * r}));
     mesh.append(bevelBox({0.5f * r, 0.35f * foot, 0.35f * r}, 0.02f * r, stone), place({0.0f, 0.65f * foot, 1.2f * r}));
-    for (float t : {0.42f, 0.7f}) {
-        const float z = wall(t), y = glm::mix(foot, deck, t);
-        mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), place({0.0f, y - 0.05f * r, z - 0.03f * r}));
-        mesh.append(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), place({0.0f, y, z - 0.03f * r}));
+    constexpr int kWindows = 6;
+    for (int i = 0; i < kWindows; ++i) {
+        const float t = 0.30f + 0.105f * static_cast<float>(i);
+        const glm::mat4 side = glm::rotate(glm::mat4(1.0f), glm::two_pi<float>() * static_cast<float>(i) / 3.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+        const float z = wall(t) - 0.03f * r, y = glm::mix(foot, deck, t);
+        mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), side * place({0.0f, y - 0.05f * r, z}));
+        mesh.append(glowing(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), Glow::Window), side * place({0.0f, y, z}));
     }
     return mesh;
 }

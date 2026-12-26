@@ -29,6 +29,12 @@ struct PassView {
     float resolution = 1.0f;     // of the target relative to the frame
 };
 
+// The light of a lighthouse: two opposite cones that turn around its lamp.
+struct Beam {
+    glm::vec3 lamp{0.0f};
+    glm::vec3 axis{1.0f, 0.0f, 0.0f}; // of one of them, unit length
+};
+
 struct FrameContext {
     PassView camera;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
@@ -44,7 +50,7 @@ struct FrameContext {
     float wind = 0.0f;     // how far palms sway, 0 = not at all
     bool cloudsMove = false;
     bool rain = false;
-    bool beams = false;    // the lighthouses are lit
+    std::vector<Beam> beams; // of all lighthouses; they shine when it gets dark
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};
 

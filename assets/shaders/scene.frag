@@ -2,6 +2,7 @@
 #include "sky.glsl"
 #include "style.glsl"
 #include "scene.glsl"
+#include "beam.glsl"
 
 const int MATERIAL_PLAIN = 0;
 const int MATERIAL_TERRAIN = 1;
@@ -298,6 +299,14 @@ vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
     return mix(color, vec3(2.1, 1.75, 1.05), reach * line);
 }
 
+// Parts marked by kit::glowing() shine when it gets dark: windows in warm light, lamps in their own
+// colour. The alpha of an instance dims its lamps.
+vec3 eveningGlow(vec3 color, vec3 albedo)
+{
+    float lit = vUv.x < -500.0 ? smoothstep(0.3, 0.8, uMood.x) * vColor.a : 0.0;
+    return mix(color, vUv.x < -1500.0 ? 2.4 * albedo : vec3(1.45, 0.85, 0.30), lit);
+}
+
 void main()
 {
     float margin = 1.0;
@@ -348,6 +357,8 @@ void main()
             color = applyCaustics(color, albedo, n, shadow);
         color = color * daylight + headlight(albedo, n) * headlightReach;
     }
+    if (uMaterial != MATERIAL_EMISSIVE)
+        color = eveningGlow(color + BEAM_LIGHT * (0.2 + 2.0 * albedo) * beamLight(vWorldPosition, n), albedo);
 
     float outlined = 1.0;
     if (uDissolve > 0.0) {

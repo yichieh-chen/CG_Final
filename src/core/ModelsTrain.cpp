@@ -57,7 +57,7 @@ std::vector<glm::vec2> archOutline(float halfWidth, float height)
 MeshData window(float halfWidth, float height)
 {
     MeshData mesh = prism(archOutline(halfWidth + 0.16f, height + 0.32f), 0.24f, kCream);
-    mesh.append(prism(archOutline(halfWidth, height), 0.34f, kGlass), place({0.0f, 0.16f, 0.0f}));
+    mesh.append(glowing(prism(archOutline(halfWidth, height), 0.34f, kGlass), Glow::Window), place({0.0f, 0.16f, 0.0f}));
     return mesh;
 }
 
@@ -103,7 +103,7 @@ MeshData locomotive()
     const glm::vec3 lamp = kHeadlight;
     mesh.append(lathe({{0.4f, 0.0f}, {0.68f, 0.25f}, {0.68f, 0.95f}, {0.55f, 0.95f}, {0.55f, 0.85f}, {0.0f, 0.85f}}, 18, kBrass),
                 place(lamp - glm::vec3(0.0f, 0.0f, 0.95f)) * alongZ());
-    mesh.append(lathe({{0.54f, 0.0f}, {0.4f, 0.12f}, {0.0f, 0.17f}}, 18, kLampLight),
+    mesh.append(glowing(lathe({{0.54f, 0.0f}, {0.4f, 0.12f}, {0.0f, 0.17f}}, 18, kLampLight), Glow::Lamp),
                 place(lamp - glm::vec3(0.0f, 0.0f, 0.17f)) * alongZ());
 
     // Handrails.
@@ -169,7 +169,8 @@ MeshData passengerCar(const glm::vec3& color)
                 outlineAlongZ(glm::vec3(0.0f)));
     mesh.append(bevelBox({2.4f, 0.16f, 0.1f}, 0.05f, kCream), place({0.0f, 2.75f, 4.95f}));
     appendPair(mesh, lathe({{0.5f, 0.0f}, {0.5f, 0.3f}, {0.4f, 0.3f}, {0.0f, 0.3f}}, 16, kBrass), place({1.75f, 3.5f, 4.8f}) * alongZ());
-    appendPair(mesh, lathe({{0.38f, 0.0f}, {0.28f, 0.1f}, {0.0f, 0.14f}}, 16, kLampLight), place({1.75f, 3.5f, 5.08f}) * alongZ());
+    appendPair(mesh, glowing(lathe({{0.38f, 0.0f}, {0.28f, 0.1f}, {0.0f, 0.14f}}, 16, kLampLight), Glow::Lamp),
+               place({1.75f, 3.5f, 5.08f}) * alongZ());
     mesh.append(bevelBox({2.78f, 1.45f, 0.2f}, 0.08f, color), place({0.0f, 3.55f, -4.7f}));
     mesh.append(bevelBox({2.86f, 0.18f, 0.27f}, 0.08f, kCream), place({0.0f, 5.05f, -4.7f}));
 
@@ -220,7 +221,7 @@ MeshData caboose()
     constexpr float kPad = 0.5f;
     mesh.append(cylinder(1.75f, 1.6f, kPad, 24, kBrass), place(kCabooseTurret - glm::vec3(0.0f, kPad, 0.0f)));
     // Tail lamps.
-    appendPair(mesh, lathe({{0.3f, 0.0f}, {0.3f, 0.25f}, {0.2f, 0.36f}, {0.0f, 0.4f}}, 12, srgb(0xFF5A3C)),
+    appendPair(mesh, glowing(lathe({{0.3f, 0.0f}, {0.3f, 0.25f}, {0.2f, 0.36f}, {0.0f, 0.4f}}, 12, srgb(0xFF5A3C)), Glow::Lamp),
                place({2.1f, 5.9f, -3.75f}, {0.0f, 180.0f, 0.0f}) * alongZ());
     return mesh;
 }

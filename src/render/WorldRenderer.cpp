@@ -142,7 +142,6 @@ void WorldRenderer::buildSites(const World& world)
         group.material = Material::Rock;
     }
 
-    m_lamp = Mesh(models::sphere(1.3f, 14, glm::vec3(1.0f)));
     m_plants.resize(world.sites.size());
     for (size_t siteIndex = 0; siteIndex < world.sites.size(); ++siteIndex) {
         const IslandSite& site = world.sites[siteIndex];
@@ -461,8 +460,6 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
             continue;
         m_lamps.push_back(m_lampPositions[i]);
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);
-        const float pulse = 1.6f + 1.2f * std::sin(1.7f * world.time + 2.0f * static_cast<float>(i));
-        add(m_lamp, glm::translate(identity, m_lampPositions[i]), Material::Emissive, glm::vec4(glm::vec3(1.0f, 0.72f, 0.3f) * pulse, 1.0f)).castShadow = false;
     }
 
     add(m_rails, identity, Material::Metal);

@@ -2,6 +2,7 @@
 
 #include "core/Frustum.h"
 #include "render/FocusArea.h"
+#include "render/LightBeam.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -498,6 +499,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uTime", frame.time);
     s.set("uMood", frame.mood());
     s.set("uPixelScale", frame.pixelScale() * view.resolution);
+    LightBeam::setUniforms(s, frame);
 
     s.set("uUseShadow", shadows ? 1 : 0);
     s.set("uShadowMap", kShadowUnit);

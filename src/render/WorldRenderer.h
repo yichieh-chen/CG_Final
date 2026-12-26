@@ -88,7 +88,6 @@ private:
     std::vector<InstanceGroup> m_rocks;
     std::vector<Mesh> m_lighthouses;
     std::vector<glm::mat4> m_lighthouseTransforms;
-    Mesh m_lamp;
     std::vector<glm::vec3> m_lampPositions;
     std::vector<glm::vec3> m_lamps;
     std::vector<size_t> m_lighthouseSites; // the islands that they stand on

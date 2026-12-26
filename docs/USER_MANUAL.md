@@ -332,7 +332,7 @@ cmake --build --preset release
 | `Compare with even spacing` | 用同樣數量的點，和等距取樣比較。前兩個開關都開啟時才能使用。 |
 | `Samples` | 比較時只使用一部分的取樣點，差別會更明顯。 |
 | `Look at the largest gap` | 比較時，把鏡頭移到等距取樣誤差最大的地方。 |
-| `Length`、`rail samples` | 顯示軌道總長、鐵軌的取樣數，以及鐵軌和曲線的最大誤差。 |
+| `Length`、`rail samples` | 顯示軌道總長和鐵軌的取樣數。開啟 `Show rail samples` 時，下方另外顯示鐵軌和曲線的最大距離。 |
 | `File`、`Load` | 選擇軌道檔，再按 `Load` 載入。只選擇檔名並不會載入。 |
 | `Reset` | 恢復成 4 個控制點的圓形軌道。 |
 | `Name`、`Save` | 輸入檔名後存檔。檔案存在 `assets/tracks`。同名的檔案已經存在時，要按 `Replace` 才會覆蓋。 |
@@ -378,7 +378,7 @@ cmake --build --preset release
 | `Bloom` | 開關亮部的光暈。 |
 | `Shadows` | 開關太陽和車頭燈的陰影。 |
 | `Parallax rock` | 開關隧道岩壁的視差效果。 |
-| `Rock normal map` | 開關隧道岩壁的法線貼圖。 |
+| `Rock normal map` | 開關岩石和隧道岩壁的法線貼圖。 |
 | `Dash effect` | 選擇衝刺效果：`Speed lines`（速度線，預設）、`Radial blur`（放射模糊）、`Chromatic warp`（色散扭曲）。 |
 
 ### Sound and controls（聲音和控制）

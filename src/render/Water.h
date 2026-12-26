@@ -51,7 +51,7 @@ public:
     void addDrop(const glm::vec2& xz, float radius, float strength);
     // Launches one straight crest that then runs along direction by itself, at
     // WaterSim::kWaveSpeed. Call it once per wave: every call adds another crest.
-    // The last one is drawn as a wall of water, which breaks after it has run so far.
+    // The last one is drawn as a wall of water, which breaks at the end of its reach.
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength, float reach = 90.0f);
 
     void update(float dt); // fixed step; runs the ripple simulation on the GPU

@@ -1,7 +1,7 @@
 in vec2 vWorld;
 out vec2 fragState; // added to height and previous height
 
-uniform int uShape; // 0 = drop, 1 = wavefront
+uniform int uShape; // 0 = drop, 1 = straight wavefront
 uniform vec2 uPoint;
 uniform vec2 uDirection;
 uniform float uSize;
@@ -21,6 +21,7 @@ void main()
         float now = dot(offset, uDirection) / uSize;
         float before = now + uTravel / uSize;
         float side = dot(offset, vec2(-uDirection.y, uDirection.x)) / uLength;
-        fragState = uStrength * exp(-pow(side, 4.0)) * vec2(exp(-now * now), exp(-before * before));
+        side *= side;
+        fragState = uStrength * exp(-side * side) * vec2(exp(-now * now), exp(-before * before));
     }
 }

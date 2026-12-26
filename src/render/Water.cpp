@@ -36,12 +36,13 @@ constexpr float kHighestWave = 16.0f; // generous, for culling
 constexpr float kHorizonPerHeight = 3000.0f;
 constexpr float kNearestHorizon = 20000.0f;
 // A wavefront is drawn as a wall this much higher than the hump that the simulation starts with, and with a
-// crest that is thrown forwards by this many widths; see water_wall.glsl. Times in seconds.
+// crest that is thrown forwards by this many widths; see water_wall.glsl.
 constexpr float kWallHeight = 2.0f;
 constexpr float kWallLean = 1.1f;
-constexpr float kWallRise = 0.6f;
-constexpr float kWallFall = 1.3f;     // until only the hump is left
-constexpr float kWallFoamFade = 3.0f; // both from the moment when it breaks
+constexpr float kWallRise = 0.6f; // seconds
+// Seconds after it breaks: until only the hump is left, and until the foam has gone.
+constexpr float kWallFall = 1.3f;
+constexpr float kWallFoamFade = 3.0f;
 constexpr int kWaveCount = 6;
 constexpr float kPi = 3.14159265f;
 // The swell dies out where the grid gets too coarse to carry it.
@@ -141,11 +142,11 @@ struct Water::Impl {
     struct Wall {
         glm::vec2 crest{0.0f}; // a point on the crest of the hump in the simulation
         glm::vec2 direction{1.0f, 0.0f};
-        float width = 0.0f;
+        float width = 0.0f; // 0 = there is none
         float height = 0.0f;
         float hump = 0.0f; // height that the damping has left in the simulation
         float age = 0.0f;
-        float breaks = -kWallFoamFade; // at this age
+        float breaks = 0.0f; // at this age
     };
 
     WaterSim ripples;
@@ -203,12 +204,13 @@ void Water::Impl::setWall(const Shader& shader, bool shown) const
     const float broken = wall.age - wall.breaks;
     const float risen = shown ? glm::smoothstep(0.0f, kWallRise, wall.age) : 0.0f;
     const float stands = risen * (1.0f - glm::smoothstep(0.0f, kWallFall, broken));
+    const float foam = risen * (1.0f - glm::smoothstep(0.0f, kWallFoamFade, broken));
     shader.set("uWallCrest", wall.crest);
     shader.set("uWallDirection", wall.direction);
-    shader.set("uWallSize", glm::vec2(wall.width, WaterSim::kCrestLength));
-    shader.set("uWallHeight", shown ? glm::vec2(glm::mix(risen * wall.hump, wall.height, stands), wall.hump) : glm::vec2(0.0f));
+    shader.set("uWallSize", glm::vec2(shown ? wall.width : 0.0f, WaterSim::kCrestHalfLength));
+    shader.set("uWallHeight", glm::vec2(glm::mix(risen * wall.hump, wall.height, stands), wall.hump));
     shader.set("uWallLean", kWallLean * stands);
-    shader.set("uWallShare", glm::vec2(stands, risen * (1.0f - glm::smoothstep(0.0f, kWallFoamFade, broken))));
+    shader.set("uWallShare", glm::vec2(stands, foam));
 }
 
 void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameContext& frame)
@@ -289,20 +291,21 @@ void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, flo
     // The crest that one sees is ahead of the hump by the lean.
     const glm::vec2 hump = point - kWallLean * width * forward;
     m_impl->ripples.addWavefront(hump, forward, width, strength);
-    m_impl->wall = {hump, forward, width, kWallHeight * strength, strength, 0.0f, reach / WaterSim::kWaveSpeed};
+    if (strength > 0.0f)
+        m_impl->wall = {hump, forward, width, kWallHeight * strength, strength, 0.0f, reach / WaterSim::kWaveSpeed};
 }
 
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
     Impl::Wall& wall = m_impl->wall;
-    if (wall.hump == 0.0f)
+    if (wall.width == 0.0f)
         return;
     wall.age += dt;
     wall.crest += WaterSim::kWaveSpeed * dt * wall.direction;
     // The damping acts on the speed, in which a wave has half its energy.
     wall.hump *= std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f));
-    if (wall.hump < 0.1f)
+    if (wall.hump < 0.1f && wall.age > wall.breaks + kWallFoamFade)
         wall = Impl::Wall();
 }
 

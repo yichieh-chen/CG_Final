@@ -13,7 +13,7 @@ class WaterSim {
 public:
     static constexpr int kSize = 512;
     static constexpr float kWaveSpeed = 14.0f; // units per second
-    static constexpr float kCrestLength = 70.0f; // half the length of a wavefront
+    static constexpr float kCrestHalfLength = 70.0f; // of a wavefront
 
     WaterSim();
 

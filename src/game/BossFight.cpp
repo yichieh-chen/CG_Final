@@ -240,18 +240,16 @@ void BossFight::emitUpheaval(GameContext& context, float dt)
     }
 }
 
-// Spray along the moving crest.
+// Spray that flies off the moving crest.
 void BossFight::emitWave(GameContext& context)
 {
     const BossLogic::Wave& wave = m_logic.wave();
     const glm::vec2 center = wave.origin + wave.travelled * wave.direction;
     const glm::vec2 side(wave.direction.y, -wave.direction.x);
-    for (int i = 0; i < 3; ++i) {
-        const float offset = 45.0f * m_random.range(-1.0f, 1.0f) * m_random.uniform();
-        const glm::vec3 p = onWater(center + offset * side) + glm::vec3(0.0f, m_random.range(6.5f, 10.0f), 0.0f);
-        const glm::vec3 velocity = 0.9f * WaterSim::kWaveSpeed * onWater(wave.direction) + glm::vec3(0.0f, m_random.range(1.0f, 5.0f), 0.0f);
-        context.particles.steamPuff(p, velocity, m_random.range(0.9f, 1.9f));
-    }
+    const float offset = 50.0f * m_random.range(-1.0f, 1.0f) * std::sqrt(m_random.uniform());
+    const glm::vec3 p = onWater(center + offset * side) + glm::vec3(0.0f, m_random.range(8.0f, 11.0f), 0.0f);
+    const glm::vec3 velocity = 0.9f * WaterSim::kWaveSpeed * onWater(wave.direction) + glm::vec3(0.0f, m_random.range(1.0f, 5.0f), 0.0f);
+    context.particles.steamPuff(p, velocity, m_random.range(0.5f, 1.1f));
 }
 
 // Gives each front arm a place on the rails to hit: within its reach, close to the train, but free

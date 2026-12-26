@@ -123,6 +123,30 @@ void testRockBesidePortals()
     CHECK(walls * 500 < frames);
 }
 
+bool shows(const Ride& ride, const glm::vec3& p)
+{
+    const PassView view = ride.camera.view(16.0f / 9.0f);
+    const glm::vec4 clip = view.projection * view.view * glm::vec4(p, 1.0f);
+    return clip.w > 0.0f && std::max(std::abs(clip.x), std::abs(clip.y)) < clip.w;
+}
+
+// The boss may come while the view is in a tunnel. Behind it the view does not stay low any longer.
+void testBossComesInTunnel()
+{
+    Ride ride("archipelago");
+    const glm::vec3 boss(49.0f, 19.0f, -56.0f);
+    for (int i = 0; i < 60 * 30 && !ride.terrain.solid(ride.camera.eye()); ++i)
+        ride.step();
+    CHECK(ride.terrain.solid(ride.camera.eye()) && !shows(ride, boss));
+    int outside = 0;
+    for (int i = 0; i < 60 * 10 && !shows(ride, boss); ++i) {
+        ride.step(boss);
+        outside += !ride.terrain.solid(ride.camera.eye()) && !ride.terrain.solid(ride.gun());
+    }
+    std::printf("on the boss %.1f s after the tunnel\n", static_cast<double>(static_cast<float>(outside) * kDt));
+    CHECK(shows(ride, boss) && outside < 60);
+}
+
 void testStaysOnBoss()
 {
     Ride ride("reset"); // a small circle: the train turns by 40 degrees per second
@@ -133,9 +157,7 @@ void testStaysOnBoss()
         ride.step(boss);
         if (i < 60 * 4)
             continue;
-        const PassView view = ride.camera.view(16.0f / 9.0f);
-        const glm::vec4 clip = view.projection * view.view * glm::vec4(boss, 1.0f);
-        seen += clip.w > 0.0f && std::max(std::abs(clip.x), std::abs(clip.y)) < clip.w;
+        seen += shows(ride, boss);
         ++samples;
     }
     CHECK(seen == samples);
@@ -149,6 +171,7 @@ int main(int, char** argv)
     testTunnels();
     testOverTheHill();
     testRockBesidePortals();
+    testBossComesInTunnel();
     testStaysOnBoss();
     return 0;
 }

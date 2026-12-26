@@ -91,9 +91,12 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
 {
     // In a tunnel the view points ahead. That is of no use to somebody who fights the boss or looks back.
     constexpr float kAhead = 2.0f; // radians
+    constexpr float kLetGo = 1.3f; // per second
     if (passage.share <= 0.0f)
         m_through = !frozen && !interest && std::abs(m_turn) < kAhead;
-    m_inside = m_through ? passage.share : 0.0f;
+    else if (interest && !terrain.solid(m_eye) && !terrain.solid(gun)) // the boss came meanwhile
+        m_through = false;
+    m_inside = std::max(m_through ? passage.share : 0.0f, m_inside - kLetGo * dt);
     if (!frozen) {
         const float before = m_heading;
         constexpr float kQuickest = 1.4f; // radians per second: a hairpin must not whip the picture round

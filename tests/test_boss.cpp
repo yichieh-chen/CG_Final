@@ -258,6 +258,28 @@ void testHits()
     CHECK(boss.healthFraction() > 0.6f);
 }
 
+// When the round is over it dives, whatever it was doing, and does not come up again.
+void testRetreat()
+{
+    for (const float after : {1.0f, 6.0f, 9.0f, 14.0f}) {
+        World world = makeWorld("archipelago");
+        BossLogic boss;
+        boss.start(world);
+        const GameInput idle;
+        for (float t = 0.0f; t < after; t += kDt)
+            boss.update(world, idle, 0.0f, kDt);
+        boss.retreat();
+        CHECK(boss.update(world, idle, 0.0f, kDt).dived);
+        for (float t = 0.0f; t < 8.0f; t += kDt) {
+            const BossLogic::Events events = boss.update(world, idle, 0.0f, kDt);
+            CHECK(!events.dived && !events.roar);
+            CHECK(boss.state() == BossLogic::State::Diving);
+        }
+        CHECK(boss.headTransform()[3].y < -20.0f);
+        boss.stop(world);
+    }
+}
+
 void testGapInMesh()
 {
     for (const char* name : kTracks) {
@@ -314,6 +336,7 @@ int main(int, char** argv)
     testPlayerWins();
     testIdlePlayer();
     testStopAnyTime();
+    testRetreat();
     testGapInMesh();
     testTentacle();
     return 0;

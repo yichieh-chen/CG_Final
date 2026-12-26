@@ -235,6 +235,8 @@ void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, floa
         m_boss.stop(context);
         return;
     }
+    if (m_rules.ending()) // it does not vanish in front of the player when the results come
+        m_boss.retreat();
     const BossFight::StepResult result = m_boss.update(context, input, dt);
     const glm::vec3 engine = m_rules.cars().front().center;
     if (result.trainFell) {

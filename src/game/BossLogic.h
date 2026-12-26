@@ -45,6 +45,7 @@ public:
 
     void start(World& world, float health = 24.0f); // health: damage on the weak spots
     void stop(World& world); // gives back the track that existed at start()
+    void retreat() { m_retreats = true; } // dives and does not come up again: the round is over
     Events update(World& world, const GameInput& input, float swell, float dt);
     Hit hit(const glm::vec3& position, float radius, float damage);
 
@@ -158,6 +159,7 @@ private:
     bool m_moved = false; // since the last attack
     float m_stay = 0.0f;   // seconds since it came up here
     float m_lookIn = 0.0f; // until it compares places again
+    bool m_retreats = false;
     float m_missedFor = 0.0f; // seconds for which the gun has not been able to reach the open mouth
     float m_riseTime = 1.0f;
     float m_diveFrom = 0.0f;

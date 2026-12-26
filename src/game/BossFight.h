@@ -17,6 +17,7 @@ class BossFight {
 public:
     void start(GameContext& context, float health);
     void stop(GameContext& context); // removes everything it added and restores the player's track
+    void retreat() { m_logic.retreat(); }
     bool active() const { return m_logic.state() != BossLogic::State::Inactive; }
 
     struct StepResult {

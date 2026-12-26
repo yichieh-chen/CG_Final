@@ -724,6 +724,11 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         enterState(State::Idle);
     }
 
+    if (m_retreats && m_state != State::Diving && m_state != State::Dying) {
+        dive();
+        events.dived = true;
+    }
+
     switch (m_state) {
     case State::Rising:
         if (m_stateTime >= m_riseTime) {
@@ -744,7 +749,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Diving:
-        if (m_stateTime >= kDiveTime)
+        if (m_stateTime >= kDiveTime && !m_retreats)
             surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kSurfaceTime, kIdleAfterMove * kPhases[m_phase].idle)), kSurfaceTime);
         break;
     case State::Telegraph:

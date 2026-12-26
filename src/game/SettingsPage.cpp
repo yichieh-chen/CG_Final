@@ -37,6 +37,7 @@ public:
         gap(24.0f);
     }
 
+    // Also true when the player presses the one that is on already.
     bool choice(const char* label, int& value, std::initializer_list<const char*> names, ImU32 color = kGold)
     {
         const int count = static_cast<int>(names.size());
@@ -50,13 +51,16 @@ public:
             if (enterPressed())
                 value = (value + 1) % count;
         }
+        bool pressed = false;
         const float width = kControlWidth * c.u / static_cast<float>(count);
         int i = 0;
         for (const char* name : names) {
             const float x = kControl * c.u + static_cast<float>(i) * width;
             ImGui::PushID(i);
-            if (area(x, width))
+            if (area(x, width)) {
                 value = i;
+                pressed = true;
+            }
             const bool hovered = ImGui::IsItemHovered();
             ImGui::PopID();
             const bool active = i == value;
@@ -66,15 +70,16 @@ public:
             ++i;
         }
         end();
-        return value != before;
+        return pressed || value != before;
     }
 
     bool toggle(const char* label, bool& value)
     {
+        const bool before = value;
         int index = value ? 1 : 0;
-        const bool changed = choice(label, index, {"OFF", "ON"}, value ? kGold : kSwitchedOff);
+        choice(label, index, {"OFF", "ON"}, value ? kGold : kSwitchedOff);
         value = index == 1;
-        return changed;
+        return value != before;
     }
 
     bool slider(const char* label, float& value, float lowest, float highest)
@@ -171,8 +176,11 @@ SettingsPage::Result SettingsPage::draw(const Canvas& c, Settings& settings)
     Result result;
     Rows rows(c, 128.0f, m_row);
     int quality = static_cast<int>(settings.quality);
-    result.changed |= rows.choice("QUALITY", quality, {"LOW", "MEDIUM", "HIGH"});
-    settings.quality = static_cast<Quality>(quality);
+    if (rows.choice("QUALITY", quality, {"LOW", "MEDIUM", "HIGH"})) {
+        settings.quality = static_cast<Quality>(quality);
+        settings.qualityBy = Settings::ChosenBy::Player; // the game stops trying which one is fast enough
+        result.changed = true;
+    }
     result.changed |= rows.toggle("DYNAMIC RESOLUTION", settings.dynamicResolution);
     result.changed |= rows.toggle("FULL SCREEN (F11)", settings.fullscreen);
     rows.gap(8.0f);

@@ -52,8 +52,7 @@ public:
 
     std::array<synth::Buffer, soundtable::kSoundCount> sounds;
     std::array<Track, soundtable::kTrackCount> tracks;
-    Loop sea;
-    Loop rain;
+    std::array<Loop, soundtable::kLoopCount> loops;
     synth::TrainSound train;
 
     SoundCommandQueue commands;

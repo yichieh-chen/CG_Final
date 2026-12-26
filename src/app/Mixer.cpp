@@ -313,8 +313,8 @@ void Mixer::mixBlock()
     }
     audibleVoices.store(audible, std::memory_order_relaxed);
     mixTrain();
-    mixLoop(sea);
-    mixLoop(rain);
+    for (Loop& loop : loops)
+        mixLoop(loop);
     mixMusic();
     balance();
     m_limiter.process(m_block.data());

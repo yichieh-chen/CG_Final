@@ -26,6 +26,15 @@ struct SoundTraits {
 };
 const SoundTraits& of(Sound sound);
 
+// Sounds that never stop. They fill the room, so they belong to the ambience.
+enum class Loop { Sea, Rain, Count };
+struct LoopTraits {
+    synth::Buffer (*make)();
+    float level; // as above, when the game asks for all of it
+};
+const LoopTraits& of(Loop loop);
+constexpr std::size_t kLoopCount = static_cast<std::size_t>(Loop::Count);
+
 struct GroupTraits {
     int maxVoices;  // the cheapest one gives way
     float paused;   // what a pause leaves of its loops and its music; the voices wait
@@ -35,9 +44,7 @@ struct GroupTraits {
 const GroupTraits& of(SoundGroup group);
 
 constexpr std::array<float, kTrackCount> kMusicLevels{-12.0f, -11.5f, -12.0f}; // of the whole track: calm, battle, boss
-constexpr float kSeaLevel = -15.5f;
-constexpr float kRainLevel = -17.0f;
-constexpr float kTrainGain = 1.8f;
+constexpr float kTrainGain = 1.8f; // of what synth::TrainSound makes
 constexpr float kTrainReach = 45.0f;
 
 } // namespace soundtable

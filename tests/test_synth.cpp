@@ -383,7 +383,8 @@ void testDucking()
     audio.playAt(Sound::Explosion, {0, 0, -20});
     pull(audio, 0.04f);
     CHECK(audio.groupShare(SoundGroup::Music) < 0.75f && audio.groupShare(SoundGroup::Ambience) < 0.85f * room);
-    CHECK(audio.groupShare(SoundGroup::Gun) == 1.0f);
+    CHECK(audio.groupShare(SoundGroup::Gun) < 0.8f && audio.groupShare(SoundGroup::Gun) > 0.5f); // still there
+    CHECK(audio.groupShare(SoundGroup::Creatures) == 1.0f && audio.groupShare(SoundGroup::Interface) == 1.0f);
     pull(audio, 4.0f);
     CHECK(audio.groupShare(SoundGroup::Music) > 0.97f && audio.groupShare(SoundGroup::Ambience) > 0.97f * room);
 

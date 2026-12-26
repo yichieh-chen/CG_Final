@@ -111,10 +111,11 @@ struct Audio::Impl {
             mixer.sounds[i] = traits.make();
             setLevel(mixer.sounds[i], traits.level);
         }
-        mixer.sea.buffer = synth::sea();
-        setLevel(mixer.sea.buffer, soundtable::kSeaLevel);
-        mixer.rain.buffer = synth::rain();
-        setLevel(mixer.rain.buffer, soundtable::kRainLevel);
+        for (std::size_t i = 0; i < soundtable::kLoopCount; ++i) {
+            const soundtable::LoopTraits& traits = soundtable::of(static_cast<soundtable::Loop>(i));
+            mixer.loops[i].buffer = traits.make();
+            setLevel(mixer.loops[i].buffer, traits.level);
+        }
     }
 
     void compose(std::size_t k)
@@ -124,6 +125,11 @@ struct Audio::Impl {
         track.music = kPieces[k]();
         track.gain = fromDecibels(soundtable::kMusicLevels[k] - track.music.loudness);
         track.ready.store(true, std::memory_order_release);
+    }
+
+    void setLoop(soundtable::Loop loop, float level)
+    {
+        mixer.loops[static_cast<std::size_t>(loop)].level.store(level, std::memory_order_relaxed);
     }
 
     void setVolumes(const Audio& audio)
@@ -201,12 +207,12 @@ void Audio::setTrain(const glm::vec3& position, float speed)
 void Audio::setSea(float level)
 {
     m_impl->setVolumes(*this);
-    m_impl->mixer.sea.level.store(level, std::memory_order_relaxed);
+    m_impl->setLoop(soundtable::Loop::Sea, level);
 }
 
 void Audio::setRain(float level)
 {
-    m_impl->mixer.rain.level.store(level, std::memory_order_relaxed);
+    m_impl->setLoop(soundtable::Loop::Rain, level);
 }
 
 void Audio::setMusic(Music music)

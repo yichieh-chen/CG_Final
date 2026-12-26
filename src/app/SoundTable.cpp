@@ -28,6 +28,12 @@ constexpr SoundTraits kSounds[] = {
 };
 static_assert(sizeof(kSounds) / sizeof(kSounds[0]) == kSoundCount, "one entry per sound");
 
+constexpr LoopTraits kLoops[] = {
+    {synth::sea, -15.5f},
+    {synth::rain, -17.0f},
+};
+static_assert(sizeof(kLoops) / sizeof(kLoops[0]) == kLoopCount, "one entry per loop");
+
 constexpr GroupTraits kGroups[] = {
     //                    gives way to: Music Ambience Train  Gun  Creatures Interface
     {0, 0.4f, 0.04f, {0.0f, 0.0f, 0.0f, 4.0f, 8.0f, 5.0f}}, // Music
@@ -42,6 +48,7 @@ static_assert(sizeof(kGroups) / sizeof(kGroups[0]) == kGroupCount, "one entry pe
 } // namespace
 
 const SoundTraits& of(Sound sound) { return kSounds[static_cast<std::size_t>(sound)]; }
+const LoopTraits& of(Loop loop) { return kLoops[static_cast<std::size_t>(loop)]; }
 const GroupTraits& of(SoundGroup group) { return kGroups[static_cast<std::size_t>(group)]; }
 
 } // namespace soundtable

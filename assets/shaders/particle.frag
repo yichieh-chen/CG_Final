@@ -54,8 +54,8 @@ void main()
     vec3 lit = styleShade(vColor.rgb, n, v, uSunDirection, 1.0, gl_FragCoord.xy);
     if (vShape.y > 0.0) {
         // The lower part of a puff is a tone darker, with an edge of curls: in full light it would be a blank disc.
-        float curls = abs(sin(angle * 4.0 + vShape.x * 23.0));
-        lit = mix(lit, lit * vec3(0.80, 0.62, 0.74), band(0.22, 0.26, -vCorner.y - 0.30 * curls));
+        float curls = abs(sin(vCorner.x * 4.2 + vShape.x * 23.0));
+        lit = mix(lit, lit * vec3(0.80, 0.62, 0.74), band(0.30, 0.34, -vCorner.y - 0.22 * curls));
     }
     vec3 color = mix(lit, vColor.rgb * (d < 0.6 ? 1.0 : 0.7), vGlow);
     if (!uOrtho) {

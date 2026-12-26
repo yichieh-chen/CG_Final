@@ -23,6 +23,7 @@
 #include "render/Sky.h"
 #include "render/Storm.h"
 #include "render/Water.h"
+#include "ui/ComicStyle.h"
 #include "ui/EditorPanel.h"
 #include "ui/SketchTool.h"
 #include "ui/TrackOverlay.h"
@@ -267,7 +268,7 @@ void App::initUi()
     ImGui::CreateContext();
     m_uiReady = true;
     ImGui::GetIO().IniFilename = nullptr; // same layout on every launch
-    ImGui::StyleColorsDark();
+    useComicStyle();
     if (m_options.record) { // room for every letter: one that is thrown out comes back a little different
         ImGui::GetIO().Fonts->TexMinWidth = 2048;
         ImGui::GetIO().Fonts->TexMinHeight = 2048;
@@ -1424,18 +1425,12 @@ bool App::drawModeButton(const char* label) const
     ImGui::SetNextWindowPos(ImVec2(size.x - 14.0f * scale, 14.0f * scale), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 3.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f * scale, 7.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(28, 16, 36, 255));
-    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(28, 16, 36, 255));
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 200, 48, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 244, 222, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 122, 48, 255));
     ImGui::PushFont(nullptr, 20.0f * scale / ImGui::GetStyle().FontScaleDpi);
     ImGui::Begin("##mode", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-    const bool pressed = ImGui::Button(label);
+    const bool pressed = goldButton(label);
     ImGui::End();
     ImGui::PopFont();
-    ImGui::PopStyleColor(5);
     ImGui::PopStyleVar(2);
     return pressed;
 }

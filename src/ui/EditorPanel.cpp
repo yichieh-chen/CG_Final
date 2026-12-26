@@ -1,6 +1,7 @@
 #include "ui/EditorPanel.h"
 
 #include "core/Assets.h"
+#include "ui/ComicStyle.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -48,7 +49,7 @@ void EditorPanel::draw(Targets& t)
         ImGui::SameLine();
         ImGui::RadioButton("Train (3)", &mode, static_cast<int>(CameraMode::Ride));
         t.camera.mode = static_cast<CameraMode>(mode);
-        if (ImGui::Button("Guided tour"))
+        if (goldButton("Guided tour"))
             t.startTour = true;
         tip("Shows every technique by itself, in less than three minutes. Esc ends it.");
 
@@ -176,7 +177,7 @@ void EditorPanel::drawTrack(Targets& t)
         ImGui::TextDisabled("Click a point; drag moves, Ctrl lifts");
     }
 
-    if (ImGui::Button(t.sketch.active() ? "Stop drawing (K)" : "Draw a track (K)"))
+    if (goldButton(t.sketch.active() ? "Stop drawing (K)" : "Draw a track (K)"))
         t.toggleSketch = true;
     tip("Draw a loop with the mouse in the top view. It becomes a B-spline track.\nEsc or a right click stops it.");
     if (!t.sketch.message().empty())

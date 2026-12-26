@@ -62,32 +62,30 @@ void DynamicResolution::change(int step)
 {
     m_step = step;
     m_pictures = 0;
-    m_seconds = 0.0;
+    m_seconds = m_room = 0.0;
 }
 
 double DynamicResolution::typicalWork(int pictures) const
 {
     const int size = static_cast<int>(m_work.size());
-    const int count = std::min({pictures, m_pictures, size});
-    std::array<double, 64> sorted{};
-    for (int i = 0; i < count; ++i)
+    std::array<double, 16> sorted{};
+    for (int i = 0; i < pictures; ++i)
         sorted[static_cast<size_t>(i)] = m_work[static_cast<size_t>((m_pictures - 1 - i) % size)];
-    std::sort(sorted.begin(), sorted.begin() + count);
-    const int used = count - count / 8; // one stall does not make a slow machine
+    std::sort(sorted.begin(), sorted.begin() + pictures);
+    const int used = pictures - pictures / 8; // one stall does not make a slow machine
     return std::accumulate(sorted.begin(), sorted.begin() + used, 0.0) / used;
 }
 
 // Down as soon as the last pictures were too slow, and at once as far as it takes. Up one step at a time, after some
-// seconds in which even the larger picture would have been fast enough. When such a step fails, the next one waits
-// twice as long, so that a load near the limit does not make the picture swing.
+// seconds in which the larger picture would have been fast enough all the time. When such a step fails, the next one
+// waits twice as long, so that a load near the limit does not make the picture swing.
 void DynamicResolution::update(double workMilliseconds, double seconds)
 {
     constexpr double kPause = 1.0;        // seconds between two changes
-    constexpr double kProof = 10.0;       // a step up that lasts this long was right
+    constexpr double kProof = 30.0;       // a step up that lasts this long was right
     constexpr double kLongestWait = 60.0;
     constexpr int kLate = 4;              // measurements that still belong to the old size
     constexpr int kFewest = 5;            // pictures to judge by
-    constexpr int kRecent = 16;
 
     m_seconds += seconds;
     m_work[static_cast<size_t>(m_pictures) % m_work.size()] = workMilliseconds;
@@ -101,15 +99,19 @@ void DynamicResolution::update(double workMilliseconds, double seconds)
         return work * static_cast<double>(side * side);
     };
     const int smallest = static_cast<int>(kScales.size()) - 1;
-    const double recent = typicalWork(std::min(kRecent, m_pictures - kLate));
-    if (recent > kTooMuch && m_step < smallest) {
+    const double work = typicalWork(std::min(m_pictures - kLate, static_cast<int>(m_work.size())));
+    if (work > kTooMuch && m_step < smallest) {
         int step = m_step + 1;
-        while (step < smallest && grown(recent, step) > kAim)
+        while (step < smallest && grown(work, step) > kAim)
             ++step;
         m_wait = m_wentUp && m_seconds < kProof ? std::min(2.0 * m_wait, kLongestWait) : kShortestWait;
         m_wentUp = false;
         change(step);
-    } else if (m_step > 0 && m_seconds >= m_wait && grown(typicalWork(m_pictures - kLate), m_step - 1) < kAim) {
+        return;
+    }
+    const bool room = m_step > 0 && grown(work, m_step - 1) < kAim;
+    m_room = room ? m_room + seconds : 0.0;
+    if (m_room >= m_wait) {
         m_wentUp = true;
         change(m_step - 1);
     }
@@ -120,8 +122,9 @@ double DynamicResolution::workWithoutTimer(double intervalMilliseconds, double p
     // In time: nobody knows how much room was left. Say half of it, so that a step up is tried now and then.
     if (intervalMilliseconds < 1.2 * periodMilliseconds)
         return 0.5 * 16.7;
-    // Too late: the display has rounded up to whole periods, so the last one may have been almost empty.
-    return std::max(intervalMilliseconds - periodMilliseconds, kTooMuch + 1.0);
+    // Too late: the display has rounded up to whole periods, so half of the last one was wasted on average. When every
+    // other picture is late, the mean must be too much.
+    return std::max(intervalMilliseconds - 0.5 * periodMilliseconds, 1.5 * 16.7);
 }
 
 std::optional<Quality> QualityTrial::update(double workMilliseconds, double seconds)
@@ -134,9 +137,14 @@ std::optional<Quality> QualityTrial::update(double workMilliseconds, double seco
     if (workMilliseconds <= 0.0 || m_seconds < kWarmUp)
         return std::nullopt;
     m_work += workMilliseconds;
+    m_span += seconds;
     ++m_pictures;
     if (m_seconds < kMeasured || m_pictures < kFewest)
         return std::nullopt;
+    if (m_work > 1.5 * 1000.0 * m_span) { // the work on a picture cannot last longer than the time to the next one
+        *this = QualityTrial();
+        return std::nullopt;
+    }
     if (m_work / m_pictures <= kFitsOnTitle)
         return m_level;
     if (m_level == Quality::Medium)

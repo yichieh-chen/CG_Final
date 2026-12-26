@@ -7,6 +7,10 @@
 // What a player can change on the settings page. Kept in a small text file next to the program.
 struct Settings {
     Quality quality = Quality::High;
+    // Who has chosen it. Nobody: the file does not name a level, as at the very first start; the title page then
+    // finds one that suits the computer.
+    enum class ChosenBy { Player, Computer, Nobody };
+    ChosenBy qualityBy = ChosenBy::Player;
     bool dynamicResolution = false;
     float masterVolume = 0.8f;
     float musicVolume = 0.5f;

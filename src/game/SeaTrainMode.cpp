@@ -590,6 +590,8 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
     state.best = &m_best;
     state.newBest = m_newBest;
     state.title = m_title;
+    if (context.settings.qualityBy == Settings::ChosenBy::Computer)
+        state.titleNote = std::string("Quality: ") + qualityName(context.settings.quality) + " (chosen for this computer)";
     state.paused = m_paused;
     const SeaTrainHud::Action action = m_hud.draw(state, m_difficulty, width, height);
     if (m_hints.shown() && !usesPointer() && !m_rules.ending())

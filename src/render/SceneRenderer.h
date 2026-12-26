@@ -13,6 +13,7 @@ struct SceneStats {
     int drawCalls = 0;
     int culled = 0;
     long long triangles = 0;
+    glm::ivec2 pictureSize{0};
 };
 
 // One projected-texture spotlight with a small shadow map of its own.

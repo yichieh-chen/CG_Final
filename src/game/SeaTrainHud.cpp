@@ -431,6 +431,7 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
 
     for (size_t i = 0; i < std::size(kControls); ++i)
         c.keyLine(left + (i % 2 ? half + 14.0f * u : 0.0f), y + (24.0f + 44.0f * static_cast<float>(i / 2)) * u, 20.0f * u, kPaper, kControls[i]);
+    c.text(c.width - 18.0f * u, c.height - 32.0f * u, 18.0f * u, kPaper, state.titleNote.c_str(), Canvas::Align::Right);
     return action;
 }
 

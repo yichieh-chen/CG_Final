@@ -483,6 +483,7 @@ void App::run()
         watchWindow();
         const double now = glfwGetTime();
         accumulator += std::min(now - previous, kMaxFrameTime);
+        watchSpeed(now - previous);
         previous = now;
         while (accumulator >= kFixedDt) {
             update(kFixedDt);
@@ -605,6 +606,43 @@ void App::changeSettings()
 {
     applySettings();
     m_settingsUnsaved = true;
+}
+
+// Only the main loop calls this. A picture for a file, a recording and the benchmark must not depend on the speed
+// of the machine.
+void App::watchSpeed(double seconds)
+{
+    if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED) == GLFW_TRUE)
+        return; // nothing has been drawn
+    double work = m_scene->gpuTimer.lastFrame();
+    if (m_settings.qualityBy == Settings::ChosenBy::Nobody && !m_tour->running())
+        findQuality(work, seconds);
+    if (work <= 0.0) { // not every driver can tell
+        GLFWmonitor* monitor = monitorOfWindow();
+        const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        const int rate = mode && mode->refreshRate > 0 ? std::min(mode->refreshRate, 60) : 60; // a faster one need not be filled
+        work = DynamicResolution::workWithoutTimer(1000.0 * seconds, 1000.0 / rate);
+    }
+    m_scene->resolution.update(work, seconds);
+}
+
+// Tries the levels on the title page until one of them is fast enough, and keeps it.
+void App::findQuality(double workMilliseconds, double seconds)
+{
+    Scene& s = *m_scene;
+    if (!m_playing || !s.game.atTitle() || s.game.settingsOpen()) { // too early for an answer; the next time on this page
+        m_trial = QualityTrial();
+        m_quality = m_settings.quality;
+        return;
+    }
+    s.resolution.reset(); // or a smaller picture would be measured
+    const std::optional<Quality> best = m_trial.update(workMilliseconds, seconds);
+    m_quality = best.value_or(m_trial.level());
+    if (!best)
+        return;
+    m_settings.quality = *best;
+    m_settings.qualityBy = Settings::ChosenBy::Computer;
+    changeSettings();
 }
 
 GameContext App::gameContext()
@@ -918,6 +956,7 @@ void App::update(float dt)
 void App::startTour(int stop)
 {
     m_titleAfterTour = m_playing;
+    m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
     m_scene->audio.setMusic(Audio::Music::Calm);
     m_tour->start(stop);
@@ -1107,7 +1146,10 @@ void App::render()
     renderScene(frame, view);
 
     s.game.setView(frame.camera);
+    const Quality before = m_settings.quality;
     drawUi();
+    if (m_settings.quality != before)
+        m_settings.qualityBy = Settings::ChosenBy::Player;
     if (s.game.takeSettingsChange())
         changeSettings();
     if (m_settingsUnsaved && !ImGui::IsAnyItemActive()) { // a slider has come to rest
@@ -1167,6 +1209,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.stats = s.sceneRenderer.stats();
     s.stats.drawCalls += s.water.drawCalls();
     s.stats.triangles += s.water.triangles();
+    s.stats.pictureSize = {frame.width, frame.height};
 }
 
 // Top right corner, independent of the editor panel.

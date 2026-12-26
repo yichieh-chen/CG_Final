@@ -34,17 +34,18 @@ public:
 
 private:
     static constexpr std::array<float, 5> kScales{{1.0f, 0.9f, 0.8f, 0.7f, 0.6f}};
-    static constexpr double kShortestWait = 4.0; // seconds before a step up
+    static constexpr double kShortestWait = 4.0;
 
     void change(int step);
     double typicalWork(int pictures) const; // of the last ones, without the few slowest
 
     int m_step = 0;
-    std::array<double, 64> m_work{}; // ring of the last pictures
-    int m_pictures = 0;              // since the last change
-    double m_seconds = 0.0;          // the same
-    double m_wait = kShortestWait;
-    bool m_wentUp = false; // with the last change
+    bool m_wentUp = false;   // with the last change
+    int m_pictures = 0;      // since the last change
+    double m_seconds = 0.0;  // the same
+    double m_room = 0.0;     // seconds in a row in which a larger picture would have been fast enough
+    double m_wait = kShortestWait; // for so many of them before the next step up
+    std::array<double, 16> m_work{}; // ring of the last pictures
 };
 
 // Finds the level that suits a machine: tries them from High downwards until one is fast enough.
@@ -52,12 +53,14 @@ class QualityTrial {
 public:
     Quality level() const { return m_level; } // to draw with now
     // Once per frame on the title page, with the time that the GPU worked on a picture; 0 = it cannot be measured.
-    // The answer comes after two or three seconds, without a measurement never.
+    // The answer comes after two to five seconds. Without times that make sense there is none, and the level stays High.
     std::optional<Quality> update(double workMilliseconds, double seconds);
 
 private:
     Quality m_level = Quality::High;
     double m_seconds = 0.0; // with this level
-    double m_work = 0.0;    // sum of the measured pictures
+    // Sums over the measured pictures.
+    double m_work = 0.0; // milliseconds
+    double m_span = 0.0; // seconds
     int m_pictures = 0;
 };

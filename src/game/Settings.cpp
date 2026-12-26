@@ -10,7 +10,7 @@ namespace {
 // Names every setting once, for reading and for writing.
 template <class AnySettings, class Visit> void forEachSetting(AnySettings& s, const Visit& visit)
 {
-    visit("quality", s.quality);
+    visit("quality", s.quality, s.qualityBy);
     visit("dynamic_resolution", s.dynamicResolution);
     visit("full_screen", s.fullscreen);
     visit("volume", s.masterVolume, 0.0f, 1.0f);
@@ -24,7 +24,11 @@ template <class AnySettings, class Visit> void forEachSetting(AnySettings& s, co
 struct Writer {
     std::ostream& out;
 
-    void operator()(const char* name, Quality value) const { out << name << ' ' << qualityName(value) << '\n'; }
+    void operator()(const char* name, Quality value, Settings::ChosenBy by) const
+    {
+        if (by != Settings::ChosenBy::Nobody) // or the next start would not look for the best one any more
+            out << name << ' ' << qualityName(value) << '\n';
+    }
     void operator()(const char* name, bool value) const { out << name << (value ? " on\n" : " off\n"); }
     void operator()(const char* name, float value, float, float) const { out << name << ' ' << value << '\n'; }
 };
@@ -34,11 +38,13 @@ struct Reader {
     const std::string& name;
     const std::string& value;
 
-    void operator()(const char* wanted, Quality& result) const
+    void operator()(const char* wanted, Quality& result, Settings::ChosenBy& by) const
     {
         for (int i = 0; i < kQualityCount; ++i) {
-            if (name == wanted && value == qualityName(static_cast<Quality>(i)))
-                result = static_cast<Quality>(i);
+            if (name != wanted || value != qualityName(static_cast<Quality>(i)))
+                continue;
+            result = static_cast<Quality>(i);
+            by = Settings::ChosenBy::Player;
         }
     }
     void operator()(const char* wanted, bool& result) const
@@ -62,6 +68,7 @@ Settings loadSettings(const std::string& path)
     Settings settings;
     if (path.empty())
         return settings;
+    settings.qualityBy = Settings::ChosenBy::Nobody;
     std::ifstream file(path);
     std::string line;
     for (int lines = 0; lines < 100 && std::getline(file, line); ++lines) {

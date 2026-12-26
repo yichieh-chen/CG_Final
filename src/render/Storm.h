@@ -16,7 +16,7 @@ public:
     Storm(const Storm&) = delete;
     Storm& operator=(const Storm&) = delete;
 
-    void update(const FrameContext& frame, float dt); // fixed step
+    void update(const FrameContext& frame); // fixed step
     // Remembers which places the hills cover, so that no rain falls in tunnels. Draws only when they have changed.
     void updateShelter(const RenderList& items);
     // Between PostProcess::beginParticles() and finish(), before the particles. sceneDepth must not
@@ -42,5 +42,6 @@ private:
     glm::vec3 m_ground{0.0f}; // where it hits the sea
     glm::vec3 m_across{1.0f, 0.0f, 0.0f}; // its zigzag runs in this direction
     float m_height = 0.0f;
+    bool m_silent = false; // its thunder is still on the way
     std::optional<glm::vec3> m_thunder;
 };

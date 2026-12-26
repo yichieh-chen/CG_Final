@@ -48,23 +48,26 @@ Storm::~Storm()
     glDeleteVertexArrays(1, &m_vao);
 }
 
-void Storm::update(const FrameContext& frame, float dt)
+void Storm::update(const FrameContext& frame)
 {
     if (frame.strikes != m_strike) {
         m_strike = frame.strikes;
         aimBolt(frame);
+        m_silent = true;
     }
-    const float arrival = glm::distance(m_ground, frame.camera.eye) / kSpeedOfSound;
     m_thunder.reset();
-    if (frame.strikeAge >= arrival && frame.strikeAge - dt < arrival)
-        m_thunder = m_ground;
+    if (m_silent && frame.strikeAge >= glm::distance(m_ground, frame.camera.eye) / kSpeedOfSound) {
+        m_silent = false;
+        if (frame.storm > 0.0f) // not after a jump to another evening
+            m_thunder = m_ground;
+    }
 }
 
 // Somewhere in the view, on the sea in front of the horizon.
 void Storm::aimBolt(const FrameContext& frame)
 {
     Rng rng(static_cast<std::uint32_t>(m_strike));
-    const glm::vec2 place(rng.range(-0.75f, 0.75f), rng.range(-0.1f, 0.3f)); // normalised device coordinates
+    const glm::vec2 place(rng.range(-0.4f, 0.75f), rng.range(-0.1f, 0.3f)); // on the screen, not behind the panel of the editor
     const glm::vec3& eye = frame.camera.eye;
     const glm::vec4 far = glm::inverse(frame.camera.projection * frame.camera.view) * glm::vec4(place, 1.0f, 1.0f);
     const glm::vec3 ray = glm::vec3(far) / far.w - eye;

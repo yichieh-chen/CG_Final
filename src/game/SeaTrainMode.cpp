@@ -244,7 +244,7 @@ void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, floa
         m_rules.bombHit(p);
     if (result.newPhase) {
         const bool last = m_boss.logic().phase() == 2;
-        m_callout = {last ? "IT IS FURIOUS!" : "IT IS ANGRY!", last ? "Keep away from its whirlpool!" : "Now it spits ink bombs!", false, 0.0f};
+        m_callout = {last ? "IT IS FURIOUS!" : "IT IS ANGRY!", last ? "Now it opens whirlpools!" : "Now it spits ink bombs!", false, 0.0f};
     }
     if (result.tornLoose)
         m_callout = {"TORN LOOSE!", "The dash was stronger than the whirlpool.", true, 0.0f};

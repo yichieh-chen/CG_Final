@@ -46,7 +46,7 @@ void add(World& world, ModelId model, const glm::mat4& transform, const glm::vec
 void addHeart(World& world, const Vortex& vortex, const glm::vec3& viewer)
 {
     const glm::vec3 heart = vortex.heart();
-    const float bottom = -10.0f * vortex.strength();
+    const float bottom = -6.5f * vortex.strength(); // further down the funnel is narrower than the column
     const float carried = heart.y - 2.6f - bottom;
     if (carried > 1.0f) {
         const float width = 0.5f + 0.5f * vortex.strength();
@@ -121,12 +121,12 @@ void emitPull(GameContext& context, const Vortex& vortex)
         return;
     const World& world = context.world;
     const float clock = 131.0f * vortex.turn();
-    if (scatter(clock) > 0.45f)
+    if (scatter(clock) > 0.7f)
         return;
     const int car = static_cast<int>(scatter(clock + 0.2f) * static_cast<float>(world.train.carCount()));
     const glm::mat4 body = world.train.carPose(world.track, car).body;
     const glm::vec3 from(body * glm::vec4(3.4f * vortex.place().side, 1.0f + 6.0f * scatter(clock + 0.4f), 10.0f * scatter(clock + 0.7f) - 5.0f, 1.0f));
-    context.particles.streak(from, glm::mix(from, vortex.heart() - glm::vec3(0.0f, 4.0f, 0.0f), 0.8f), 0.75f);
+    context.particles.streak(from, glm::mix(from, vortex.heart() - glm::vec3(0.0f, 4.0f, 0.0f), 0.8f), 0.4f);
 }
 
 } // namespace

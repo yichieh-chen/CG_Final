@@ -226,7 +226,7 @@ void ParticleSystem::streak(const glm::vec3& from, const glm::vec3& to, float se
     p->velocity = (to - from) / seconds;
     p->colorStart = p->colorEnd = 0.8f * kFoam;
     p->life = seconds;
-    p->radius = 0.09f;
+    p->radius = 0.12f;
 }
 
 void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color, float chipSize)

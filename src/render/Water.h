@@ -40,7 +40,7 @@ struct Whirlpool {
     float turn = 0.0f;     // radians that it has turned so far
     float glow = 0.0f;     // light of its heart on the water around it, 0..1
 
-    float rim() const { return radius * (0.3f + 0.7f * strength); }
+    float rim() const { return radius * (0.45f + 0.55f * strength); }
     // What it adds to the surface, shared with the GPU like the swell.
     float height(const glm::vec2& xz) const;
 };

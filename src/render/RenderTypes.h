@@ -6,7 +6,7 @@
 #include <vector>
 
 // Values match the MATERIAL_* constants in assets/shaders/scene.frag.
-enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6, Marker = 7 };
+enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6, Marker = 7, Rail = 8 };
 
 struct RenderItem {
     const Mesh* mesh = nullptr;

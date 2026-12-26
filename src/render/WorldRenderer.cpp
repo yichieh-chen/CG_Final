@@ -542,7 +542,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);
     }
 
-    add(m_rails, identity, Material::Metal);
+    add(m_rails, identity, Material::Rail);
     if (settings.samplePoints) {
         if (m_marks.empty() || m_marks.comparing() != compare)
             m_marks.measure(world.track, m_railSamples, compare);

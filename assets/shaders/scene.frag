@@ -12,6 +12,7 @@ const int MATERIAL_EMISSIVE = 4;
 const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
 const int MATERIAL_MARKER = 7; // a flat sign that brings its own outline
+const int MATERIAL_RAIL = 8;   // metal, which turns to ink far away
 
 in vec3 vWorldPosition;
 in vec3 vSway;
@@ -398,11 +399,11 @@ void main()
             float edge = step(0.14, rimOf(n, v)) * smoothstep(-0.45, -0.25, n.y) * (1.0 - smoothstep(0.45, 0.65, n.y));
             color += edge * (1.0 - uMood.z) * byMood(vec3(0.0), vec3(0.46, 0.22, 0.40), vec3(0.32, 0.20, 0.52));
         }
-        if (uMaterial == MATERIAL_METAL) {
-            // Where the surface turns within a few pixels, as on far rails, highlights would be a row of sparks.
-            float calm = 1.0 - smoothstep(0.3, 0.8, length(fwidth(n)));
-            color += calm * metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
-        }
+        if (uMaterial == MATERIAL_METAL || uMaterial == MATERIAL_RAIL)
+            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
+        // Far away the ink lines on both sides of a rail almost meet. What they leave open would be a row of sparks.
+        if (uMaterial == MATERIAL_RAIL && !uOrtho)
+            color = mix(color, SHADE_INK, 0.85 * smoothstep(90.0, 180.0, distance(uEye, vWorldPosition) / uPixelScale));
         if (uMaterial == MATERIAL_INK)
             color += inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0)

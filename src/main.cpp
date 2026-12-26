@@ -14,7 +14,7 @@ int usage(const char* program)
 {
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
-                 "       [--track FILE_IN_ASSETS_TRACKS] [--weather sunset|dusk|storm] [--title | --edit | --play]\n"
+                 "       [--track FILE_IN_ASSETS_TRACKS] [--weather sunset|dusk|storm] [--title | --edit | --play | --tour [STOP]]\n"
                  "       [--screenshot out.png [--time SECONDS]]\n"
                  "       [--benchmark [report.txt] [--frames FRAMES_PER_RUN]]\n",
                  program);

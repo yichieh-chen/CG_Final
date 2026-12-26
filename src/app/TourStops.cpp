@@ -58,23 +58,42 @@ glm::mat4 middleOfBirds(const Targets& t)
     return glm::translate(glm::mat4(1.0f), sum / static_cast<float>(std::max<size_t>(gulls.size(), 1)));
 }
 
-glm::mat4 bossHead(const Targets& t)
+// Level with the sea, with Z in the given direction.
+glm::mat4 facing(const glm::vec3& place, const glm::vec3& direction)
 {
-    return t.stage.boss().logic().headTransform();
+    return glm::rotate(glm::translate(glm::mat4(1.0f), place), std::atan2(direction.x, direction.z), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
-// Where the wave of the boss breaks the track. Z points from the boss to there.
-glm::mat4 breakingPoint(const Targets& t)
+bool anArmReaches(const Targets& t)
 {
-    const BossLogic& boss = t.stage.boss().logic();
-    const BossLogic::Wave& wave = boss.wave();
-    glm::vec3 place = boss.repairTarget();
-    if (wave.running && !boss.trackBroken()) {
-        const glm::vec2 end = wave.origin + wave.reach * wave.direction;
-        place = {end.x, 12.0f, end.y};
+    const std::vector<Tentacle>& arms = t.stage.boss().tentacles();
+    return std::any_of(arms.begin(), arms.end(), [](const Tentacle& arm) { return arm.reaching() > 0.0f; });
+}
+
+// The arm that reaches for the rails, or else the boss. Z points away from the boss.
+glm::mat4 armAtWork(const Targets& t)
+{
+    const glm::vec3& home = t.stage.boss().logic().home();
+    for (const Tentacle& arm : t.stage.boss().tentacles()) {
+        if (arm.reaching() > 0.0f)
+            return facing(arm.root(), arm.root() - home);
     }
-    const glm::vec3 away = place - boss.home();
-    return glm::rotate(glm::translate(glm::mat4(1.0f), place), std::atan2(away.x, away.z), glm::vec3(0.0f, 1.0f, 0.0f));
+    return facing(home, -home);
+}
+
+// Z points to where the wave of the boss runs.
+glm::mat4 waveFront(const Targets& t)
+{
+    const BossLogic::Wave& wave = t.stage.boss().logic().wave();
+    const glm::vec2 front = wave.origin + wave.travelled * wave.direction;
+    return facing({front.x, 0.0f, front.y}, {wave.direction.x, 0.0f, wave.direction.y});
+}
+
+// Where the track is broken. Z points to the middle of the world.
+glm::mat4 gap(const Targets& t)
+{
+    const glm::vec3& place = t.stage.boss().logic().repairTarget();
+    return facing(place, -place);
 }
 
 float smooth(float from, float to, float x)
@@ -95,8 +114,8 @@ Stop opening()
 {
     Stop stop{"GUIDED TOUR", "Every model, picture and sound here is made by code.", kArtistic, 7.0f, 3.0f};
     stop.headline = "SEA TRAIN";
-    stop.trainAt = 380.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, {-40.0f, 26.0f, 0.0f}, 190.0f, 5.0f, 150.0f}, {7.0f, {-34.0f, 27.0f, 0.0f}, 178.0f, 4.0f, 138.0f}}}};
+    stop.trainAt = 350.0f;
+    stop.shots = {{0.0f, View::World, {{0.0f, {-40.0f, 31.0f, 0.0f}, 190.0f, 4.5f, 158.0f}, {7.0f, {-34.0f, 30.0f, 0.0f}, 178.0f, 4.0f, 142.0f}}}};
     return stop;
 }
 
@@ -125,14 +144,17 @@ glm::vec3 pulledPoint(float seconds)
 Stop curves()
 {
     Stop stop{"FOUR KINDS OF CURVES", "The same points, four rules: from hard corners to soft bends.", kSpline, 10.5f, 7.6f};
-    stop.shots = {{0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 24.0f}, 0.0f, 0.0f, 152.0f}, {10.5f, {4.0f, 0.0f, 22.0f}, 0.0f, 0.0f, 142.0f}}}};
+    stop.shots = {{0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 16.0f}, 0.0f, 0.0f, 152.0f}, {10.5f, {4.0f, 0.0f, 15.0f}, 0.0f, 0.0f, 144.0f}}}};
     stop.cues = {
         {0.0f, "TOP VIEW", Tone::Plain, [](Targets& t) {
              t.world.track.setPoints(star());
              t.view.controlPoints = true;
          }},
         {0.7f, "ADD AND MOVE POINTS", Tone::Plain, [](Targets& t) { t.view.selectedPoint = t.world.track.insertAfter(kPointBefore); }},
-        {3.0f, "LINEAR: C0", Tone::Off, [](Targets& t) { t.world.track.setCurveType(CurveType::Linear); }},
+        {3.0f, "LINEAR: C0", Tone::Off, [](Targets& t) {
+             t.view.selectedPoint = -1;
+             t.world.track.setCurveType(CurveType::Linear);
+         }},
         {4.9f, "CARDINAL: C1", Tone::Plain, [](Targets& t) { t.world.track.setCurveType(CurveType::Cardinal); }},
         {6.8f, "CUBIC B-SPLINE: C2", Tone::On, [](Targets& t) { t.world.track.setCurveType(CurveType::BSpline); }},
         {8.7f, "INTERPOLATING: C2", Tone::On, [](Targets& t) { t.world.track.setCurveType(CurveType::Interpolating); }},
@@ -156,7 +178,7 @@ Stop arcLength()
     stop.track = "uneven_flat.txt";
     stop.trainAt = 10.0f;
     stop.cars = 2;
-    stop.shots = {{0.0f, View::World, {{0.0f, {22.0f, 0.0f, 90.0f}, 14.0f, 40.0f, 114.0f}, {8.0f, {22.0f, 0.0f, 90.0f}, -6.0f, 36.0f, 108.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, {76.0f, 2.0f, 79.0f}, -14.0f, 32.0f, 74.0f}, {4.0f, {70.0f, 2.0f, 80.0f}, 2.0f, 32.0f, 76.0f}, {8.0f, {30.0f, 2.0f, 90.0f}, 8.0f, 32.0f, 86.0f}}}};
     stop.cues = {
         {0.0f, "ARC LENGTH OFF", Tone::Off, [](Targets& t) {
              t.view.controlPoints = true;
@@ -179,7 +201,7 @@ Stop gravity()
         {0.0f, View::World, {{0.0f, {0.0f, 0.5f, 0.0f}, 60.0f, 6.0f, 15.0f}, {2.8f, {0.0f, 0.5f, -5.0f}, 78.0f, 9.0f, 16.0f}}, engine},
         {2.8f, View::World, {{2.8f, {-26.0f, 40.0f, 58.0f}, 22.0f, 6.0f, 62.0f}, {5.4f, {-14.0f, 26.0f, 68.0f}, 14.0f, 9.0f, 66.0f}}},
         {5.4f, View::World, {{5.4f, {0.0f, 2.0f, 0.0f}, 24.0f, 14.0f, 13.0f}, {7.3f, {0.0f, 2.0f, -2.0f}, 40.0f, 18.0f, 15.0f}}, firstCar},
-        {7.3f, View::Train, {{7.3f, {}, 0.0f, 0.0f, 0.0f}, {8.6f, {}, 0.0f, -16.0f, 0.0f}, {10.0f, {}, 0.0f, -4.0f, 0.0f}}},
+        {7.3f, View::Train, {{7.3f, {}, 0.0f, -14.0f, 0.0f}, {8.6f, {}, 0.0f, -34.0f, 0.0f}, {10.0f, {}, 0.0f, -8.0f, 0.0f}}},
     };
     stop.cues = {
         {0.0f, "WHEELS ROLL AND STEER", Tone::Plain},
@@ -276,7 +298,7 @@ Stop mirror()
     stop.track = "three_tunnels.txt";
     stop.trainAt = 780.0f;
     stop.shots = {
-        {0.0f, View::World, {{0.0f, {0.0f, 6.0f, 20.0f}, 6.0f, 5.0f, 110.0f}, {4.2f, {0.0f, 6.0f, 20.0f}, -4.0f, 5.0f, 104.0f}}},
+        {0.0f, View::World, {{0.0f, {73.0f, 6.0f, 39.0f}, 34.0f, 2.4f, 68.0f}, {4.2f, {66.0f, 6.0f, 37.0f}, 28.0f, 2.6f, 76.0f}}},
         {4.2f, View::World, {{4.2f, {44.0f, -4.0f, 28.0f}, 60.0f, 38.0f, 42.0f}, {9.5f, {42.0f, -4.0f, 32.0f}, 40.0f, 44.0f, 38.0f}}},
     };
     stop.cues = {
@@ -313,21 +335,30 @@ Stop comic()
     return stop;
 }
 
+// At dusk, when the headlight shows the stone best.
 Stop rock()
 {
-    Stop stop{"ROCK WITH DEPTH", "The tunnel wall is flat. Only its texture makes it look deep.", kTexturing, 9.0f, 7.4f};
+    Stop stop{"ROCK WITH DEPTH", "The wall is flat. Textures alone make it look rough and deep.", kTexturing, 9.5f, 6.8f};
     stop.track = "three_tunnels.txt";
-    stop.trainAt = 82.0f;
+    stop.trainAt = 44.0f;
     stop.speed = 4.0f;
+    stop.mood = Weather::Mood::Dusk;
     stop.shots = {
-        {0.0f, View::Train, {{0.0f, {}, 58.0f, -6.0f, 0.0f}, {5.0f, {}, 46.0f, 0.0f, 0.0f}}},
-        {5.0f, View::Train, {{5.0f, {}, 14.0f, -6.0f, 0.0f}, {9.0f, {}, 6.0f, -4.0f, 0.0f}}},
+        {0.0f, View::Train, {{0.0f, {}, 0.0f, 0.0f, 0.0f}}},
+        {3.2f, View::Train, {{3.2f, {}, 22.0f, 0.0f, 0.0f}, {9.5f, {}, 12.0f, 0.0f, 0.0f}}},
     };
+    const auto flatWall = [](Targets& t) { t.rockRelief = t.parallax = false; };
     stop.cues = {
-        {0.0f, "PARALLAX OFF", Tone::Off, [](Targets& t) { t.parallax = false; }},
-        {2.4f, "PARALLAX ON", Tone::On, [](Targets& t) { t.parallax = true; }},
-        {5.0f, "HEADLIGHT OFF", Tone::Off, [](Targets& t) { t.headlight = false; }},
-        {6.6f, "HEADLIGHT ON", Tone::On, [](Targets& t) { t.headlight = true; }},
+        {0.0f, "HEADLIGHT OFF", Tone::Off, [](Targets& t) { t.headlight = false; }},
+        {1.4f, "HEADLIGHT ON", Tone::On, [](Targets& t) { t.headlight = true; }},
+        {3.2f, "FLAT WALL", Tone::Off, [flatWall](Targets& t) {
+             t.world.train.place(t.world.track, 86.0f);
+             flatWall(t);
+         }},
+        {4.6f, "+ NORMAL MAP", Tone::On, [](Targets& t) { t.rockRelief = true; }},
+        {6.0f, "+ PARALLAX", Tone::On, [](Targets& t) { t.parallax = true; }},
+        {7.6f, "FLAT WALL", Tone::Off, flatWall},
+        {8.3f, "ALL ON", Tone::On, [](Targets& t) { t.rockRelief = t.parallax = true; }},
     };
     return stop;
 }
@@ -344,6 +375,8 @@ void moveInk(World& world, const glm::vec3& middle, float seconds)
     }
 }
 
+constexpr float kLookAtSun = 5.2f;
+
 Stop shaders()
 {
     Stop stop{"PIXELS, INK AND GLOW", "A monster falls apart, drops of ink melt, and the sun glows.", kShaders, 9.0f, 3.4f};
@@ -351,16 +384,26 @@ Stop shaders()
     stop.track = "three_tunnels.txt";
     stop.trainAt = 380.0f;
     stop.shots = {
-        {0.0f, View::World, {{0.0f, stand + glm::vec3(8.0f, 6.0f, 0.0f), -14.0f, 5.0f, 34.0f}, {5.2f, stand + glm::vec3(8.0f, 6.0f, 0.0f), 8.0f, 8.0f, 32.0f}}},
-        {5.2f, View::World, {{5.2f, {0.0f, 40.0f, 0.0f}, 207.0f, -4.0f, 120.0f}, {9.0f, {0.0f, 40.0f, 0.0f}, 200.0f, -4.0f, 116.0f}}},
+        {0.0f, View::World, {{0.0f, stand + glm::vec3(8.0f, 6.0f, 0.0f), -14.0f, 5.0f, 34.0f}, {kLookAtSun, stand + glm::vec3(8.0f, 6.0f, 0.0f), 8.0f, 8.0f, 32.0f}}},
+        {kLookAtSun, View::World, {{kLookAtSun, {0.0f, 47.0f, 0.0f}, 207.0f, -5.0f, 122.0f}, {9.0f, {0.0f, 47.0f, 0.0f}, 200.0f, -5.0f, 118.0f}}},
     };
     stop.cues = {
         {0.0f, "METABALL INK", Tone::On, [](Targets& t) { t.showcase.visible = true; }},
         {2.2f, "PIXEL SHATTER", Tone::On, [](Targets& t) { t.stage.shatterCreature(); }},
-        {5.2f, "BLOOM OFF", Tone::Off, [](Targets& t) { t.post.bloom = false; }},
-        {6.6f, "BLOOM ON", Tone::On, [](Targets& t) { t.post.bloom = true; }},
+        {kLookAtSun, "BLOOM OFF", Tone::Off, [](Targets& t) {
+             t.showcase.visible = false;
+             t.world.ink.clear();
+             t.post.bloom = false;
+             t.post.bloomStrength = 1.1f;
+         }},
+        {6.2f, "BLOOM ON", Tone::On, [](Targets& t) { t.post.bloom = true; }},
+        {7.2f, "BLOOM OFF", Tone::Off, [](Targets& t) { t.post.bloom = false; }},
+        {7.9f, "BLOOM ON", Tone::On, [](Targets& t) { t.post.bloom = true; }},
     };
-    stop.animate = [stand](Targets& t, float seconds) { moveInk(t.world, stand + glm::vec3(16.0f, 7.0f, 2.0f), seconds); };
+    stop.animate = [stand](Targets& t, float seconds) {
+        if (seconds < kLookAtSun)
+            moveInk(t.world, stand + glm::vec3(16.0f, 7.0f, 2.0f), seconds);
+    };
     return stop;
 }
 
@@ -394,10 +437,10 @@ Stop lessWork(const std::vector<PerformanceTrick>& tricks)
 Stop sweep()
 {
     Stop stop{"SWEPT ALONG THE CURVE", "A flat shape moves along the track: rails, tunnel, whale ribs.", kModeling, 8.5f, 3.6f};
-    stop.trainAt = 40.0f;
+    stop.trainAt = 28.0f; // it comes when the tunnel has been seen
     stop.shots = {
-        {0.0f, View::World, {{0.0f, {-60.0f, 18.0f, 84.0f}, -30.0f, 40.0f, 70.0f}, {4.6f, {-72.0f, 14.0f, 74.0f}, -40.0f, 36.0f, 64.0f}}},
-        {4.6f, View::World, {{4.6f, {-94.0f, 14.0f, 52.0f}, 50.0f, 12.0f, 44.0f}, {8.5f, {-98.0f, 16.0f, 46.0f}, 36.0f, 8.0f, 34.0f}}},
+        {0.0f, View::World, {{0.0f, {-60.0f, 22.0f, 82.0f}, -30.0f, 40.0f, 50.0f}, {4.6f, {-68.0f, 19.0f, 77.0f}, -40.0f, 36.0f, 46.0f}}},
+        {4.6f, View::World, {{4.6f, {-100.0f, 13.0f, 44.0f}, 16.0f, 14.0f, 40.0f}, {8.5f, {-98.0f, 14.0f, 46.0f}, 4.0f, 16.0f, 40.0f}}},
     };
     stop.cues = {
         {0.0f, "EVEN SPACING", Tone::Off, [](Targets& t) {
@@ -447,6 +490,13 @@ int palmSteps(float seconds)
     return std::clamp(static_cast<int>((seconds - kPalmsFrom) / kPalmStep) + 1, 0, models::kPalmSteps);
 }
 
+std::string numbered(const char* name, float value)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%s %.0f", name, static_cast<double>(value));
+    return text;
+}
+
 void build(World& world, float seconds)
 {
     const models::Island island = models::island(builtIsland(seconds));
@@ -472,7 +522,7 @@ Stop fromRules()
     Stop stop{"AN ISLAND FROM NUMBERS", "Numbers shape the island. A rule lets the palms grow.", kParametric, 9.0f, 8.4f};
     stop.track = "three_tunnels.txt";
     stop.trainAt = 380.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(0.0f, 8.0f, 0.0f), 24.0f, 12.0f, 66.0f}, {9.0f, kBuildingSite + glm::vec3(2.0f, 10.0f, 0.0f), -12.0f, 9.0f, 54.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(-4.0f, 5.0f, 0.0f), -10.0f, 12.0f, 66.0f}, {9.0f, kBuildingSite + glm::vec3(-4.0f, 10.0f, 0.0f), -40.0f, 9.0f, 72.0f}}}};
     stop.cues = {
         {0.0f, "ISLAND", Tone::Plain},
         {kTowerFrom, "LIGHTHOUSE", Tone::Plain},
@@ -480,23 +530,19 @@ Stop fromRules()
     };
     stop.animate = [](Targets& t, float seconds) { build(t.world, seconds); };
     stop.marks = [](const Targets&, float seconds) {
-        char text[96];
-        glm::vec3 above(0.0f, 14.0f, 0.0f);
-        if (seconds < kTowerFrom) {
-            const models::IslandParams island = builtIsland(seconds);
-            std::snprintf(text, sizeof(text), "RADIUS %.0f  HEIGHT %.0f", static_cast<double>(island.radius), static_cast<double>(island.height));
-        } else if (seconds < kPalmsFrom) {
-            const models::LighthouseParams tower = builtTower(seconds);
-            std::snprintf(text, sizeof(text), "HEIGHT %.0f  STRIPES %d", static_cast<double>(tower.height), tower.stripes);
-            above = {-5.0f, 12.0f + tower.height, -4.0f};
-        } else {
-            const int steps = palmSteps(seconds);
-            const char* rule = steps <= models::kPalmTrunkSteps ? "T > F+T" : steps == models::kPalmTrunkSteps + 1 ? "T > CROWN" : "L > SvL";
-            std::snprintf(text, sizeof(text), "STEP %d  RULE %s", steps, rule);
-            above = {8.0f, 25.0f, 5.0f};
-        }
+        const models::IslandParams island = builtIsland(seconds);
         Marks marks;
-        marks.labels.push_back({kBuildingSite + above, text});
+        marks.checks = {{numbered("RADIUS", island.radius), true}, {numbered("HEIGHT", island.height), true}};
+        if (seconds >= kTowerFrom) {
+            const models::LighthouseParams tower = builtTower(seconds);
+            marks.checks.push_back({numbered("TOWER", tower.height), true});
+            marks.checks.push_back({numbered("STRIPES", static_cast<float>(tower.stripes)), true});
+        }
+        if (const int steps = palmSteps(seconds)) {
+            const char* rule = steps <= models::kPalmTrunkSteps ? "T > F+T" : steps == models::kPalmTrunkSteps + 1 ? "T > CROWN" : "L > SvL";
+            marks.checks.push_back({numbered("PALM STEP", static_cast<float>(steps)), true});
+            marks.checks.push_back({std::string("RULE ") + rule, true});
+        }
         return marks;
     };
     return stop;
@@ -508,30 +554,37 @@ Stop subdivision()
     const glm::vec3 stand = Showcase::kCenter;
     stop.track = "three_tunnels.txt";
     stop.trainAt = 780.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, stand + glm::vec3(0.0f, 4.0f, 0.0f), 16.0f, 9.0f, 62.0f}, {7.5f, stand + glm::vec3(0.0f, 4.0f, 0.0f), -10.0f, 11.0f, 60.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, stand + glm::vec3(0.0f, 6.5f, 0.0f), 0.0f, 8.0f, 56.0f}, {2.2f, stand + glm::vec3(0.0f, 6.5f, 0.0f), 0.0f, 8.0f, 54.0f}, {4.4f, stand + glm::vec3(-18.0f, 8.5f, 0.0f), 10.0f, 7.0f, 40.0f}, {7.2f, stand + glm::vec3(18.0f, 8.5f, 0.0f), -6.0f, 7.0f, 40.0f}}}};
     stop.cues = {
         {0.0f, "LEVELS 0 TO 3", Tone::Plain, [](Targets& t) { t.showcase.visible = t.showcase.compareLevels = true; }},
-        {2.8f, "+ WIREFRAME", Tone::On, [](Targets& t) { t.showcase.wireframe = true; }},
+        {2.4f, "+ WIREFRAME", Tone::On, [](Targets& t) { t.showcase.wireframe = true; }},
     };
     return stop;
+}
+
+// Right of the train and ahead of it; the height is that over the sea.
+glm::vec3 besideEngine(const Targets& t, float right, float ahead, float height)
+{
+    const glm::vec3 place(engine(t) * glm::vec4(-right, 0.0f, ahead, 1.0f));
+    return {place.x, height, place.z};
 }
 
 Stop animation()
 {
     Stop stop{"BIRDS, FIRE AND SPRAY", "The birds fly as a flock. Fire, steam and spray are particles.", kAnimation, 8.5f, 3.0f};
     stop.track = "three_tunnels.txt";
-    stop.trainAt = 780.0f;
+    stop.trainAt = 605.0f;
     stop.warmUp = 6.0f;
     stop.shots = {
         {0.0f, View::World, {{0.0f, {0.0f, 0.0f, 0.0f}, -10.0f, 4.0f, 44.0f}, {4.6f, {0.0f, 0.0f, 0.0f}, 16.0f, 8.0f, 54.0f}}, middleOfBirds},
-        {4.6f, View::World, {{4.6f, {30.0f, 8.0f, 84.0f}, 10.0f, 8.0f, 60.0f}, {8.5f, {24.0f, 8.0f, 84.0f}, -6.0f, 10.0f, 64.0f}}},
+        {4.6f, View::World, {{4.6f, {0.0f, 3.0f, 2.0f}, -40.0f, 8.0f, 34.0f}, {8.5f, {0.0f, 3.0f, 0.0f}, -58.0f, 8.0f, 38.0f}}, engine},
     };
     stop.cues = {
         {0.0f, "FLOCK OF 36 BIRDS", Tone::Plain},
         {2.3f, "BANG!", Tone::Off, [](Targets& t) { t.stage.explode(glm::vec3(middleOfBirds(t)[3]) + glm::vec3(-8.0f, -4.0f, 6.0f)); }},
-        {4.6f, "PARTICLES", Tone::Plain, [](Targets& t) { t.stage.throwStone({14.0f, 0.0f, 96.0f}, 2.2f); }},
-        {5.7f, "", Tone::Plain, [](Targets& t) { t.stage.explode({44.0f, 12.0f, 80.0f}); }},
-        {6.9f, "", Tone::Plain, [](Targets& t) { t.stage.throwStone({24.0f, 0.0f, 100.0f}, 3.0f); }},
+        {4.6f, "STEAM", Tone::Plain},
+        {5.4f, "+ SPRAY", Tone::Plain, [](Targets& t) { t.stage.throwStone(besideEngine(t, 11.0f, 24.0f, 0.0f), 2.5f); }},
+        {6.8f, "+ FIRE", Tone::Plain, [](Targets& t) { t.stage.explode(besideEngine(t, -18.0f, 26.0f, 20.0f)); }},
     };
     return stop;
 }
@@ -539,9 +592,10 @@ Stop animation()
 Stop weather()
 {
     Stop stop{"FROM DUSK TO STORM", "The lighthouse turns its beams. Then the storm comes.", kCool, 8.0f, 2.4f};
-    stop.trainAt = 380.0f;
+    stop.track = "three_tunnels.txt";
+    stop.trainAt = 780.0f;
     stop.mood = Weather::Mood::Dusk;
-    stop.shots = {{0.0f, View::World, {{0.0f, {-40.0f, 26.0f, 0.0f}, 190.0f, 5.0f, 150.0f}, {8.0f, {-30.0f, 28.0f, 0.0f}, 172.0f, 3.0f, 135.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, {20.0f, 40.0f, 0.0f}, 196.0f, -6.0f, 90.0f}, {8.0f, {16.0f, 42.0f, 0.0f}, 188.0f, -8.0f, 84.0f}}}};
     stop.cues = {
         {0.0f, "DUSK", Tone::Plain},
         {2.6f, "STORM", Tone::Plain, [](Targets& t) { t.world.weather.goTo(Weather::Mood::Storm); }},
@@ -549,29 +603,29 @@ Stop weather()
     return stop;
 }
 
-// Something to shoot at stands in the middle of the picture, not too far away.
-bool enemyInSight(const Targets& t)
+// Two of them stand in the middle of the picture, not too far away.
+bool enemiesInSight(const Targets& t)
 {
     const PassView view = t.stage.shownView();
-    for (const Prop& prop : t.world.props) {
+    const auto inSight = [&view](const Prop& prop) {
         if (prop.model != ModelId::SeaMonster && prop.model != ModelId::FlyingFish)
-            continue;
+            return false;
         const glm::vec3 seen(view.view * prop.transform[3]);
         const float depth = -seen.z;
-        if (depth > 10.0f && depth < 130.0f && std::abs(seen.x) < 0.5f * depth && std::abs(seen.y) < 0.3f * depth)
-            return true;
-    }
-    return false;
+        return depth > 10.0f && depth < 110.0f && std::abs(seen.x) < 0.6f * depth && std::abs(seen.y) < 0.4f * depth;
+    };
+    return std::count_if(t.world.props.begin(), t.world.props.end(), inSight) >= 2;
 }
 
 Stop fight()
 {
     Stop stop{"DEFEND THE TRAIN", "The computer plays: shoot the monsters and their ink.", kGame, 7.0f, 5.0f};
     stop.act = SeaTrainRules::Act::Monsters;
-    stop.warmUp = 8.0f;
-    stop.ready = enemyInSight;
-    stop.warmUpLimit = 20.0f;
+    stop.warmUp = 15.0f; // until there is a lot to do
+    stop.ready = enemiesInSight;
+    stop.warmUpLimit = 30.0f;
     stop.shots = {{0.0f, View::Gun}};
+    stop.cues = {{0.0f, "COMPUTER PLAYER", Tone::Plain, [](Targets& t) { t.post.dash = false; }}}; // the lines would hide the monsters
     return stop;
 }
 
@@ -581,10 +635,13 @@ Stop arms()
     stop.act = SeaTrainRules::Act::Boss;
     stop.mood = Weather::Mood::Storm;
     stop.warmUp = 4.0f;
-    stop.ready = [](const Targets& t) { return t.stage.boss().logic().state() == BossLogic::State::Telegraph; };
+    stop.ready = anArmReaches;
     stop.warmUpLimit = 20.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, {0.0f, 14.0f, 20.0f}, 50.0f, 6.0f, 80.0f}, {7.0f, {0.0f, 12.0f, 26.0f}, 34.0f, 9.0f, 76.0f}}, bossHead}};
-    stop.cues = {{0.0f, "INVERSE KINEMATICS", Tone::Plain}};
+    stop.shots = {
+        {0.0f, View::World, {{0.0f, {-10.0f, 16.0f, 8.5f}, -42.0f, 8.0f, 70.0f}, {3.6f, {-10.0f, 16.0f, 8.5f}, -70.0f, 10.0f, 70.0f}}, armAtWork},
+        {2.0f, View::World, {{3.0f, {0.0f, 14.0f, 20.0f}, 40.0f, 6.0f, 90.0f}, {7.0f, {0.0f, 14.0f, 20.0f}, 20.0f, 9.0f, 84.0f}}, armAtWork, [](const Targets& t) { return !anArmReaches(t); }},
+    };
+    stop.cues = {{0.0f, "INVERSE KINEMATICS", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
     stop.marks = [](const Targets& t, float) {
         Marks marks;
         for (const Tentacle& arm : t.stage.boss().tentacles()) {
@@ -603,7 +660,7 @@ Stop arms()
 
 Stop brokenTrack()
 {
-    Stop stop{"THE TRACK BREAKS", "A wave tears the curve. The player pulls the point back.", kCool, 8.0f, 3.4f};
+    Stop stop{"THE TRACK BREAKS", "A wave tears the curve. The player pulls the point back.", kCool, 7.0f, 3.0f};
     stop.act = SeaTrainRules::Act::Boss;
     stop.mood = Weather::Mood::Storm;
     stop.warmUp = 4.0f;
@@ -612,8 +669,11 @@ Stop brokenTrack()
         return wave.running && wave.reach - wave.travelled < 1.8f * WaterSim::kWaveSpeed;
     };
     stop.warmUpLimit = 40.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, {0.0f, 0.0f, 0.0f}, 40.0f, 14.0f, 62.0f}, {8.0f, {0.0f, 2.0f, 0.0f}, 20.0f, 12.0f, 56.0f}}, breakingPoint}};
     const auto broken = [](const Targets& t) { return t.stage.boss().logic().trackBroken(); };
+    stop.shots = {
+        {0.0f, View::World, {{0.0f, {0.0f, 6.0f, 6.0f}, 60.0f, 14.0f, 64.0f}, {3.0f, {0.0f, 6.0f, 6.0f}, 40.0f, 14.0f, 60.0f}}, waveFront},
+        {0.5f, View::World, {{0.5f, {0.0f, 3.0f, 4.0f}, 14.0f, 10.0f, 60.0f}, {7.5f, {0.0f, 3.0f, 4.0f}, -4.0f, 10.0f, 54.0f}}, gap, broken},
+    };
     stop.cues = {
         {0.0f, "A WAVE COMES", Tone::Plain},
         {0.5f, "BROKEN", Tone::Off, nullptr, nullptr, broken},
@@ -634,9 +694,10 @@ Stop ending()
     Stop stop{"THANK YOU FOR RIDING", "Press START, save the train and beat the boss.", kArtistic, 7.0f, 4.0f};
     stop.headline = "YOUR TURN!";
     stop.track = "three_tunnels.txt";
-    stop.trainAt = 380.0f;
+    stop.trainAt = 872.0f;
+    stop.speed = 12.0f;
     stop.mood = Weather::Mood::Dusk;
-    stop.shots = {{0.0f, View::World, {{0.0f, {0.0f, 20.0f, 0.0f}, 200.0f, 3.0f, 110.0f}, {7.0f, {0.0f, 24.0f, 0.0f}, 190.0f, 5.0f, 150.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, {85.0f, 10.0f, 45.0f}, 207.0f, 2.0f, 45.0f}, {7.0f, {74.0f, 13.0f, 41.0f}, 202.0f, 3.0f, 60.0f}}}};
     return stop;
 }
 

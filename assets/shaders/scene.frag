@@ -209,6 +209,7 @@ Relief caveRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
 
     Relief r;
     vec3 bump = textureLod(uCaveRelief, uv / uCaveTile, lod).xyz * 2.0 - 1.0;
+    bump = mix(vec3(0.0, 0.0, 1.0), bump, uRockRelief);
     r.normal = normalize(bump.x * t + bump.y * b + bump.z * n);
 
     // The height of a stone also gives its tone, so every stone has one of its own. Three clear steps:

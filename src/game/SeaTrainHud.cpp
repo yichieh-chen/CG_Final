@@ -348,10 +348,20 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
     if (hudButton("START (Enter)", ImVec2(left, 356.0f * u), ImVec2(484.0f * u, 66.0f * u), 34.0f * u, kOrange) ||
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
         action = Action::Start;
-    if (hudButton("EDIT TRACK (Tab)", ImVec2(left, 436.0f * u), ImVec2(318.0f * u, 48.0f * u), 23.0f * u, kTeal))
-        action = Action::Leave;
-    if (hudButton("QUIT", ImVec2(left + 332.0f * u, 436.0f * u), size, 23.0f * u, kTeal))
-        action = Action::Quit;
+    struct Entry {
+        const char* label;
+        float width;
+        Action action;
+    };
+    constexpr Entry kEntries[] = {{"TOUR (T)", 134.0f, Action::Tour}, {"EDIT TRACK (Tab)", 226.0f, Action::Leave}, {"QUIT", 96.0f, Action::Quit}};
+    float x = left;
+    for (const Entry& entry : kEntries) {
+        if (hudButton(entry.label, ImVec2(x, 436.0f * u), ImVec2(entry.width * u, 48.0f * u), 23.0f * u, kTeal))
+            action = entry.action;
+        x += (entry.width + 14.0f) * u;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_T, false))
+        action = Action::Tour;
 
     float y = 512.0f * u;
     for (const char* line : kControls) {

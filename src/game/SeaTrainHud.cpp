@@ -35,17 +35,14 @@ std::string actAdvice(const SeaTrainRules& rules)
 }
 
 constexpr const char* kControls[] = {
-    "MOUSE  aim, hold left to fire", "W / S  faster, slower", "SHIFT  dash", "SPACE  pause", "1 2 3  views", "F11  full screen",
+    "MOUSE  aim, hold to fire", "W / S  faster, slower", "SHIFT  dash", "SPACE  pause", "1 2 3  views", "F11  full screen",
 };
 
 } // namespace
 
 SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty, float width, float height)
 {
-    const float unit = std::min(height / 720.0f, width / 1100.0f); // the lines are up to 1100 wide
-    const Canvas canvas{ImGui::GetBackgroundDrawList(), width, height, unit, state.view.view, state.view.projection};
-    const Canvas& c = canvas;
-
+    const Canvas c(state.view, width, height);
     if (state.title)
         return drawTitle(c, state, difficulty);
     if (state.rules.act() == SeaTrainRules::Act::Results)
@@ -304,15 +301,7 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
 {
     const float u = c.u;
     const float left = 64.0f * u;
-    // Shade behind the lettering, in dots that shrink towards the scene.
-    constexpr float kCell = 15.0f;
-    const float shade = 620.0f * u;
-    for (int row = 0; static_cast<float>(row) * 0.5f * kCell * u < c.height + kCell * u; ++row) {
-        for (float x = row % 2 ? 0.5f * kCell * u : 0.0f; x < shade; x += kCell * u) {
-            const float size = 0.78f * kCell * u * std::sqrt(1.0f - x / shade);
-            c.list->AddCircleFilled(ImVec2(x, static_cast<float>(row) * 0.5f * kCell * u), size, IM_COL32(46, 22, 64, 255), 12);
-        }
-    }
+    c.shade(400.0f * u, 690.0f * u);
 
     const float bob = 3.0f * u * std::sin(1.8f * state.time);
     c.text(left - 6.0f * u, 34.0f * u + bob, 132.0f * u, kGold, "SEA TRAIN");
@@ -348,16 +337,27 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
     if (hudButton("START (Enter)", ImVec2(left, 356.0f * u), ImVec2(484.0f * u, 66.0f * u), 34.0f * u, kOrange) ||
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
         action = Action::Start;
-    if (hudButton("EDIT TRACK (Tab)", ImVec2(left, 436.0f * u), ImVec2(318.0f * u, 48.0f * u), 23.0f * u, kTeal))
-        action = Action::Leave;
-    if (hudButton("QUIT", ImVec2(left + 332.0f * u, 436.0f * u), size, 23.0f * u, kTeal))
-        action = Action::Quit;
-
-    float y = 512.0f * u;
-    for (const char* line : kControls) {
-        c.text(left, y, 20.0f * u, kPaper, line);
-        y += 27.0f * u;
+    // Two columns of smaller buttons. With an odd number the first one takes a whole row.
+    struct Entry {
+        const char* label;
+        Action action;
+    };
+    constexpr Entry kEntries[] = {{"EDIT TRACK (Tab)", Action::Leave}, {"SETTINGS", Action::Settings}, {"QUIT", Action::Quit}};
+    float y = 436.0f * u;
+    const float half = 235.0f * u;
+    bool second = false;
+    for (size_t i = 0; i < std::size(kEntries); ++i) {
+        const bool whole = i == 0 && std::size(kEntries) % 2 == 1;
+        if (hudButton(kEntries[i].label, ImVec2(second ? left + half + 14.0f * u : left, y), ImVec2(whole ? 2.0f * half + 14.0f * u : half, 48.0f * u), 23.0f * u, kTeal))
+            action = kEntries[i].action;
+        if (whole || second)
+            y += 60.0f * u;
+        second = !whole && !second;
     }
+
+    y += 14.0f * u;
+    for (size_t i = 0; i < std::size(kControls); ++i)
+        c.text(left + (i % 2 ? 330.0f * u : 0.0f), y + static_cast<float>(i / 2) * 27.0f * u, 20.0f * u, kPaper, kControls[i]);
     return action;
 }
 
@@ -457,6 +457,8 @@ SeaTrainHud::Action SeaTrainHud::drawPause(const Canvas& c) const
         action = Action::Resume;
     if (button("RESTART (R)", kTeal) || ImGui::IsKeyPressed(ImGuiKey_R, false))
         action = Action::Restart;
+    if (button("SETTINGS", kTeal))
+        action = Action::Settings;
     if (button("TITLE", kTeal))
         action = Action::Title;
     if (button("EDIT TRACK (Tab)", kTeal))

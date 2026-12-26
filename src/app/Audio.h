@@ -29,6 +29,7 @@ public:
 
     float masterVolume = 0.8f;
     float musicVolume = 0.5f;
+    float effectsVolume = 1.0f; // everything but the music
 
     void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
     void play(Sound sound, float volume = 1.0f);                       // not positioned

@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/HudCanvas.h"
 #include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -61,7 +62,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     world.gapBegin = world.gapEnd = 0.0f;
     world.weather.jumpTo(Weather::Mood::Dusk); // the lighthouses are lit
     m_title = true;
-    m_paused = m_restart = m_toTitle = false;
+    m_paused = m_restart = m_toTitle = m_settingsOpen = false;
     m_time = 0.0f;
     // The train begins a little before the stretch in front of the camera and comes into view at once.
     const glm::vec3 eye = titleView(1.0f).eye;
@@ -117,11 +118,21 @@ void SeaTrainMode::leave(GameContext& context)
     context.post.dashStrength = 0.0f;
     context.particles.clear();
     context.audio.setMusic(Audio::Music::None);
-    m_title = m_paused = false;
+    m_title = m_paused = m_settingsOpen = false;
+}
+
+void SeaTrainMode::setPaused(bool paused)
+{
+    if (!m_settingsOpen) // which one leaves first
+        m_paused = paused && !m_title && m_rules.act() != SeaTrainRules::Act::Results;
 }
 
 bool SeaTrainMode::goBack()
 {
+    if (m_settingsOpen) {
+        m_settingsOpen = false;
+        return true;
+    }
     if (m_title)
         return false;
     if (m_rules.act() == SeaTrainRules::Act::Results)
@@ -463,8 +474,17 @@ void SeaTrainMode::addProps(World& world) const
     }
 }
 
-void SeaTrainMode::drawHud(const GameContext&, float width, float height)
+void SeaTrainMode::drawHud(const GameContext& context, float width, float height)
 {
+    if (m_settingsOpen) {
+        const SettingsPage::Result result = m_settingsPage.draw(hud::Canvas(m_view, width, height), context.settings);
+        m_settingsChanged |= result.changed;
+        if (result.effectsChanged)
+            context.audio.play(Sound::Gunshot);
+        if (result.back)
+            m_settingsOpen = false;
+        return;
+    }
     SeaTrainHud::State state(m_rules, m_view, m_popups);
     state.aimDirection = m_aim;
     if (m_boss.active()) {
@@ -490,6 +510,10 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
         break;
     case SeaTrainHud::Action::Title:
         m_toTitle = true;
+        break;
+    case SeaTrainHud::Action::Settings:
+        m_settingsPage.open();
+        m_settingsOpen = true;
         break;
     case SeaTrainHud::Action::Leave:
         m_wantsToLeave = true;

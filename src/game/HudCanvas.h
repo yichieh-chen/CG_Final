@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/RenderTypes.h"
+
 #include <glm/glm.hpp>
 #include <imgui.h>
 
@@ -36,18 +38,22 @@ struct Canvas {
     glm::mat4 toView;
     glm::mat4 toClip;
 
+    Canvas(const PassView& view, float windowWidth, float windowHeight); // for one frame, behind all windows
+
     ScreenPoint project(const glm::vec3& world) const;
     ImVec2 measure(const char* text, float size) const;
-    // Slanted lettering with an ink border; y is the top of the line. Returns the width.
+    // Slanted bold lettering; y is the top of the line. All colours but the ink get an ink border. Returns the width.
     float text(float x, float y, float size, ImU32 color, const char* string, Align align = Align::Left, float alpha = 1.0f) const;
     void slab(float x, float y, float w, float h, ImU32 color) const;
+    // Shade behind the lettering at the left edge, then dots that shrink towards the scene.
+    void shade(float solid, float end) const;
     // Leaning bar with a thick frame, a highlight and halftone dots in the empty part.
     void bar(float x, float y, float w, float h, float fraction, ImU32 color, int marks) const;
     // Arrowhead at p that points along the direction.
     void arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color) const;
 };
 
-// A button of a page, each with an invisible window of its own.
+// A leaning button of a page. Each one lies in an invisible window of its own.
 bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color);
 
 } // namespace hud

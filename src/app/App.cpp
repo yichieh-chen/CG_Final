@@ -110,7 +110,7 @@ struct App::Scene {
     }
 };
 
-App::App(const AppOptions& options) : m_options(options)
+App::App(const AppOptions& options) : m_options(options), m_settings(loadSettings(options.settingsFile))
 {
     m_camera.mode = options.camera.value_or(CameraMode::Orbit);
     m_showUi = options.showUi;
@@ -172,6 +172,7 @@ void App::createWindow()
     unsigned char pixels[4 * 16 * 16] = {};
     const GLFWimage nothing{16, 16, pixels};
     m_noCursor = glfwCreateCursor(&nothing, 0, 0);
+    setFullscreen(m_settings.fullscreen);
 }
 
 void App::initUi()
@@ -218,6 +219,7 @@ void App::watchWindow()
     if (m_focused && !focused && m_playing)
         m_scene->game.setPaused(true);
     m_focused = focused;
+    setFullscreen(m_settings.fullscreen);
 
     // On a dense screen the content is to be larger, as far as the units of the window are not larger already.
     float content = 1.0f;
@@ -237,11 +239,12 @@ void App::watchWindow()
     }
 }
 
-void App::toggleFullscreen()
+void App::setFullscreen(bool on)
 {
-    if (m_fullscreen) {
+    if (on == (glfwGetWindowMonitor(m_window) != nullptr))
+        return;
+    if (!on) {
         glfwSetWindowMonitor(m_window, nullptr, m_windowed[0], m_windowed[1], m_windowed[2], m_windowed[3], GLFW_DONT_CARE);
-        m_fullscreen = false;
         return;
     }
     glfwGetWindowPos(m_window, &m_windowed[0], &m_windowed[1]);
@@ -261,11 +264,8 @@ void App::toggleFullscreen()
         if (mode && x >= left && x < left + mode->width && y >= top && y < top + mode->height)
             best = monitors[i];
     }
-    const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr;
-    if (!mode)
-        return;
-    glfwSetWindowMonitor(m_window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
-    m_fullscreen = true;
+    if (const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr)
+        glfwSetWindowMonitor(m_window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
 }
 
 void App::updatePointer()
@@ -454,13 +454,20 @@ void App::applySettings()
     s.resolution.enabled = m_settings.dynamicResolution;
     s.audio.masterVolume = m_settings.masterVolume;
     s.audio.musicVolume = m_settings.musicVolume;
+    s.audio.effectsVolume = m_settings.effectsVolume;
     s.world.weather.lightning = m_settings.lightning;
+}
+
+void App::changeSettings()
+{
+    applySettings();
+    m_settingsUnsaved = true;
 }
 
 GameContext App::gameContext()
 {
     Scene& s = *m_scene;
-    return {s.world, s.water, s.particles, m_post, s.audio};
+    return {s.world, s.water, s.particles, m_post, s.audio, m_settings};
 }
 
 void App::setPlaying(bool playing)
@@ -484,8 +491,10 @@ void App::setPlaying(bool playing)
 
 void App::handleKeys()
 {
-    if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
-        toggleFullscreen();
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+        m_settings.fullscreen = !m_settings.fullscreen;
+        changeSettings();
+    }
     if (ImGui::GetIO().WantTextInput)
         return;
     // Reserve Tab for the next frame: Dear ImGui would move the focus into a field of the
@@ -841,6 +850,13 @@ void App::render()
 
     s.game.setView(frame.camera);
     drawUi();
+    if (s.game.takeSettingsChange())
+        changeSettings();
+    if (m_settingsUnsaved && !ImGui::IsAnyItemActive()) { // a slider has come to rest
+        m_settingsUnsaved = false;
+        if (!m_options.settingsFile.empty() && !saveSettings(m_settings, m_options.settingsFile))
+            std::fprintf(stderr, "Cannot save the settings in %s\n", m_options.settingsFile.c_str());
+    }
     updatePointer();
     ImGui::Render();
     s.gpuTimer.begin(FramePass::Interface);
@@ -934,7 +950,7 @@ void App::drawUi()
                                      s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railFrames(), s.particles.count()};
         s.editor.draw(targets);
         if (targets.settingsChanged)
-            applySettings();
+            changeSettings();
         if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
             for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
                 if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))

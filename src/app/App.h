@@ -30,6 +30,7 @@ struct AppOptions {
     std::string track; // file name in assets/tracks; empty = the default track
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
+    std::string settingsFile; // the same for the settings
 
     bool benchmark = false; // measure the performance tricks and exit
     std::string benchmarkPath = "benchmark.txt";
@@ -60,8 +61,8 @@ private:
     };
 
     void setPlaying(bool playing);
-    void watchWindow();   // focus and scale; once per frame
-    void toggleFullscreen();
+    void watchWindow();   // focus, scale and full screen; once per frame
+    void setFullscreen(bool on);
     void updatePointer(); // keeps it in the window while the crosshair stands for it
     GameContext gameContext();
 
@@ -82,6 +83,7 @@ private:
     void updateAudio();
     GameInput gameInput();
     void applySettings();
+    void changeSettings(); // after the player has changed m_settings
     FrameContext frameContext() const; // of the current view
     void render();
     void renderScene(const FrameContext& frame, const WorldViewSettings& view);
@@ -105,12 +107,12 @@ private:
     bool m_hadFocus = false;
     float m_uiScale = 1.0f;
     float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
-    bool m_fullscreen = false;
-    int m_windowed[4] = {};    // position and size to return to
+    int m_windowed[4] = {}; // position and size to return to from the full screen
     std::unique_ptr<Scene> m_scene;
 
     Camera m_camera;
     Settings m_settings;
+    bool m_settingsUnsaved = false;
     PostSettings m_post;
     WorldViewSettings m_view;
     bool m_playing = false;

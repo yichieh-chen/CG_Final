@@ -22,10 +22,10 @@ int usage(const char* program)
 }
 
 // Next to the program, wherever it was started from.
-std::string scoreFile(const char* program)
+std::string besideProgram(const char* program, const char* name)
 {
     try {
-        return (std::filesystem::absolute(program).parent_path() / "seatrain_scores.txt").string();
+        return (std::filesystem::absolute(program).parent_path() / name).string();
     } catch (const std::exception&) { // a path that cannot be written as plain text
         return {};
     }
@@ -97,7 +97,9 @@ int main(int argc, char** argv)
     options.start = start.value_or(wantsEditor ? StartScreen::Editor : StartScreen::Title);
 
     try {
-        options.scoreFile = scoreFile(argv[0]);
+        options.scoreFile = besideProgram(argv[0], "seatrain_scores.txt");
+        if (options.screenshotPath.empty() && !options.benchmark) // those must not depend on what somebody has chosen
+            options.settingsFile = besideProgram(argv[0], "seatrain_settings.txt");
         initAssets(argv[0]);
         App app(options);
         app.run();

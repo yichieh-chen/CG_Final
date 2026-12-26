@@ -17,6 +17,13 @@ float easeOutBack(float t)
     return 1.0f + 2.7f * u * u * u + 1.7f * u * u;
 }
 
+Canvas::Canvas(const PassView& view, float windowWidth, float windowHeight)
+    : list(ImGui::GetBackgroundDrawList()), width(windowWidth), height(windowHeight),
+      u(std::min(windowHeight / 720.0f, windowWidth / 1100.0f)), // the lines are up to 1100 wide
+      toView(view.view), toClip(view.projection)
+{
+}
+
 ScreenPoint Canvas::project(const glm::vec3& world) const
 {
     const glm::vec4 view = toView * glm::vec4(world, 1.0f);
@@ -50,7 +57,7 @@ float Canvas::text(float x, float y, float size, ImU32 color, const char* string
     const int first = list->VtxBuffer.Size;
     const float border = std::max(std::min(0.075f * size, 5.0f * u), 1.5f);
     constexpr int kDirections = 12;
-    for (int i = 0; i < kDirections; ++i) {
+    for (int i = 0; i < kDirections && color != kInk; ++i) {
         const float a = 6.2831853f * static_cast<float>(i) / kDirections;
         const ImVec2 offset(x + border * std::cos(a), y + border * std::sin(a) + 0.03f * size);
         list->AddText(font, size, offset, withAlpha(kInk, alpha), string);
@@ -69,6 +76,19 @@ void Canvas::slab(float x, float y, float w, float h, ImU32 color) const
 {
     const float lean = 0.5f * kSlant * h;
     list->AddQuadFilled(ImVec2(x + lean, y), ImVec2(x + w + lean, y), ImVec2(x + w - lean, y + h), ImVec2(x - lean, y + h), color);
+}
+
+void Canvas::shade(float solid, float end) const
+{
+    constexpr ImU32 kShade = IM_COL32(46, 22, 64, 255);
+    list->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(solid, height), kShade);
+    const float cell = 15.0f * u;
+    for (int row = 0; static_cast<float>(row) * 0.5f * cell < height + cell; ++row) {
+        for (float x = solid + (row % 2 ? 0.5f * cell : 0.0f); x < end; x += cell) {
+            const float size = 0.6f * cell * std::sqrt((end - x) / (end - solid));
+            list->AddCircleFilled(ImVec2(x, static_cast<float>(row) * 0.5f * cell), size, kShade, 12);
+        }
+    }
 }
 
 void Canvas::bar(float x, float y, float w, float h, float fraction, ImU32 color, int marks) const
@@ -109,20 +129,24 @@ bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, fl
     ImGui::SetNextWindowPos(position);
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.055f * size.y);
-    ImGui::PushStyleColor(ImGuiCol_Border, kInk);
-    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
-    ImGui::PushStyleColor(ImGuiCol_Button, color);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kPaper);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kGold);
-    ImGui::PushFont(nullptr, textSize / ImGui::GetStyle().FontScaleDpi); // the canvas has the size of the window already
     ImGui::Begin(label, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::InvisibleButton(label, size);
+    const bool held = ImGui::IsItemActive();
+    const bool hovered = ImGui::IsItemHovered();
     ImGui::End();
-    ImGui::PopFont();
-    ImGui::PopStyleColor(5);
-    ImGui::PopStyleVar(3);
+    ImGui::PopStyleVar();
+
+    const ImVec2 window = ImGui::GetIO().DisplaySize;
+    const Canvas c({}, window.x, window.y);
+    const float b = 3.0f * c.u;
+    const float down = held ? 4.0f * c.u : 0.0f; // onto its shadow
+    const float x = position.x + down;
+    const float y = position.y + down;
+    c.slab(position.x + 6.0f * c.u - b, position.y + 7.0f * c.u - b, size.x + 2.0f * b, size.y + 2.0f * b, withAlpha(kInk, 0.75f));
+    c.slab(x - b, y - b, size.x + 2.0f * b, size.y + 2.0f * b, kInk);
+    c.slab(x, y, size.x, size.y, hovered ? kPaper : color);
+    c.slab(x + 0.37f * kSlant * size.y, y + 0.09f * size.y, size.x, 0.1f * size.y, IM_COL32(255, 255, 255, 90));
+    c.text(x + 0.5f * size.x, y + 0.5f * (size.y - textSize), textSize, kInk, label, Canvas::Align::Center);
     return pressed;
 }
 

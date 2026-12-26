@@ -196,10 +196,10 @@ void drawMouse(const Canvas& c, float x, float y, float h, float shift, bool dow
 
 float Canvas::keyLineWidth(const char* line, float size) const
 {
-    float width = 0.0f;
+    float sum = 0.0f;
     for (const Part& part : partsOf(line))
-        width += part.picture ? pictureWidth(*this, part.text, kKeyHeight * size) : measure(part.text.c_str(), size).x;
-    return width;
+        sum += part.picture ? pictureWidth(*this, part.text, kKeyHeight * size) : measure(part.text.c_str(), size).x;
+    return sum;
 }
 
 float Canvas::keyLine(float x, float y, float size, ImU32 color, const char* line, float time) const

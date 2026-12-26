@@ -62,7 +62,7 @@ void testLimits()
         CHECK(rankOf({plenty, 1.0f, 1.0f, RoundOutcome::Lost}, settings) == 'C');
         // An S needs all three parts, not two and a half.
         CHECK(rankOf({settings.goal * 9 / 10, 1.0f, 1.0f, RoundOutcome::Won}, settings) == 'A');
-        CHECK(rankOf({plenty, 0.7f, 1.0f, RoundOutcome::Won}, settings) == 'A');
+        CHECK(rankOf({plenty, 0.69f, 1.0f, RoundOutcome::Won}, settings) == 'A');
         CHECK(rankOf({plenty, 1.0f, 0.7f, RoundOutcome::Won}, settings) == 'A');
         // To hold the button all the time is not enough for a good rank, however long it goes on.
         CHECK(order(rankOf({plenty, 0.25f, 1.0f, RoundOutcome::Won}, settings)) < order('B'));
@@ -111,7 +111,7 @@ void testWayToNextRank()
         }
     }
     const DifficultySettings& normal = settingsOf(Difficulty::Normal);
-    CHECK(wayToNextRank({normal.goal, 0.6f, 1.0f, RoundOutcome::Won}, normal) == "S: 75 % of the shots must hit");
+    CHECK(wayToNextRank({normal.goal, 0.6f, 1.0f, RoundOutcome::Won}, normal) == "S: 70 % of the shots must hit");
 }
 
 } // namespace

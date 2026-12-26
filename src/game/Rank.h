@@ -27,7 +27,7 @@ constexpr std::array<RankMarks, 4> kRanks{{ // without any of them it is a D
     {'C', 0.1f, 0.15f, 0.0f, RoundOutcome::Lost},
     {'B', 0.3f, 0.3f, 0.25f, RoundOutcome::Escaped},
     {'A', 0.6f, 0.5f, 0.5f, RoundOutcome::Won},
-    {'S', 1.0f, 0.75f, 0.8f, RoundOutcome::Won},
+    {'S', 1.0f, 0.7f, 0.8f, RoundOutcome::Won},
 }};
 
 char rankOf(const RoundResult& result, const DifficultySettings& settings);

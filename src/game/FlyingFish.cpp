@@ -199,7 +199,7 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
     for (size_t i = 0; i < guns.size(); ++i)
         guns[i] = gunIn(world, dive + shortest + 0.3f + kLater * static_cast<float>(i));
 
-    std::vector<glm::vec2> rails;
+    std::vector<glm::vec2> rails; // the track seen from above
     for (float s = 0.0f; s < world.track.length(); s += 6.0f)
         rails.push_back(flat(world.track.frameAt(s).position));
 

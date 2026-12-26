@@ -231,8 +231,9 @@ void main()
     Footprint pixel = footprint(ray, distanceToEye);
     Wall wall = wallAt(vFlat);
     mat2 perPixel = mat2(dFdx(vFlat), dFdy(vFlat));
+    float level = 1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level); // 0 on the steep front of the big wave
     // 1 where whole waves disappear in a pixel, which the steep front never does.
-    float lost = smoothstep(1.0, 5.0, pixel.along) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level));
+    float lost = smoothstep(1.0, 5.0, pixel.along) * level;
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vFlat)).xyz;
     vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat), CHOP_BIAS).xyz, texture(uHeightMap, detailUvB(vFlat), CHOP_BIAS).xyz);
     vec2 travel = normalize(uWaves[0].xy);
@@ -375,5 +376,5 @@ void main()
 
     fragColor = vec4(color, 1.0);
     // Without the fine detail, which edge detection would turn into noise; far away it would do so with every ripple.
-    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - max(lost, smoothstep(0.3, 1.2, pixel.along)));
+    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - level * smoothstep(0.3, 1.2, pixel.along));
 }

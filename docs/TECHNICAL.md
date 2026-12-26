@@ -113,6 +113,35 @@
 | Artistic points 4 | 漫畫風格的標題、介面和導覽字幕 | 標題畫面 | `src/ui/ComicStyle.cpp`、`src/game/HudCanvas.cpp` | |
 | Make it a game | 三幕、三種難度、海龍的三個階段、飛魚、道具、連擊、評等、提示和最高分 | DEFEND THE TRAIN；按 Enter 開始遊戲 | `src/game` | 19 |
 
+### 影片的時間表
+
+交件的影片是短版的導覽（`--tour --cut short`），長 2 分 40 秒。站名和上面表格的「在哪裡看」相同；PIXELS, INK AND GLOW 在影片裡縮短成 PIXELS AND INK。
+
+| 時間 | 站名 | 評分項目 | 看什麼 |
+| --- | --- | --- | --- |
+| 0:00 | GUIDED TOUR | Artistic Points | 群島、火車和海鷗 |
+| 0:05 | DRAW YOUR OWN TRACK | Something cool | 用滑鼠畫一條線，線變成軌道 |
+| 0:12 | FOUR KINDS OF SPLINES | Basic Spline System | 俯視視角，加入和拖曳控制點，四種曲線 |
+| 0:21 | EVEN SPEED BY ARC LENGTH | Basic Spline System | 弧長參數化關閉和開啟時的速度 |
+| 0:28 | WHEELS AND GRAVITY | Basic Spline System、Animation Techniques | 車輪和轉向架、重力、乘客舉手、車上視角 |
+| 0:36 | THREE KINDS OF WAVES | Water Surface | 正弦波、高度圖、波動方程式 |
+| 0:44 | REFLECTION AND REFRACTION | Water Surface | 反射、折射、焦散 |
+| 0:52 | A HOLE IN THE SEA | Water Surface | 漩渦和它的心臟 |
+| 0:59 | DRAWN LIKE A COMIC | Non-Photorealistic Rendering | 分階上色、網點、描邊、速度線 |
+| 1:07 | ROCK WITH DEPTH | Very Advanced Texturing | 投影車頭燈、normal map、視差遮蔽 |
+| 1:15 | PIXELS AND INK | Really cool shaders、Other Modeling Methods | 融合的墨汁、像素碎裂 |
+| 1:20 | SAME PICTURE, LESS WORK | Hack Rendering and Performance Tricks | 逐一開啟九種技巧，draw call 和三角形變少 |
+| 1:28 | SWEPT ALONG THE CURVE | Other Modeling Methods、Sweep Objects | 自適應取樣、隧道和鯨骨 |
+| 1:36 | AN ISLAND FROM NUMBERS | Parametric Instancing、Other Modeling Methods | 參數化的島和燈塔、L-system 棕櫚樹 |
+| 1:43 | SUBDIVISION STEP BY STEP | Subdivision | 四個細分等級和網格線 |
+| 1:50 | FLOCK AND PARTICLES | Animation Techniques | 海鷗群、蒸汽、水花、火焰 |
+| 1:57 | FROM DUSK TO STORM | Something cool、Really cool shaders | 燈塔的光束、暴風雨、閃電 |
+| 2:05 | DEFEND THE TRAIN | Make it a game | 海怪、飛魚群、道具和連擊 |
+| 2:11 | ARMS THAT REACH | Animation Techniques | 觸手的反向運動學 |
+| 2:17 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來 |
+| 2:24 | YOUR SCORE AND YOUR RANK | Make it a game | 海龍被打倒、分數和等級 |
+| 2:35 | THANK YOU FOR RIDING | Artistic Points | 結尾 |
+
 ## 2. 程式結構
 
 | 資料夾 | 內容 |

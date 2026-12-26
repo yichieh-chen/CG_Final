@@ -58,6 +58,8 @@ Mesh::Mesh(const MeshData& data) : m_indexCount(static_cast<int>(data.indices.si
 
 Mesh::~Mesh()
 {
+    if (!m_vao)
+        return; // an empty mesh owns nothing and needs no window
     glDeleteVertexArrays(1, &m_vao);
     glDeleteVertexArrays(1, &m_instanceVao);
     glDeleteBuffers(1, &m_vbo);

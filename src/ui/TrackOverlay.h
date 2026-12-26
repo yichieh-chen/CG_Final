@@ -32,12 +32,14 @@ private:
     static float pointRadius(float viewportHeight, bool selected); // in pixels
     static std::vector<int> drawingOrder(const Track& track, int selected);
     void updatePath(const Track& track);
-    void drawLine(ImDrawList& list, const PassView& view, const glm::vec2& size, const SampleMarks& marks) const;
+    void findBridges(); // needs the path
+    void drawLine(ImDrawList& list, const Track& track, const PassView& view, const glm::vec2& size, const SampleMarks& marks) const;
     void drawArrows(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const;
     void drawTrain(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const;
     void drawPoints(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size,
                     const WorldViewSettings& points) const;
 
     std::vector<PathPoint> m_path;
+    std::vector<float> m_bridges; // arc lengths where the track passes over a lower part of itself
     unsigned m_revision = 0;
 };

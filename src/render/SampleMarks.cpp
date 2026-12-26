@@ -17,7 +17,6 @@ constexpr float kRimShare = 0.17f;
 
 } // namespace
 
-
 void SampleMarks::measure(const Track& track, const CurveSamples& samples, bool compare)
 {
     // The rails of a linear track are straight, but shifted at its corners.

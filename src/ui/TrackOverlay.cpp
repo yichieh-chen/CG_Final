@@ -100,10 +100,40 @@ void TrackOverlay::updatePath(const Track& track)
             m_path.push_back({track.frameAtParam(u).position, track.arcLengthAt(u)});
         }
     }
+    findBridges();
+}
+
+// Tests every piece of the path against every other one, only after a change of the track.
+void TrackOverlay::findBridges()
+{
+    constexpr float kClearance = 2.0f; // with less height between them, one is not above the other
+    constexpr float kSinAngle = 0.25f; // the turns of a spiral cross at a smaller angle
+    m_bridges.clear();
+    const auto flat = [](const glm::vec3& p) { return glm::vec2(p.x, p.z); };
+    const auto cross = [](const glm::vec2& a, const glm::vec2& b) { return a.x * b.y - a.y * b.x; };
+    const size_t n = m_path.size();
+    for (size_t i = 0; i < n; ++i) {
+        const glm::vec3& a = m_path[i].position;
+        const glm::vec3 along = m_path[(i + 1) % n].position - a;
+        for (size_t j = i + 2; j < n; ++j) {
+            const glm::vec3& b = m_path[j].position;
+            const glm::vec3 other = m_path[(j + 1) % n].position - b;
+            const float turned = cross(flat(along), flat(other));
+            if (std::abs(turned) <= kSinAngle * glm::length(flat(along)) * glm::length(flat(other)))
+                continue;
+            const float x = cross(flat(b - a), flat(other)) / turned;
+            const float y = cross(flat(b - a), flat(along)) / turned;
+            if (x < 0.0f || x >= 1.0f || y < 0.0f || y >= 1.0f)
+                continue;
+            const float above = a.y + x * along.y - (b.y + y * other.y);
+            if (std::abs(above) > kClearance)
+                m_bridges.push_back(above > 0.0f ? m_path[i].s + x * glm::length(along) : m_path[j].s + y * glm::length(other));
+        }
+    }
 }
 
 // While samples are compared, the line shows the pieces between them, as the rails do.
-void TrackOverlay::drawLine(ImDrawList& list, const PassView& view, const glm::vec2& size, const SampleMarks& marks) const
+void TrackOverlay::drawLine(ImDrawList& list, const Track& track, const PassView& view, const glm::vec2& size, const SampleMarks& marks) const
 {
     const float scale = uiScale(size.y);
     const auto screen = [&](const glm::vec3& p) { return im(toScreen(p, size, view.view, view.projection).value_or(glm::vec2(0.0f))); };
@@ -113,8 +143,8 @@ void TrackOverlay::drawLine(ImDrawList& list, const PassView& view, const glm::v
             line.push_back(screen(f.position));
         return line;
     };
-    const auto stroke = [&](const std::vector<ImVec2>& line, ImU32 color, float width) {
-        list.AddPolyline(line.data(), static_cast<int>(line.size()), color, width * scale, ImDrawFlags_Closed);
+    const auto stroke = [&](const std::vector<ImVec2>& line, ImU32 color, float width, ImDrawFlags flags = ImDrawFlags_Closed) {
+        list.AddPolyline(line.data(), static_cast<int>(line.size()), color, width * scale, flags);
     };
     const auto dots = [&](const std::vector<ImVec2>& line, ImU32 color) {
         for (const ImVec2& p : line) {
@@ -135,11 +165,21 @@ void TrackOverlay::drawLine(ImDrawList& list, const PassView& view, const glm::v
             line.push_back(screen(p.position));
         stroke(line, kInk, 7.0f);
         stroke(line, kCream, 3.5f);
+        for (const float s : m_bridges) { // drawn again with a wide border, which cuts the lower line
+            const auto stretch = [&](float reach) {
+                std::vector<ImVec2> piece;
+                for (float x = -reach; x <= reach; x += 1.5f)
+                    piece.push_back(screen(track.frameAt(s + x).position));
+                return piece;
+            };
+            stroke(stretch(4.5f), kInk, 12.0f, 0);
+            stroke(stretch(6.0f), kCream, 3.5f, 0);
+        }
     }
     dots(rails, kYellow);
 }
 
-// At a constant distance on screen, from the front of the train round to its end.
+// At a constant distance on screen, from the front of the train round to its end. Bridges stay free.
 void TrackOverlay::drawArrows(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const
 {
     const Track& track = world.track;
@@ -152,12 +192,15 @@ void TrackOverlay::drawArrows(ImDrawList& list, const World& world, const PassVi
     const float front = world.train.position() + 2.5f;
     const float free = length - std::min(trainLength, 0.5f * length);
     const float pixel = unitsPerPixel(m_path.front().position, view.view, view.projection, size.y);
+    const auto onBridge = [&](const glm::vec2& at) {
+        return std::any_of(m_bridges.begin(), m_bridges.end(), [&](float s) { return glm::distance(at, screen(track.frameAt(s).position)) < 18.0f * scale; });
+    };
     const int count = std::clamp(static_cast<int>(free / (80.0f * scale * pixel)), 1, 200);
     for (int i = 0; i < count; ++i) {
         const Frame f = track.frameAt(front + free * (static_cast<float>(i) + 0.5f) / static_cast<float>(count));
         const glm::vec2 at = screen(f.position);
         const glm::vec2 along = screen(f.position + f.tangent) - screen(f.position);
-        if (glm::length(along) * pixel < 0.3f) // nearly vertical track has no direction from above
+        if (glm::length(along) * pixel < 0.3f || onBridge(at)) // nearly vertical track has no direction from above
             continue;
         const glm::vec2 forward = glm::normalize(along);
         const glm::vec2 side(-forward.y, forward.x);
@@ -188,9 +231,9 @@ void TrackOverlay::drawTrain(ImDrawList& list, const World& world, const PassVie
         const auto at = [&](float along, float across) { return im(center + along * length * forward + across * width * side); };
         const bool engine = car == 0;
         const bool caboose = car == cars - 1 && !engine;
-        const std::array<ImVec2, 5> plate{{at(-1.0f, -1.0f), at(-1.0f, 1.0f), at(engine ? 0.55f : 1.0f, 1.0f), at(engine ? 1.35f : 1.0f, 0.0f), at(engine ? 0.55f : 1.0f, -1.0f)}};
-        list.AddConvexPolyFilled(plate.data(), static_cast<int>(plate.size()), engine || caboose ? kRed : car % 2 ? kCar : kCream);
-        list.AddPolyline(plate.data(), static_cast<int>(plate.size()), kInk, 3.0f * scale, ImDrawFlags_Closed);
+        const std::array<ImVec2, 5> shape{{at(-1.0f, -1.0f), at(-1.0f, 1.0f), at(engine ? 0.55f : 1.0f, 1.0f), at(engine ? 1.35f : 1.0f, 0.0f), at(engine ? 0.55f : 1.0f, -1.0f)}};
+        list.AddConvexPolyFilled(shape.data(), static_cast<int>(shape.size()), engine || caboose ? kRed : car % 2 ? kCar : kCream);
+        list.AddPolyline(shape.data(), static_cast<int>(shape.size()), kInk, 3.0f * scale, ImDrawFlags_Closed);
         if (engine || caboose) { // the funnel and the gun
             list.AddCircleFilled(at(engine ? 0.5f : 0.0f, 0.0f), 0.55f * width, kInk);
             list.AddCircleFilled(at(engine ? 0.5f : 0.0f, 0.0f), 0.55f * width - 2.0f * scale, kYellow);
@@ -236,7 +279,7 @@ void TrackOverlay::drawTop(const World& world, const PassView& view, const glm::
 {
     updatePath(world.track);
     ImDrawList& list = *ImGui::GetBackgroundDrawList();
-    drawLine(list, view, size, marks);
+    drawLine(list, world.track, view, size, marks);
     if (!marks.comparing())
         drawArrows(list, world, view, size);
     drawTrain(list, world, view, size);

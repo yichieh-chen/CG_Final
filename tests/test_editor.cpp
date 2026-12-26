@@ -2,12 +2,14 @@
 #include "app/Benchmark.h"
 #include "check.h"
 #include "core/Assets.h"
+#include "core/Picking.h"
 #include "game/Terrain.h"
 #include "ui/TrackOverlay.h"
 #include "world/TrackHistory.h"
 #include "world/World.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
@@ -115,6 +117,45 @@ void testTopViewPicking()
     }
 }
 
+// The line of the top view runs through under the train, and every piece of it is drawn.
+void testTopViewLine()
+{
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1280.0f, 720.0f);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // there is no window that would load a font
+    const glm::vec2 size(io.DisplaySize.x, io.DisplaySize.y);
+    PassView view;
+    view.view = glm::lookAt(glm::vec3(0.0f, 200.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+    view.projection = glm::ortho(-240.0f, 240.0f, -135.0f, 135.0f, 1.0f, 260.0f);
+    WorldViewSettings settings;
+    settings.controlPoints = false;
+
+    World world;
+    world.train.setCarCount(1); // the coaches have the colour of the line
+    TrackOverlay overlay;
+    for (const char* name : {"archipelago", "figure8", "corkscrew"}) {
+        world.track.load(assetPath(std::string("tracks/") + name + ".txt"));
+        for (const float place : {0.0f, 0.35f, 0.8f}) {
+            world.train.place(world.track, place * world.track.length());
+            ImGui::NewFrame();
+            overlay.drawTop(world, view, size, settings, SampleMarks());
+            std::vector<glm::vec2> line;
+            for (const ImDrawVert& v : ImGui::GetBackgroundDrawList()->VtxBuffer) {
+                if (v.col == IM_COL32(255, 244, 222, 255))
+                    line.push_back({v.pos.x, v.pos.y});
+            }
+            for (float s = 0.0f; s < world.track.length(); s += 1.0f) {
+                const auto p = toScreen(world.track.frameAt(s).position, size, view.view, view.projection);
+                CHECK(p && std::any_of(line.begin(), line.end(), [&](const glm::vec2& q) { return glm::distance(q, *p) < 6.0f; }));
+            }
+            ImGui::EndFrame();
+        }
+    }
+    ImGui::DestroyContext();
+}
+
 void testBenchmark()
 {
     const World world;
@@ -164,6 +205,7 @@ int main(int, char** argv)
     initAssets(argv[0]);
     testHistory();
     testTopViewPicking();
+    testTopViewLine();
     testBenchmark();
     return 0;
 }

@@ -567,16 +567,16 @@ CurveSamples Track::sample(float tolerance, float maxSpacing, float halfWidth) c
     glm::vec3 tangent = tangentAt(0.0f);
     for (size_t k = 0; k < steps; ++k) {
         const size_t next = (k + 1) % steps;
-        const float length = m_arcTable[k + 1] - m_arcTable[k];
+        const float h = m_arcTable[k + 1] - m_arcTable[k];
         const glm::vec3 nextTangent = tangentAt(static_cast<float>(next) * kStep);
         const bool corner = linear && next % kSamplesPerSegment == 0; // gets its own frames
         const float turn = corner ? 0.0f : angleBetween(tangent, nextTangent);
         const float twist = corner ? 0.0f : angleBetween(m_upTable[k], m_upTable[next]);
         // The chord of an arc of length h that turns by a leaves it by h a / 8. The outer line of a bend
         // is longer than its middle, and where the track twists, the lines run in a helix around it.
-        const float error = ((length + halfWidth * turn) * turn + halfWidth * twist * twist) / 8.0f;
+        const float error = ((h + halfWidth * turn) * turn + halfWidth * twist * twist) / 8.0f;
         // The error grows with the square of the length, so its root is what adds up.
-        total += static_cast<double>(std::max(std::sqrt(error / tolerance), length / maxSpacing));
+        total += static_cast<double>(std::max(std::sqrt(error / tolerance), h / maxSpacing));
         cost[k + 1] = static_cast<float>(total);
         tangent = nextTangent;
     }
@@ -588,7 +588,7 @@ CurveSamples Track::sample(float tolerance, float maxSpacing, float halfWidth) c
         const float x = span > 0.0f ? glm::clamp((value - from[k]) / span, 0.0f, 1.0f) : 0.0f;
         return glm::mix(to[k], to[k + 1], x);
     };
-    const auto intervals = [](float total) { return static_cast<int>(std::ceil(total - 1e-3f)); };
+    const auto intervals = [](float amount) { return static_cast<int>(std::ceil(amount - 1e-3f)); };
 
     CurveSamples samples;
     const auto add = [&samples](float place, const Frame& frame) {
@@ -647,9 +647,9 @@ Track::Deviation Track::deviation(const CurveSamples& samples, float halfWidth) 
     for (size_t i = 0; i < n; ++i) {
         const Frame& a = samples.frames[i];
         const Frame& b = samples.frames[(i + 1) % n];
-        const float length = wrap(samples.places[(i + 1) % n] - samples.places[i], m_length);
+        const float piece = wrap(samples.places[(i + 1) % n] - samples.places[i], m_length);
         for (int k = 1; k < kChecks; ++k) {
-            const float s = samples.places[i] + length * static_cast<float>(k) / static_cast<float>(kChecks);
+            const float s = samples.places[i] + piece * static_cast<float>(k) / static_cast<float>(kChecks);
             const Frame f = frameAt(s);
             for (const float side : {-halfWidth, halfWidth}) {
                 const float distance = toPiece(f.position + side * f.right, a.position + side * a.right, b.position + side * b.right);

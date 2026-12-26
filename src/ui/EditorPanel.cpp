@@ -202,20 +202,21 @@ void EditorPanel::drawSampling(Targets& t)
     ImGui::Text("Length %.0f, %d rail samples", t.world.track.length(), t.railSamples);
     if (t.sampleMarks.empty())
         return;
-    const auto deviation = [](const char* name, const SampleMarks::Rails& rails, const ImVec4& color) {
-        ImGui::TextColored(color, "%-8s at most %.3f off the curve", name, static_cast<double>(rails.deviation.distance));
-    };
     const ImVec4 yellow(1.0f, 0.82f, 0.19f, 1.0f);
     if (!t.sampleMarks.comparing()) {
-        deviation("Rails", t.sampleMarks.rails(), yellow);
+        ImGui::TextColored(yellow, "At most %.3f off the curve", static_cast<double>(t.sampleMarks.rails().deviation.distance));
         return;
     }
+    const auto deviation = [](const char* name, const SampleMarks::Rails& rails, const ImVec4& color) {
+        ImGui::TextColored(color, "%-9s %d samples, at most %.3f off", name, static_cast<int>(rails.samples.frames.size()),
+                           static_cast<double>(rails.deviation.distance));
+    };
     ImGui::SliderInt("Samples", &t.view.fewerSamples, 1, 10, "1 of %d");
     tip("With all samples the difference is too small to see, so both pairs of rails get only a part of them here.");
-    deviation("Adaptive", t.sampleMarks.rails(), yellow);
-    deviation("Even", t.sampleMarks.even(), {0.16f, 0.88f, 0.96f, 1.0f});
+    deviation("Adaptive:", t.sampleMarks.rails(), yellow);
+    deviation("Even:", t.sampleMarks.even(), {0.16f, 0.88f, 0.96f, 1.0f});
     const float factor = t.sampleMarks.even().deviation.distance / std::max(t.sampleMarks.rails().deviation.distance, 1e-6f);
-    ImGui::Text("Adaptive is %.1f times closer", static_cast<double>(factor));
+    ImGui::Text("Adaptive is %.1f times closer to the curve", static_cast<double>(factor));
     if (ImGui::Button("Look at the largest gap"))
         t.lookAtDeviation = true;
 }

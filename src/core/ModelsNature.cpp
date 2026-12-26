@@ -181,7 +181,7 @@ glm::vec3 lighthouseLamp(const LighthouseParams& params)
 MeshData lighthouse(const LighthouseParams& params)
 {
     const glm::vec3 white = srgb(0xFFF6E6), red = srgb(0xDE3F33), stone = srgb(0xA79A92), stoneDark = srgb(0x7F7472);
-    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0xFFE38A), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
+    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0xFFE38A), wood = srgb(0x7B4A2E), blue = srgb(0x5C8FA6);
     const float h = params.height;
     const float r = params.radius;
     const float deck = 0.72f * h;
@@ -243,7 +243,7 @@ MeshData lighthouse(const LighthouseParams& params)
     for (float t : {0.42f, 0.7f}) {
         const float z = wall(t), y = glm::mix(foot, deck, t);
         mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), place({0.0f, y - 0.05f * r, z - 0.03f * r}));
-        mesh.append(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), place({0.0f, y, z - 0.03f * r}));
+        mesh.append(pane(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, blue)), place({0.0f, y, z - 0.03f * r}));
     }
     return mesh;
 }

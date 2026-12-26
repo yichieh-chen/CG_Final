@@ -33,6 +33,9 @@ glm::mat4 alongZ();                   // turns a +Y model to point along +Z
 MeshData mirroredX(MeshData mesh);
 void appendPair(MeshData& mesh, const MeshData& part, const glm::mat4& transform); // the part and its mirror image in x
 
+// Window panes glow after dark. Plain models have no texture, so their u tells it to scene.frag.
+MeshData pane(MeshData mesh);
+
 // Rays against triangles, both sides. Returns the nearest hit distance or a negative value.
 float raycast(const MeshData& mesh, const glm::vec3& origin, const glm::vec3& direction);
 

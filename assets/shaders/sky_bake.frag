@@ -13,5 +13,5 @@ uniform vec3 uSunDir;
 void main()
 {
     vec2 p = vUv * 2.0 - 1.0;
-    fragColor = vec4(skyColor(normalize(uForward + uRight * p.x + uUp * p.y), uSunDir), 1.0);
+    fragColor = skyColor(normalize(uForward + uRight * p.x + uUp * p.y), uSunDir);
 }

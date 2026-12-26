@@ -81,7 +81,7 @@ float swellCrest(vec3 swell)
     return smoothstep(w, -w, fromCrest - width) * step(1e-3, width) * step(bend, 0.0);
 }
 
-vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
+vec3 skyAt(vec3 direction) { return skyFlash(texture(uSky, direction)); }
 
 void main()
 {
@@ -168,13 +168,13 @@ void main()
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
-        color = mix(color, color * 1.15 + vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
-        color = mix(color, color * 1.2 + vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
+        color = mix(color, color * 1.15 + sunlight() * vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
+        color = mix(color, color * 1.2 + sunlight() * vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
         // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
         vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
-        vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
+        vec3 flatSun = normalize(sunInSky(uSunDir) * vec3(1.0, 0.45, 1.0));
         float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
-        color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint);
+        color = mix(color, mix(vec3(1.25, 0.72, 0.26), vec3(1.25, 0.42, 0.12), uMood.x), 0.92 * glint * sunIsOut());
         // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
         float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
         float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));
@@ -188,7 +188,7 @@ void main()
         color = whirlpoolColor(color, vWorld.xz);
     }
 
-    color = styleFog(color, skyAt(normalize(vec3(ray.x, 0.01, ray.z))), distanceToEye);
+    color = styleFog(color, skyAt(normalize(vec3(ray.x, mix(0.01, -0.01, uMood.x), ray.z))), distanceToEye);
     // The plane ends here; beyond it only the sky is visible.
     float rim = length(vWorld.xz) / uHalfSize;
     color = mix(color, skyAt(ray), smoothstep(0.6, 0.98, rim));

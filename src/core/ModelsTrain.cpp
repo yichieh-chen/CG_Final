@@ -57,7 +57,7 @@ std::vector<glm::vec2> archOutline(float halfWidth, float height)
 MeshData window(float halfWidth, float height)
 {
     MeshData mesh = prism(archOutline(halfWidth + 0.16f, height + 0.32f), 0.24f, kCream);
-    mesh.append(prism(archOutline(halfWidth, height), 0.34f, kGlass), place({0.0f, 0.16f, 0.0f}));
+    mesh.append(pane(prism(archOutline(halfWidth, height), 0.34f, kGlass)), place({0.0f, 0.16f, 0.0f}));
     return mesh;
 }
 

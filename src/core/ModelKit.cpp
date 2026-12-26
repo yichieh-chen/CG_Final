@@ -372,6 +372,13 @@ void appendPair(MeshData& mesh, const MeshData& part, const glm::mat4& transform
     mesh.append(mirroredX(std::move(placed)));
 }
 
+MeshData pane(MeshData mesh)
+{
+    for (Vertex& v : mesh.vertices)
+        v.uv.x = -100.0f;
+    return mesh;
+}
+
 float raycast(const MeshData& mesh, const glm::vec3& origin, const glm::vec3& direction)
 {
     float nearest = -1.0f;

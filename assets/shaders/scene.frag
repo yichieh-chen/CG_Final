@@ -10,6 +10,7 @@ const int MATERIAL_METAL = 3;
 const int MATERIAL_EMISSIVE = 4;
 const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
+const float PANE_U = -99.0; // below it: a window, see pane() in ModelKit.h
 
 in vec3 vWorldPosition;
 in vec3 vLocalPosition;
@@ -293,9 +294,9 @@ vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
     float edge = max(1.45, 1.35 * around);
     float line = smoothstep(edge - 0.5 * aa, edge + 0.5 * aa, light);
     // The light of the lines is missing between them. Flat tones instead of dots keep the web readable.
-    color = mix(color, albedo * vec3(0.78, 0.50, 0.55), 0.75 * reach);
-    color = mix(color, albedo * vec3(1.20, 0.80, 0.62) + vec3(0.22, 0.10, 0.07), 0.8 * reach * glow);
-    return mix(color, vec3(2.1, 1.75, 1.05), reach * line);
+    color = mix(color, albedo * vec3(0.78, 0.50, 0.55) * sunlight(), 0.75 * reach);
+    color = mix(color, (albedo * vec3(1.20, 0.80, 0.62) + vec3(0.22, 0.10, 0.07)) * sunlight(), 0.8 * reach * glow);
+    return mix(color, vec3(2.1, 1.75, 1.05) * sunlight() * sunlight(), reach * line);
 }
 
 void main()
@@ -341,9 +342,11 @@ void main()
         }
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
         if (uMaterial == MATERIAL_METAL)
-            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4);
+            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
         if (uMaterial == MATERIAL_INK)
             color += inkGloss(n, v, shadow);
+        if (uMaterial != MATERIAL_CAVE && vUv.x < PANE_U)
+            color = mix(color, vec3(1.60, 0.98, 0.34), uMood.x); // lit after dark
         if (uUseCaustics && vWorldPosition.y < 0.0)
             color = applyCaustics(color, albedo, n, shadow);
         color = color * daylight + headlight(albedo, n) * headlightReach;

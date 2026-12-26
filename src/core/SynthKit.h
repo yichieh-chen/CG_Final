@@ -110,4 +110,46 @@ inline void foldLoop(Buffer& buffer, std::size_t length)
     buffer.resize(length);
 }
 
+// Loudest 50 ms, ignoring the deep bass that small speakers barely play.
+inline float loudness(const Buffer& buffer)
+{
+    const float a = OnePole::coefficient(120.0f);
+    const std::size_t window = static_cast<std::size_t>(toFrames(0.05f));
+    OnePole filter;
+    float loudest = 0.0f;
+    double sum = 0.0;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float x = filter.high(buffer[i], a);
+        sum += static_cast<double>(x) * x;
+        if ((i + 1) % window == 0 || i + 1 == buffer.size()) {
+            loudest = std::max(loudest, static_cast<float>(std::sqrt(sum / static_cast<double>(window))));
+            sum = 0.0;
+        }
+    }
+    return loudest;
+}
+
+inline void setLoudness(Buffer& buffer, float target)
+{
+    const float gain = target / std::max(loudness(buffer), 1e-6f);
+    for (float& x : buffer)
+        x = softClip(x * gain);
+}
+
+// Removes DC and rumble, levels the sound and makes sure that it ends at silence.
+inline void finish(Buffer& buffer, float target)
+{
+    const float a = OnePole::coefficient(28.0f);
+    OnePole filter;
+    for (float& x : buffer)
+        x = filter.high(x, a);
+    setLoudness(buffer, target);
+    const std::size_t in = static_cast<std::size_t>(toFrames(0.001f));
+    const std::size_t out = buffer.size() / 6;
+    for (std::size_t i = 0; i < in; ++i)
+        buffer[i] *= static_cast<float>(i) / static_cast<float>(in);
+    for (std::size_t i = 0; i < out; ++i)
+        buffer[buffer.size() - 1 - i] *= smooth(static_cast<float>(i) / static_cast<float>(out));
+}
+
 } // namespace synth

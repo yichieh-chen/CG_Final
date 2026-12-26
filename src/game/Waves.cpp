@@ -2,9 +2,9 @@
 
 namespace {
 
-constexpr float kLongestWave = 14.0f; // then the next one begins although enemies are left
+constexpr float kLongestWave = 12.0f; // then the next one begins although enemies are left
 constexpr float kBetween = 1.6f;      // two enemies of a wave
-constexpr float kFishAfter = 4.0f;    // the monsters of the same wave
+constexpr float kFishAfter = 2.0f;    // the monsters of the same wave
 
 } // namespace
 

@@ -373,7 +373,8 @@ Stop rock()
     stop.mood = Weather::Mood::Dusk;
     stop.shots = {
         {0.0f, View::Train, {{0.0f, {}, 0.0f, 0.0f, 0.0f}}},
-        {3.2f, View::Train, {{3.2f, {}, 22.0f, 0.0f, 0.0f}, {9.5f, {}, 12.0f, 0.0f, 0.0f}}},
+        // From near by, along the wall that the headlight meets
+        {3.2f, View::World, {{3.2f, {-5.2f, 3.1f, 20.6f}, 142.0f, -2.0f, 9.6f}, {9.5f, {-5.2f, 3.1f, 20.6f}, 126.0f, -2.0f, 8.8f}}, engine, nullptr, true},
     };
     const auto flatWall = [](Targets& t) { t.rockRelief = t.parallax = false; };
     stop.cues = {

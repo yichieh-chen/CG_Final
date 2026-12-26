@@ -269,7 +269,8 @@ void testTexts(const std::vector<tour::Stop>& stops)
     ImGui::EndFrame();
 }
 
-// The camera is in the open, over the sea and clear of rails and cars. Only the train view rides on them.
+// The camera is in the open, over the sea and clear of rails and cars, or it has been sent into a tunnel:
+// then it is between the walls, above the rails and clear of the train. Only the train view rides on them.
 void checkCamera(const Program& p, const Terrain& terrain)
 {
     const tour::Stop& stop = p.tour.stops()[static_cast<size_t>(p.tour.stop())];
@@ -277,15 +278,30 @@ void checkCamera(const Program& p, const Terrain& terrain)
         return;
     const glm::vec3 eye = p.eye();
     const World& world = p.world;
-    float nearest = 1e9f;
-    for (float s = 0.0f; s < world.track.length(); s += 1.5f)
-        nearest = std::min(nearest, glm::distance(eye, world.track.frameAt(s).position));
+    float rails = 1e9f;
+    float place = 0.0f; // the nearest one
+    for (float s = 0.0f; s < world.track.length(); s += 1.5f) {
+        const float distance = glm::distance(eye, world.track.frameAt(s).position);
+        if (distance < rails) {
+            rails = distance;
+            place = s;
+        }
+    }
+    float cars = 1e9f;
     for (int car = 0; car < world.train.carCount(); ++car)
-        nearest = std::min(nearest, glm::distance(eye, world.train.carPose(world.track, car).center) - 4.0f);
-    const bool good = !terrain.solid(eye) && eye.y > 2.0f && nearest > 4.0f;
+        cars = std::min(cars, glm::distance(eye, world.train.carPose(world.track, car).center) - 4.0f);
+    bool good = !terrain.solid(eye) && eye.y > 2.0f && std::min(rails, cars) > 4.0f;
+    if (p.camera.inTunnel) {
+        const models::TunnelShape shape;
+        const Frame frame = world.track.frameAt(place);
+        const glm::vec3 from = eye - frame.position;
+        const float above = glm::dot(from, frame.up);
+        good = terrain.inTunnel(place, 0.0f, 0.0f, 1.0f) == 1.0f && std::abs(glm::dot(from, frame.right)) < shape.halfWidth - 2.0f && above > 2.0f &&
+               above < shape.springing && cars > 2.0f;
+    }
     if (!good)
-        std::fprintf(stderr, "%s at %.2f: camera at %.1f %.1f %.1f, %.1f from the rails\n", stop.title, static_cast<double>(p.tour.seconds()),
-                     static_cast<double>(eye.x), static_cast<double>(eye.y), static_cast<double>(eye.z), static_cast<double>(nearest));
+        std::fprintf(stderr, "%s at %.2f: camera at %.1f %.1f %.1f, %.1f from the rails and %.1f from the train\n", stop.title, static_cast<double>(p.tour.seconds()),
+                     static_cast<double>(eye.x), static_cast<double>(eye.y), static_cast<double>(eye.z), static_cast<double>(rails), static_cast<double>(cars));
     CHECK(good);
 }
 
@@ -295,17 +311,21 @@ void testWholeTour(tour::Cut cut)
     Program watched(cut);
     useProgram(watched);
     const std::vector<float> before = describe(watched);
-    const Terrain terrain(watched.world.sites);
+    Terrain terrain(watched.world.sites);
     watched.tour.start();
     const int count = static_cast<int>(watched.tour.stops().size());
     int steps = 0;
+    int inTunnel = 0; // of the steps
     for (int stop = 0; stop < count; ++stop) {
         const int length = watched.tour.steps(stop) - watched.tour.steps(stop + 1);
         for (int i = 0; i < length; ++i, ++steps) {
             watched.tour.update(kDt);
             CHECK(watched.tour.running() && watched.tour.stop() == stop && !watched.stage.muted);
-            if (i % 6 == 0)
+            if (i % 6 == 0) {
+                terrain.follow(watched.world.track);
                 checkCamera(watched, terrain);
+            }
+            inTunnel += watched.camera.inTunnel;
             if (i != 60)
                 continue;
             Program jumped(cut);
@@ -327,6 +347,7 @@ void testWholeTour(tour::Cut cut)
     watched.tour.update(kDt);
     CHECK(!watched.tour.running());
     CHECK(describe(watched) == before);
+    CHECK(inTunnel > 0 && !watched.camera.inTunnel);
 }
 
 // A whirlpool has room beside the rails, and waits while the tour is held: it does not live for long.

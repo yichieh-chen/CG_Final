@@ -231,8 +231,22 @@ Relief caveRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
             ray -= layer;
             below = caveHeight(uv + run * (1.0 - ray), lod) - ray;
         }
-        if (i > 0)
-            ray += layer * below / max(below - before, 1e-4); // where the two straight lines meet
+        if (i > 0) {
+            // The steep side of a stone rises within one layer; halving the layer keeps its edge from showing the steps.
+            float free = ray + layer;
+            for (int k = 0; k < 4; ++k) {
+                float middle = 0.5 * (ray + free);
+                float inside = caveHeight(uv + run * (1.0 - middle), lod) - middle;
+                if (inside < 0.0) {
+                    free = middle;
+                    before = inside;
+                } else {
+                    ray = middle;
+                    below = inside;
+                }
+            }
+            ray += (free - ray) * below / max(below - before, 1e-4); // where the two straight lines meet
+        }
         uv += run * (1.0 - ray);
         height = ray;
     } else {
@@ -415,8 +429,10 @@ void main()
         float sunlight = shadow * smoothstep(0.0, 0.3, dot(n, uSunDirection)) * (1.0 - max(uMood.x, uMood.y));
         color = applyHeadlight(color * daylight, albedo, n, sunlight, headlightReach);
     }
-    if (uMaterial != MATERIAL_EMISSIVE)
-        color = eveningGlow(color + BEAM_LIGHT * (0.2 + 2.0 * albedo) * beamLight(vWorldPosition, n), albedo);
+    if (uMaterial != MATERIAL_EMISSIVE) {
+        float beam = uMaterial == MATERIAL_CAVE ? smoothstep(0.6, 1.0, daylight) : 1.0; // it does not shine through the hill
+        color = eveningGlow(color + BEAM_LIGHT * (0.2 + 2.0 * albedo) * beam * beamLight(vWorldPosition, n), albedo);
+    }
 
     float outlined = vColor.a; // 0 for glowing signs, which are thinner than two ink lines in the distance
     if (uDissolve > 0.0) {

@@ -165,7 +165,7 @@ glm::vec3 Camera::orbitEye() const
 // that the push begins before the eye reaches them.
 float Camera::neededLift() const
 {
-    if (!m_ground)
+    if (!m_ground || inTunnel)
         return 0.0f;
     const glm::vec3 eye = orbitEye();
     float lowest = m_ground(eye.x, eye.z);
@@ -190,7 +190,7 @@ void Camera::update(float dt)
             m_glide.reset();
     }
     if (mode == CameraMode::Orbit)
-        m_lift += (neededLift() - m_lift) * (1.0f - std::exp(-kLiftRate * dt));
+        m_lift = inTunnel ? 0.0f : m_lift + (neededLift() - m_lift) * (1.0f - std::exp(-kLiftRate * dt));
 }
 
 PassView Camera::view(float aspect) const
@@ -200,7 +200,7 @@ PassView Camera::view(float aspect) const
     case CameraMode::Orbit:
         result.eye = orbitEye();
         result.eye.y += m_lift;
-        if (m_ground)
+        if (m_ground && !inTunnel)
             result.eye.y = std::max(result.eye.y, m_ground(result.eye.x, result.eye.z) + kHardClearance);
         result.view = glm::lookAt(result.eye, m_target, glm::vec3(0.0f, 1.0f, 0.0f));
         result.projection = glm::perspective(kFovY, aspect, kNear, kFar);

@@ -600,8 +600,9 @@ void BossFight::addHead(World& world)
         add(world, ModelId::BossBrow, head * parts.brows[i], skin, false, dissolve);
     }
     if (weak > 0.0f) {
-        const glm::mat4 throat = glm::translate(head, glm::vec3(0.0f, 17.0f, 11.0f));
-        add(world, ModelId::Marker, glm::scale(throat, glm::vec3(4.4f, 2.6f, 3.0f) * weak * (0.65f + 0.35f * pulse)), kWeakGlow, true);
+        // From the throat to the mark that the display draws in front of the mouth
+        const glm::mat4 mouth = glm::translate(head, glm::vec3(0.0f, 17.0f, 15.0f));
+        add(world, ModelId::Marker, glm::scale(mouth, glm::vec3(4.4f, 2.6f, 6.0f) * weak * (0.65f + 0.35f * pulse)), kWeakGlow, true);
     }
 }
 

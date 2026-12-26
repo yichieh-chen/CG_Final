@@ -331,8 +331,8 @@ void TrackOverlay::drawTag(const char* text, const glm::vec3& position, const Pa
     const auto at = toScreen(position, size, view.view, view.projection);
     if (!at || at->x < 0.0f || at->x > size.x)
         return;
-    // At the edge of the picture its words stay whole.
-    const float scale = uiScale(size.y);
+    // At the edge of the picture its words stay whole. They are larger than those of a point, to be read in a video as well.
+    const float scale = 1.6f * uiScale(size.y);
     const float half = 0.5f * plateText(text, scale).x + 10.0f * scale;
     const float x = std::max(std::min(at->x, size.x - half), half);
     plate(*ImGui::GetBackgroundDrawList(), {x, at->y}, 0.5f, scale, text);

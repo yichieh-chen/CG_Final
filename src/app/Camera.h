@@ -52,6 +52,7 @@ public:
     // Height of the ground at a point (x, z), hills and buildings included. The orbit view stays above it.
     using GroundFn = std::function<float(float, float)>;
     void setGround(GroundFn ground) { m_ground = std::move(ground); }
+    bool inTunnel = false; // then the orbit view does not
     void update(float dt); // moves the orbit view smoothly over obstacles, and glides
 
     PassView view(float aspect) const; // width / height

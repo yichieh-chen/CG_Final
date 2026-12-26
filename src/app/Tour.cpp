@@ -287,6 +287,7 @@ void Tour::moveCamera(float dt)
         m_offset = {};
         m_targets.chaseView = shot.view == tour::View::Gun;
         camera.mode = shot.view == tour::View::Top ? CameraMode::TopDown : shot.view == tour::View::Train ? CameraMode::Ride : CameraMode::Orbit;
+        camera.inTunnel = shot.inTunnel;
         camera.resetRideLook();
     } else if (m_held) {
         m_offset = m_offset + (camera.pose() - m_shown);

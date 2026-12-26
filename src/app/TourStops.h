@@ -97,6 +97,7 @@ struct Shot {
     std::vector<CameraKey> keys{};
     glm::mat4 (*space)(const Targets&) = nullptr; // in which the keys are, for example that of a car; null: the world
     Condition when{};                             // the last shot stays until this has happened
+    bool inTunnel = false;                        // the camera does not stay above the ground
 };
 
 // A number that changes, drawn with the line that it has taken so far.

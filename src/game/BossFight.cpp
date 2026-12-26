@@ -152,7 +152,7 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
     if (events.slam) {
         audio.playAt(Sound::Splash, home, 1.5f);
         water.addDrop(flat(home), 14.0f, -7.0f);
-        water.addWavefront(m_logic.wave().origin, m_logic.wave().direction, 6.0f, 5.0f);
+        water.addWavefront(m_logic.wave().origin, m_logic.wave().direction, 6.0f, 5.0f, m_logic.wave().reach);
         for (size_t i = 0; i < kFrontTentacles; ++i) {
             if (m_strikes[i].aimed) {
                 const glm::vec3& p = m_strikes[i].rail;
@@ -248,7 +248,7 @@ void BossFight::emitWave(GameContext& context)
     const glm::vec2 side(wave.direction.y, -wave.direction.x);
     for (int i = 0; i < 3; ++i) {
         const float offset = 45.0f * m_random.range(-1.0f, 1.0f) * m_random.uniform();
-        const glm::vec3 p = onWater(center + offset * side) + glm::vec3(0.0f, m_random.range(3.0f, 5.5f), 0.0f);
+        const glm::vec3 p = onWater(center + offset * side) + glm::vec3(0.0f, m_random.range(6.5f, 10.0f), 0.0f);
         const glm::vec3 velocity = 0.9f * WaterSim::kWaveSpeed * onWater(wave.direction) + glm::vec3(0.0f, m_random.range(1.0f, 5.0f), 0.0f);
         context.particles.steamPuff(p, velocity, m_random.range(0.9f, 1.9f));
     }

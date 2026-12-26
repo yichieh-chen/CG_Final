@@ -24,11 +24,11 @@ void main()
     vec2 cellSize = uHalfSize * 2.0 / float(uGridCells) * (uLinearPart + (1.0 - uLinearPart) * uPower * pow(a, vec2(uPower - 1.0)));
     float spacing = max(cellSize.x, cellSize.y);
 
-    float wall = wallShare(xz);
-    float ripples = rippleSurfaceLod(xz, spacing).x * mix(1.0, uWallGain, wall);
-    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + ripples + whirlpoolSurface(xz).x;
+    Wall wall = wallAt(xz);
+    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x
+                 + whirlpoolSurface(xz).x + wallSurface(wall).x;
     vFlat = xz;
-    xz += wallShift(wall, ripples);
+    xz += wallShift(wall);
     if (max(a.x, a.y) == 1.0) { // the outermost cells are a flat sea up to the horizon
         height = 0.0;
         vFlat = xz *= uHorizon;

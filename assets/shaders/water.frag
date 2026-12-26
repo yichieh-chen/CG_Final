@@ -153,32 +153,62 @@ vec2 farStrokes(vec2 xz, float distanceToEye, float spacing, float share, Footpr
     return max(cellStrokes(xz, level, 1.0 - turn, share, pixel), cellStrokes(xz, level + 1.0, turn, share, pixel));
 }
 
-// Flat bands that follow the height, dark at the foot and clear below the crest, hatched along the slope,
-// with a torn lip of foam. sunThrough is 1 where the sun stands behind the wave.
-vec3 wallColor(vec3 color, vec2 xz, float height, float share, float sunThrough)
+// Lines of a net with cells of size 1: 0 on the lines, larger inside the meshes.
+float net(vec2 p)
 {
-    float ahead = wallPlace(xz).x;
-    float up = clamp(height / uWallSize.z, 0.0, 1.0);
-    // The pattern lies still in the world, so it climbs up the front while the wave moves on.
-    vec2 p = vec2(dot(xz, vec2(-uWallDirection.y, uWallDirection.x)), dot(xz, uWallDirection));
-    float level = up + 0.16 * (valueNoise(vec2(p.x * 0.23, uTime * 0.6)) - 0.5) + 0.10 * (valueNoise(p * vec2(1.1, 0.2)) - 0.5);
-    float front = share * smoothstep(0.0, 0.15, ahead);
+    vec2 cell = floor(p);
+    vec2 f = p - cell;
+    float nearest = 8.0;
+    float second = 8.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 o = vec2(x, y);
+            vec2 to = o + vec2(hash12(cell + o), hash12(cell + o + 71.7)) - f;
+            float d = dot(to, to);
+            second = min(second, max(nearest, d));
+            nearest = min(nearest, d);
+        }
+    }
+    return sqrt(second) - sqrt(nearest);
+}
 
-    // It shades the water at its foot.
-    color *= mix(vec3(1.0), vec3(0.60, 0.52, 0.72), front * flatStep(0.0, 2.3 - ahead + 0.5 * valueNoise(p * 0.35)));
-    vec3 foot = WATER_DEEP * vec3(0.55, 0.45, 0.70);
-    color = mix(color, foot, front * (1.0 - flatStep(0.36, level)));
-    float hatch = valueNoise(p * vec2(1.5, 0.13));
-    color = mix(color, foot, 0.8 * front * flatStep(0.62, hatch) * (1.0 - flatStep(0.66, level)));
-    color = mix(color, SHADE_INK, 0.5 * front * halftone(gl_FragCoord.xy, 6.0, 0.55 * (1.0 - smoothstep(0.30, 0.75, level))));
-    vec3 clear = mix(1.1 * WATER_SHALLOW, vec3(1.10, 0.40, 0.15), sunThrough);
-    color = mix(color, clear, 0.85 * front * flatStep(0.70, level));
+// The body of the big wave in flat bands: dark violet at the foot, the colour of the sea, and clear below the
+// crest. Their edges run out in tongues, and dots grow towards the foot. sunBehind is 1 where the sun shines through.
+vec3 wallBody(vec3 color, Wall wall, vec2 xz, float sunBehind)
+{
+    float front = uWallShare.x * smoothstep(-0.05, 0.12, wall.ahead);
+    // The water stands still while the wave runs through it, so its pattern climbs up the front.
+    vec2 p = vec2(wall.along, dot(xz, uWallDirection));
+    p.x += 0.8 * valueNoise(p * vec2(0.25, 0.2));
+    float tongues = 0.6 * valueNoise(p * vec2(0.8, 0.10)) + 0.4 * valueNoise(p * vec2(2.1, 0.16)) - 0.5;
+    float level = wall.level + 0.30 * tongues * smoothstep(0.02, 0.3, wall.level);
 
-    float torn = 0.65 * valueNoise(p * vec2(0.9, 0.12) + 5.0) + 0.35 * valueNoise(p * 1.7);
-    float down = ahead > 0.0 ? 0.62 * ahead : -1.1 * ahead;
-    float tall = smoothstep(0.35, 0.6, up);
-    color = mix(color, color * vec3(0.45, 0.35, 0.60), front * tall * flatStep(0.0, torn - 0.30 - down + 0.10)); // under the lip
-    return mix(color, FOAM_COLOR, 0.95 * share * tall * flatStep(0.0, torn - 0.30 - down));
+    vec3 foot = WATER_DEEP * vec3(0.55, 0.45, 0.72);
+    vec3 face = mix(foot, mix(WATER_DEEP, WATER_SHALLOW, 0.20), flatStep(0.34, level));
+    face = mix(face, foot, halftone(gl_FragCoord.xy, 7.0, 0.9 * (1.0 - smoothstep(0.22, 0.62, level))));
+    face = mix(face, mix(WATER_DEEP, WATER_SHALLOW, 0.55), flatStep(0.60, level));
+    face = mix(face, mix(1.1 * WATER_SHALLOW, vec3(1.10, 0.42, 0.15), sunBehind), flatStep(0.78, level));
+    // Lighter strokes that were drawn up with the water.
+    float stroke = valueNoise(p * vec2(2.6, 0.08) + 9.0) - 1.1 * abs(wall.level - 0.4);
+    face = mix(face, face * 1.3 + vec3(0.045, 0.014, 0.05), 0.8 * flatStep(0.58, stroke));
+    // Its shadow lies on the water ahead.
+    color = mix(color, foot, front * halftone(gl_FragCoord.xy, 7.0, 0.8 * (1.0 - smoothstep(1.2, 2.3, wall.ahead)) * smoothstep(0.0, 0.05, wall.level)));
+    return mix(color, face, front * flatStep(0.14, level));
+}
+
+// Its foam: a torn lip along the crest, which opens to a net and runs out in streaks. When the wave has broken,
+// foam covers what is left of it and dissolves.
+vec3 wallFoam(vec3 color, Wall wall)
+{
+    float fallen = 1.0 - uWallShare.x;
+    float below = mix((1.0 - wall.level) * uWallHeight.x, abs(wall.ahead) * uWallSize.x, fallen); // the crest
+    vec2 p = vec2(wall.along, sign(wall.ahead) * below + 1.2 * uTime);
+    p += 0.7 * vec2(valueNoise(p * 0.6), valueNoise(p * 0.6 + 31.0));
+    float fingers = 0.65 * valueNoise(vec2(wall.along * 0.30, 0.5 * uTime)) + 0.35 * valueNoise(vec2(wall.along * 0.9, 0.8 * uTime));
+    float reach = mix(0.4, 1.5, fingers * fingers) * (wall.ahead > 0.0 ? 1.0 : 0.6) + fallen; // in widths
+    float left = max(wall.ends - abs(wall.ahead) / reach, 0.0) * uWallShare.y;
+    float foam = flatStep(0.0, mix(0.9, 0.5, fallen) * left * left - net(p * vec2(0.62, 0.20))) * smoothstep(0.08, 0.16, left);
+    return mix(color, FOAM_COLOR, 0.95 * foam);
 }
 
 vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
@@ -190,19 +220,18 @@ void main()
     float distanceToEye = length(toPoint);
     vec3 ray = toPoint / distanceToEye;
     Footprint pixel = footprint(ray, distanceToEye);
-    float lost = smoothstep(1.0, 5.0, pixel.along); // 1 where whole waves disappear in a pixel
-
-    float wall = wallShare(vFlat);
-    vec3 ripples = uRippleStrength * mix(1.0, uWallGain, wall) * texture(uRipples, rippleUv(vFlat)).xyz;
+    Wall wall = wallAt(vFlat);
+    // 1 where whole waves disappear in a pixel, which the steep front never does.
+    float lost = smoothstep(1.0, 5.0, pixel.along) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level));
+    vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vFlat)).xyz;
     vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat)).xyz, texture(uHeightMap, detailUvB(vFlat)).xyz);
     vec2 travel = normalize(uWaves[0].xy);
     vec4 swell = visibleSwell(vFlat, travel, pixel);
-    vec3 broad = swell.xyz + ripples + whirlpoolSurface(vFlat);
-    broad.yz = leanSlope(broad.yz, ripples.yz, wall);
-    vec2 slope = broad.yz + detail.yz;
+    vec3 broad = swell.xyz + ripples + whirlpoolSurface(vFlat) + wallSurface(wall);
+    float upright = wallUpright(wall);
 
     float side = uUnderwater == 1 ? -1.0 : 1.0;
-    vec3 normal = side * normalize(vec3(-slope.x, 1.0, -slope.y));
+    vec3 normal = side * wallNormal(broad.yz + detail.yz, upright);
     float eta = uUnderwater == 1 ? uRefractiveIndex : 1.0 / uRefractiveIndex;
     // Unseen waves turn towards the eye as well: a far sea mirrors less, and more of the higher sky.
     float unseen = 0.22 * lost;
@@ -226,8 +255,7 @@ void main()
         reflection = mix(reflection, higherSky, smoothstep(2.0, 20.0, pixel.along));
 
     // Refraction. The finest chop would tear the lines of light on the bottom to shreds: bend by less of it.
-    vec2 calm = broad.yz + 0.4 * detail.yz;
-    vec3 bent = refract(ray, side * normalize(vec3(-calm.x, 1.0, -calm.y)), eta);
+    vec3 bent = refract(ray, side * wallNormal(broad.yz + 0.4 * detail.yz, upright), eta);
     if (dot(bent, bent) < 0.5)
         bent = ray;
     vec3 transmitted;
@@ -288,16 +316,20 @@ void main()
         color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint * (1.0 - lost));
         // Broken foam on tall crests, more of it the taller they are, and a faint line along every ring.
         float patches = valueNoise(vFlat * 0.9 + uTime * 0.5);
-        float crest = smoothstep(0.35, 0.9, ripples.x) * smoothstep(0.0, 0.1, patches - 0.5 + 0.25 * smoothstep(1.2, 3.0, ripples.x));
+        float tall = ripples.x - uWallHeight.y * wall.level; // the big wave has foam of its own
+        float crest = smoothstep(0.35, 0.9, tall) * smoothstep(0.0, 0.1, patches - 0.5 + 0.15 * smoothstep(1.2, 3.0, tall));
         float ridge = 1.0 - flatStep(0.03, length(ripples.yz));
         // Relative to the surroundings: a passing wave leaves the water raised for a while.
         float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vFlat), 4.0).x;
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
-        crest = max(crest, swellCrest(swell, travel, pixel)) * (1.0 - wall);
+        crest = max(crest, swellCrest(swell, travel, pixel));
+        if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
+            crest *= 1.0 - uWallShare.y * smoothstep(0.0, 0.05, wall.level);
+            color = wallBody(color, wall, vFlat, smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y));
+            color = wallFoam(color, wall);
+        }
         color = mix(color, FOAM_COLOR, 0.85 * max(shore, crest));
         color = whirlpoolColor(color, vFlat);
-        if (wall > 0.0)
-            color = wallColor(color, vFlat, ripples.x, wall, smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y));
     }
 
     if (uUnderwater == 0) {
@@ -318,5 +350,5 @@ void main()
 
     fragColor = vec4(color, 1.0);
     // Without the fine detail, which edge detection would turn into noise.
-    fragNormal = vec4(side * normalize(vec3(-broad.y, 1.0, -broad.z)) * 0.5 + 0.5, 1.0 - lost);
+    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - lost);
 }

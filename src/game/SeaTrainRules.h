@@ -199,6 +199,7 @@ private:
     int m_fishShot = 0;
 
     Waves m_waves;
+    float m_schoolSide = 1.0f; // of the train, for the next one
     int m_nextId = 0;
     int m_seaTreasuresAdded = 0;
     float m_nextSeaTreasure = 0.0f;

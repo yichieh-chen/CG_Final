@@ -15,6 +15,7 @@ namespace {
 constexpr glm::vec3 kTeal{0.05f, 0.30f, 0.46f};
 constexpr glm::vec3 kCoral{0.95f, 0.16f, 0.09f};
 constexpr glm::vec3 kPale{0.90f, 0.70f, 0.55f};
+constexpr glm::vec3 kShadow{0.05f, 0.09f, 0.20f}; // times the colours of a fish that is still under water
 
 struct Wings {
     float raise = 0.0f; // radians
@@ -39,10 +40,11 @@ Wings wingsOf(const FishSchool::Fish& fish, float phase)
 
 void addProps(World& world, const FishSchool& school)
 {
-    const auto add = [&](ModelId model, const glm::mat4& transform) {
+    const auto add = [&](ModelId model, const glm::mat4& transform, const glm::vec4& tint) {
         Prop prop;
         prop.model = model;
         prop.transform = transform;
+        prop.tint = tint;
         world.props.push_back(prop);
     };
     for (size_t i = 0; i < school.fish().size(); ++i) {
@@ -57,38 +59,45 @@ void addProps(World& world, const FishSchool& school)
         else
             body = glm::rotate(body, 0.16f * std::sin(24.0f * fish.timer + phase), glm::vec3(0.0f, 1.0f, 0.0f));
         body = glm::scale(body, glm::vec3(FishSchool::kScale));
-        add(ModelId::FlyingFish, body);
+        const glm::vec4 tint(fish.inAir() ? glm::vec3(1.0f) : kShadow, 1.0f);
+        add(ModelId::FlyingFish, body, tint);
         const Wings wings = wingsOf(fish, phase);
         for (const float side : {-1.0f, 1.0f})
-            add(ModelId::FlyingFishWing, body * models::fishWingPose(side, wings.raise, wings.fold));
+            add(ModelId::FlyingFishWing, body * models::fishWingPose(side, wings.raise, wings.fold), tint);
     }
 }
 
 void emitTrails(GameContext& context, const FishSchool& school, int step)
 {
+    constexpr float kVisible = -4.0f; // height from which a swimming fish leaves a trail
     for (size_t i = 0; i < school.fish().size(); ++i) {
         const FishSchool::Fish& fish = school.fish()[i];
         const glm::vec3& p = fish.motion.position;
-        if ((step + static_cast<int>(i)) % 3 != 0)
-            continue;
-        if (fish.state == FishSchool::Fish::State::Swimming && p.y > -4.0f)
-            context.water.addDrop({p.x, p.z}, 1.6f, -1.2f);
-        else if (fish.inAir() && fish.timer < 0.6f)
+        const int turn = step + static_cast<int>(i);
+        if (fish.state == FishSchool::Fish::State::Swimming && p.y > kVisible) {
+            const glm::vec3 surface(p.x, sineWaveHeight(context.water.settings, {p.x, p.z}, context.world.time), p.z);
+            if (turn % 4 == 0)
+                context.water.addDrop({p.x, p.z}, 1.8f, -0.5f);
+            if (turn % 2 == 0)
+                context.particles.foam(surface, 0.7f);
+        } else if (fish.inAir() && fish.timer < 0.7f && turn % 3 == 0) {
             context.particles.spray(p, 0.3f * fish.motion.velocity, 1);
+        }
     }
 }
 
-void leap(GameContext& context, const glm::vec3& position)
+void leap(GameContext& context, const glm::vec3& position, const glm::vec3& velocity)
 {
-    context.water.addDrop({position.x, position.z}, 2.4f, -3.0f);
-    context.particles.splash(position, 0.8f);
+    context.water.addDrop({position.x, position.z}, 2.4f, -1.6f);
+    context.particles.splash(position, 1.4f);
+    context.particles.spray(position, 0.55f * velocity, 12);
     context.audio.playAt(Sound::FishLeap, position, 0.8f);
 }
 
 void dive(GameContext& context, const glm::vec3& position)
 {
-    context.water.addDrop({position.x, position.z}, 2.4f, -3.0f);
-    context.particles.splash(position, 0.9f);
+    context.water.addDrop({position.x, position.z}, 2.4f, -1.6f);
+    context.particles.splash(position, 1.6f);
     context.audio.playAt(Sound::Splash, position, 0.35f);
 }
 

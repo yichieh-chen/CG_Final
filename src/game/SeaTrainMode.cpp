@@ -345,7 +345,7 @@ void SeaTrainMode::playEvents(GameContext& context)
             audio.playAt(Sound::Explosion, p);
             break;
         case Type::FishLeapt:
-            fishview::leap(context, p);
+            fishview::leap(context, p, event.direction);
             break;
         case Type::FishDived:
             fishview::dive(context, p);

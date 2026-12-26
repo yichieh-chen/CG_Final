@@ -2,24 +2,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
 constexpr float kLeapTime = 1.5f;
 constexpr float kLeapLength = 32.0f;
 constexpr float kLeapSpeed = kLeapLength / kLeapTime;
-constexpr float kLeapDelay = 0.2f;     // between one fish and the next
+constexpr float kLeapDelay = 0.17f;    // between one fish and the next
 constexpr float kFileSpacing = 4.5f;   // each leaves the water this far behind the one before
 constexpr float kFileWidth = 3.5f;     // to either side
 constexpr float kToMiddle = 4.0f;      // from the start of a row to the middle of what is in the air during it
-constexpr float kSwimTime = 1.7f;
-constexpr float kSwimDepth = 1.9f;
+constexpr float kSwimTime = 1.6f;      // least time between two leaps
+constexpr float kSwimDepth = 2.6f;
 constexpr float kApproachTime = 2.4f;
 constexpr float kApproachDepth = 9.0f; // too deep to be seen
+constexpr float kFirstRow = 62.0f;     // wanted distances from the gun
+constexpr float kLastRow = 46.0f;
+constexpr float kAttackRow = 42.0f;
 constexpr float kAttackDelay = 0.24f;
 constexpr float kAttackGravity = 16.0f;
 constexpr float kAttackReach = 95.0f;
-constexpr float kPatience = 6.0f;      // seconds without a good place before they leave
+constexpr float kPatience = 8.0f;      // seconds without a good place before they leave
 constexpr float kArea = 185.0f;        // that has ripples
 
 using Fish = FishSchool::Fish;
@@ -42,7 +46,7 @@ glm::vec2 heading(float yaw)
 // Seen from high above, a leap must be higher to look as high.
 float leapHeight(float gunHeight)
 {
-    return 9.0f + 0.15f * std::max(gunHeight - 18.0f, 0.0f);
+    return std::min(9.0f + 0.35f * std::max(gunHeight - 18.0f, 0.0f), 20.0f);
 }
 
 bool openWater(const Terrain& terrain, const glm::vec2& p)
@@ -83,8 +87,13 @@ glm::vec2 FishSchool::Way::at(float t) const
     return a * a * (1.0f + 2.0f * b) * from + b * b * (1.0f + 2.0f * a) * to + a * b * time * (a * leave - b * arrive);
 }
 
-FishSchool::FishSchool(std::uint32_t seed, int rows) : m_rng(seed), m_rows(rows), m_giveUpAt(kPatience)
+FishSchool::FishSchool(std::uint32_t seed, int rows, float side) : m_rng(seed), m_rows(rows), m_side(side)
 {
+}
+
+bool FishSchool::hidden() const
+{
+    return std::none_of(m_fish.begin(), m_fish.end(), [](const Fish& fish) { return fish.inAir() || fish.state == Fish::State::Swimming; });
 }
 
 bool FishSchool::over() const
@@ -113,7 +122,7 @@ void FishSchool::step(const World& world, const WaterSettings& water, const Terr
     for (size_t i = 0; i < m_fish.size(); ++i) {
         Fish& fish = m_fish[i];
         fish.timer += dt;
-        if (fish.state == State::Hidden && m_age > m_giveUpAt) {
+        if (fish.state == State::Hidden && m_row <= m_rows && m_age > m_lookingSince + kPatience) {
             fish.state = State::Gone;
         } else if (fish.state == State::Swimming) {
             if (m_age < fish.leapAt)
@@ -169,102 +178,119 @@ void FishSchool::leaveWater(Fish& fish, size_t index, const World& world)
     m_splashes.push_back({fish.motion, true});
 }
 
-// The way of the leader to the start of the next row, in the given time: the best of many places around
-// the gun as it will be while the fish are in the air.
-std::optional<FishSchool::Way> FishSchool::findWay(const World& world, const Terrain& terrain, float in, bool hidden)
+// Where and when to leap next: the best of many places around the gun as it will be while the fish are in the air.
+FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain)
 {
-    constexpr size_t kTries = 160;
+    constexpr size_t kMoments = 8;
+    constexpr size_t kTries = 60;       // for each moment
+    constexpr float kLater = 0.45f;     // from one moment to the next
     constexpr float kFastest = 55.0f;
-    constexpr float kOutOfSight = 2.0f; // cost of a moment in which the gun cannot reach them
-    const std::array<Glimpse, 3> glimpses{{gunIn(world, in + 0.3f), gunIn(world, in + 1.2f), gunIn(world, in + 2.1f)}};
-    const Glimpse& middle = glimpses[1];
-    const float ahead = std::atan2(middle.car[2].x, middle.car[2].z);
-    const float wanted = m_row == m_rows ? 40.0f : 65.0f - 20.0f * static_cast<float>(m_row) / static_cast<float>(std::max(m_rows - 1, 1));
-    const float targetHeight = 0.6f * leapHeight(middle.gun.y);
+    constexpr float kOutOfSight = 1.5f; // cost of something that the gun cannot reach
+    constexpr float kNever = 1000.0f;
+    constexpr float kReach = 2.0f;
+    const bool hidden = this->hidden();
+    const float dive = hidden ? 0.0f : std::max(m_rowBegins + kLeapTime - m_age, 0.0f); // the leader's
+    const float along = static_cast<float>(m_row) / static_cast<float>(std::max(m_rows - 1, 1));
+    const float near = m_row == m_rows ? kAttackRow : glm::mix(kFirstRow, kLastRow, along);
 
-    struct Try {
-        Way way;
-        float cost = 0.0f;
+    struct Moment {
+        std::array<Glimpse, 3> gun; // near the beginning, in the middle and near the end of the row
+        float height = 0.0f;        // of the leaps
     };
-    std::vector<Try> tries(kTries);
-    for (Try& attempt : tries) {
-        const float angle = m_rng.range(0.25f, 1.6f) * (m_rng.uniform() < 0.5f ? -1.0f : 1.0f);
-        const float distance = m_rng.range(28.0f, 120.0f);
-        const glm::vec2 sight = heading(ahead + angle);
-        const glm::vec2 direction = heading(ahead + m_rng.range(-0.9f, 0.9f));
-        Way& way = attempt.way;
-        way.to = flat(middle.gun) + distance * sight - kToMiddle * direction;
-        way.arrive = kLeapSpeed * direction;
-        way.from = hidden ? way.to - 52.0f * direction + 16.0f * sight : m_way.to + kLeapTime * m_way.arrive;
-        way.leave = hidden ? way.arrive : m_way.arrive;
-        way.time = in;
-        const float fromBehind = glm::dot(direction, sight); // a leap is seen best from the side
-        const float speed = glm::distance(way.from, way.to) / in;
-        attempt.cost = std::abs(distance - wanted) / 8.0f + 3.0f * std::max(std::abs(angle) - 1.1f, 0.0f) + 5.0f * fromBehind * fromBehind
-            + (speed > kFastest ? 1000.0f : std::max(speed - 30.0f, 0.0f) / 5.0f);
+    std::array<Moment, kMoments> moments;
+    std::vector<std::pair<Plan, size_t>> tries;
+    tries.reserve(kMoments * kTries);
+    for (size_t m = 0; m < kMoments; ++m) {
+        const float later = kLater * static_cast<float>(m);
+        const float swim = (hidden ? kApproachTime : kSwimTime) + later;
+        const float in = dive + swim;
+        moments[m].gun = {{gunIn(world, in + 0.3f), gunIn(world, in + 1.2f), gunIn(world, in + 2.1f)}};
+        const Glimpse& gun = moments[m].gun[1];
+        moments[m].height = leapHeight(gun.gun.y);
+        const float wanted = std::max(near, kReach * (gun.gun.y - 4.0f)); // the gun cannot point steeply down
+        const float ahead = std::atan2(gun.car[2].x, gun.car[2].z);
+        for (size_t i = 0; i < kTries; ++i) {
+            const float side = m_rng.uniform() < 0.5f ? -1.0f : 1.0f;
+            const float angle = m_rng.range(0.3f, 1.8f);
+            const float distance = m_rng.range(30.0f, 115.0f);
+            const glm::vec2 sight = heading(ahead + side * angle);
+            const glm::vec2 direction = heading(ahead + m_rng.range(-0.9f, 0.9f));
+            Plan plan;
+            plan.in = in;
+            plan.way.to = flat(gun.gun) + distance * sight - kToMiddle * direction;
+            plan.way.arrive = kLeapSpeed * direction;
+            plan.way.from = hidden ? plan.way.to - 0.8f * swim * plan.way.arrive + 25.0f * sight : m_way.to + kLeapTime * m_way.arrive;
+            plan.way.leave = hidden ? plan.way.arrive : m_way.arrive;
+            plan.way.time = swim;
+            const float lengthwise = glm::dot(direction, sight); // a leap is seen best from the side
+            const float speed = glm::distance(plan.way.from, plan.way.to) / swim;
+            plan.cost = std::abs(distance - wanted) / 8.0f + 4.0f * std::max(angle - 1.35f, 0.0f) + 5.0f * lengthwise * lengthwise
+                + std::max(speed - 30.0f, 0.0f) / 5.0f + 1.2f * later + (hidden && side != m_side ? 2.5f : 0.0f);
+            if (speed < kFastest)
+                tries.emplace_back(plan, m);
+        }
     }
-    std::sort(tries.begin(), tries.end(), [](const Try& a, const Try& b) { return a.cost < b.cost; });
+    std::sort(tries.begin(), tries.end(), [](const auto& a, const auto& b) { return a.first.cost < b.first.cost; });
 
-    std::optional<Way> best;
-    float bestCost = 1000.0f;
-    for (const Try& attempt : tries) {
-        if (attempt.cost >= bestCost)
+    Plan best;
+    best.cost = kNever;
+    for (const auto& [attempt, m] : tries) {
+        if (attempt.cost >= best.cost)
             break;
         const Way& way = attempt.way;
         const glm::vec2 direction = way.arrive / kLeapSpeed;
         bool open = true;
         for (float x = -24.0f; open && x < 38.0f; x += 10.0f)
             open = openWater(terrain, way.to + x * direction);
-        for (float t = 0.0f; open && t < 0.9f * in; t += 0.15f * in)
-            open = openWater(terrain, way.at(t));
-        const glm::vec3 target = level(way.to + kToMiddle * direction, targetHeight);
-        if (!open || !middle.sees(target, terrain))
+        for (float t = 0.0f; open && t < 0.9f; t += 0.15f)
+            open = openWater(terrain, way.at(t * way.time));
+        if (!open)
             continue;
-        float cost = attempt.cost;
-        for (const Glimpse& glimpse : glimpses)
-            cost += glimpse.sees(target, terrain) ? 0.0f : kOutOfSight;
-        if (cost < bestCost) {
-            bestCost = cost;
-            best = way;
+        Plan plan = attempt;
+        for (const float share : {0.35f, 0.7f}) {
+            const glm::vec3 target = level(way.to + kToMiddle * direction, share * moments[m].height);
+            for (const Glimpse& glimpse : moments[m].gun)
+                plan.cost += glimpse.sees(target, terrain) ? 0.0f : kOutOfSight;
         }
+        if (plan.cost < best.cost)
+            best = plan;
     }
     return best;
 }
 
 void FishSchool::planRow(const World& world, const Terrain& terrain)
 {
-    const bool hidden = std::none_of(m_fish.begin(), m_fish.end(), [](const Fish& fish) { return fish.inAir(); });
-    const float in = hidden ? kApproachTime : kSwimTime;
-    const std::optional<Way> way = findWay(world, terrain, in, hidden);
-    if (!way) {
-        m_planAt = m_age + 0.25f;
+    constexpr float kGood = 3.0f;       // cost of a place that they take at once
+    constexpr float kImpatience = 2.5f; // more per second
+    const Plan plan = findPlan(world, terrain);
+    if (plan.cost > kGood + kImpatience * (m_age - m_lookingSince)) {
+        m_planAt = m_age + 0.2f;
         return;
     }
-    m_way = *way;
-    m_rowBegins = m_age + in;
+    m_way = plan.way;
+    m_rowBegins = m_age + plan.in;
     ++m_row;
-    m_planAt = m_rowBegins + kLeapTime - 0.1f;
-    m_giveUpAt = m_planAt + kPatience;
+    m_planAt = m_lookingSince = m_rowBegins + kLeapDelay * static_cast<float>(kFish); // when the last one has left the water
 
-    const glm::vec2 direction = glm::normalize(way->arrive);
+    const glm::vec2 direction = glm::normalize(m_way.arrive);
     const glm::vec2 side(direction.y, -direction.x);
-    const float mean = leapHeight(gunIn(world, in).gun.y);
+    const float mean = leapHeight(gunIn(world, plan.in).gun.y);
     for (size_t i = 0; i < m_fish.size(); ++i) {
         Fish& fish = m_fish[i];
         const auto place = static_cast<float>(i);
         const glm::vec2 offset = -kFileSpacing * place * direction + kFileWidth * std::sin(2.4f * place) * side;
         const float height = m_rng.range(0.8f, 1.2f) * mean;
-        const glm::vec3 to = level(way->to + offset, kWaterLevel);
+        const glm::vec3 to = level(m_way.to + offset, kWaterLevel);
         fish.leapAt = m_rowBegins + place * (attacking() ? kAttackDelay : kLeapDelay);
-        fish.leap = ballistics::toss(to, to + level(kLeapTime * way->arrive, 0.0f), kLeapTime, 8.0f * height / (kLeapTime * kLeapTime));
-        fish.way.to = way->to + offset;
-        fish.way.arrive = way->arrive;
+        fish.leap = ballistics::toss(to, to + level(kLeapTime * m_way.arrive, 0.0f), kLeapTime, 8.0f * height / (kLeapTime * kLeapTime));
+        fish.way.to = m_way.to + offset;
+        fish.way.arrive = m_way.arrive;
         if (fish.state == Fish::State::Hidden) {
             fish.state = Fish::State::Swimming;
             fish.timer = 0.0f;
             fish.depth = kApproachDepth;
-            fish.way.from = way->from + offset;
-            fish.way.leave = way->leave;
+            fish.way.from = m_way.from + offset;
+            fish.way.leave = m_way.leave;
             fish.way.time = fish.leapAt - m_age;
             fish.motion = {level(fish.way.from, -kApproachDepth), level(fish.way.leave, 0.0f), 0.0f};
         }

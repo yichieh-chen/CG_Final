@@ -4,6 +4,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <cmath>
 
 namespace models {
@@ -19,6 +20,7 @@ const glm::vec3 kCoral = srgb(0xF55F48);
 const glm::vec3 kRay = srgb(0xB93A35);
 const glm::vec3 kInk = srgb(0x21122F);
 const glm::vec3 kEye = srgb(0xFFF8EE);
+constexpr float kFinThickness = 0.14f;
 
 // An upright ellipse across the body.
 struct Section {
@@ -84,17 +86,40 @@ std::vector<glm::vec2> inset(const std::vector<glm::vec2>& outline, float distan
 MeshData fin(const std::vector<glm::vec2>& corners, float rim)
 {
     const std::vector<glm::vec2> outline = rounded(corners);
-    MeshData mesh = prism(outline, 0.07f, kInk);
-    mesh.append(prism(inset(outline, rim), 0.14f, kCoral));
+    MeshData mesh = prism(outline, 0.5f * kFinThickness, kInk);
+    mesh.append(prism(inset(outline, rim), kFinThickness, kCoral));
     return mesh;
 }
 
-// One of the ribs that hold the skin of a fin, on both sides of it.
+// One of the ribs that hold the skin of a fin: a dark line on both sides of it. Its sides slope and are lit like
+// its faces, because the ink outline would turn sharp edges into dots from far away.
 MeshData ray(const glm::vec2& from, const glm::vec2& to)
 {
     const glm::vec2 along = glm::normalize(to - from);
-    const glm::vec2 side = 0.035f * glm::vec2(-along.y, along.x);
-    return prism({from - side, to - 0.4f * side, to + 0.4f * side, from + side}, 0.18f, kRay);
+    const glm::vec2 across(-along.y, along.x);
+    const auto outline = [&](float margin) {
+        const glm::vec2 a = from - margin * along, b = to + margin * along;
+        const glm::vec2 thick = (0.05f + margin) * across, thin = (0.02f + margin) * across;
+        return std::array<glm::vec2, 4>{a - thick, b - thin, b + thin, a + thick};
+    };
+    const std::array<glm::vec2, 4> inside = outline(0.03f), top = outline(0.0f);
+    MeshData mesh;
+    for (const float face : {1.0f, -1.0f}) {
+        const auto quad = [&](const std::array<glm::vec3, 4>& corners) {
+            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            for (const glm::vec3& p : corners)
+                mesh.vertices.push_back({{p.x, p.y, face * p.z}, {0.0f, 0.0f, face}, {p.x, p.y}, kRay});
+            const std::uint32_t second = face > 0.0f ? 1 : 3, last = 4 - second;
+            mesh.indices.insert(mesh.indices.end(), {base, base + second, base + 2, base, base + 2, base + last});
+        };
+        constexpr float kHeight = 0.5f * kFinThickness + 0.015f;
+        quad({glm::vec3(top[0], kHeight), glm::vec3(top[1], kHeight), glm::vec3(top[2], kHeight), glm::vec3(top[3], kHeight)});
+        for (size_t i = 0; i < 4; ++i) {
+            const size_t next = (i + 1) % 4;
+            quad({glm::vec3(inside[i], 0.0f), glm::vec3(inside[next], 0.0f), glm::vec3(top[next], kHeight), glm::vec3(top[i], kHeight)});
+        }
+    }
+    return mesh;
 }
 
 } // namespace

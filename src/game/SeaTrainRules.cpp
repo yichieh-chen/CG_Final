@@ -104,6 +104,7 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_nextId = m_seaTreasuresAdded = 0;
     m_nextSeaTreasure = 0.0f;
     m_nextRailTreasure = 2.5f;
+    m_schoolSide = m_rng.uniform() < 0.5f ? -1.0f : 1.0f;
 
     world.train.cruiseSpeed = kCruiseSpeed;
     world.train.boost = 0.0f;
@@ -463,8 +464,10 @@ void SeaTrainRules::updateWaves(const World& world, float dt)
     const Waves::Call call = m_waves.step(dt, static_cast<int>(alive), static_cast<int>(m_schools.size()));
     if (call == Waves::Call::Monster && !addMonster(world))
         m_waves.postpone(call);
-    if (call == Waves::Call::School)
-        m_schools.emplace_back(m_rng.next(), 2);
+    if (call == Waves::Call::School) {
+        m_schools.emplace_back(m_rng.next(), 2, m_schoolSide);
+        m_schoolSide = -m_schoolSide;
+    }
 }
 
 bool SeaTrainRules::addMonster(const World& world)

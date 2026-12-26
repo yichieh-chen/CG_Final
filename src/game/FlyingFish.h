@@ -7,7 +7,6 @@
 #include "world/World.h"
 
 #include <array>
-#include <optional>
 #include <vector>
 
 // Six flying fish that attack the train together. They race along just under the surface and leap out
@@ -47,7 +46,7 @@ public:
         bool leaving = false; // the water, or diving into it
     };
 
-    FishSchool(std::uint32_t seed, int rows);
+    FishSchool(std::uint32_t seed, int rows, float side); // side of the train on which they come: -1 or 1
 
     void step(const World& world, const WaterSettings& water, const Terrain& terrain, float dt);
     void remove(size_t index, bool shot); // hit by a bullet, or it has reached the train
@@ -61,7 +60,14 @@ public:
     glm::vec3 stage() const;                             // the middle of that row
 
 private:
-    std::optional<Way> findWay(const World& world, const Terrain& terrain, float in, bool hidden);
+    struct Plan {
+        Way way;           // of the leader to the start of the row
+        float in = 0.0f;   // seconds until then
+        float cost = 0.0f; // lower is better
+    };
+
+    bool hidden() const; // all of them are deep down
+    Plan findPlan(const World& world, const Terrain& terrain);
     void planRow(const World& world, const Terrain& terrain);
     void swim(Fish& fish, const World& world, const WaterSettings& water, float dt);
     void leaveWater(Fish& fish, size_t index, const World& world);
@@ -70,8 +76,9 @@ private:
     int m_rows;    // before the attack
     int m_row = 0; // how many have been planned
     float m_age = 0.0f;
+    float m_side;
     float m_planAt = 0.0f;
-    float m_giveUpAt = 0.0f;
+    float m_lookingSince = 0.0f; // for a place of the next row
     float m_rowBegins = 0.0f;
     Way m_way; // of the leader to the present row
     int m_shot = 0;

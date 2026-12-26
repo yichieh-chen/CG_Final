@@ -9,7 +9,7 @@ namespace {
 // Milliseconds of work for one picture. The display waits 16.7 ms for it.
 constexpr double kTooMuch = 15.5;
 constexpr double kAim = 13.5;
-constexpr double kFitsOnTitle = 12.0; // the storm with the dragon costs a third more than the title page
+constexpr double kFitsOnTitle = 12.0; // the big wave in the storm costs a quarter more than the title page
 
 } // namespace
 

@@ -96,11 +96,15 @@ MeshData seaFloor(float halfSize, float y, unsigned seed);
 
 // coarse gives the same tree with far fewer triangles, for use at a distance.
 struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; bool coarse = false; };
-MeshData palm(const PalmParams& params);           // L-system
+struct Palm {
+    MeshData mesh;         // its uv says how the wind moves it, see wind.glsl
+    glm::vec3 crown{0.0f}; // where the fronds begin
+};
+Palm palm(const PalmParams& params);               // L-system
 struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp
 MeshData lighthouse(const LighthouseParams& params);
-// A pennant that is 1 unit long and points along +Z, on a pole from y = -1.1. The wind moves the cloth.
+// A pennant 1 unit long that points along +Z, on a pole from y = -1.1. The wind moves the cloth.
 MeshData flag();
 // size is the radius; the origin is at the centre.
 struct RockParams { float size = 4.0f; float roughness = 0.35f; unsigned seed = 1; };

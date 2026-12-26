@@ -123,8 +123,8 @@ void testAllModels()
         shapes.push_back({"bossHead", [level] { return models::bossHead(level); }, 10000});
     }
     for (unsigned seed = 1; seed <= 12; ++seed) {
-        shapes.push_back({"palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed}); }, 1500});
-        shapes.push_back({"coarse palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed, true}); }, 500});
+        shapes.push_back({"palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed}).mesh; }, 1500});
+        shapes.push_back({"coarse palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed, true}).mesh; }, 500});
         shapes.push_back({"rock", [seed] { return models::rock({4.0f, 0.05f * static_cast<float>(seed), seed}); }, 500});
         shapes.push_back({"island", [seed] { return models::island({15.0f + 5.0f * static_cast<float>(seed), 14.0f, 18.0f, seed, 96}).mesh; }, 25000});
     }
@@ -138,7 +138,7 @@ void testAllModels()
         CHECK(triangles(mesh) < shape.maxTriangles);
         CHECK(same(mesh, shape.build()));
     }
-    CHECK(!same(models::palm({14.0f, 0.25f, 8, 1}), models::palm({14.0f, 0.25f, 8, 2})));
+    CHECK(!same(models::palm({14.0f, 0.25f, 8, 1}).mesh, models::palm({14.0f, 0.25f, 8, 2}).mesh));
     CHECK(!same(models::rock({4.0f, 0.35f, 1}), models::rock({4.0f, 0.35f, 2})));
 }
 

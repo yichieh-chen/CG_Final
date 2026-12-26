@@ -15,7 +15,7 @@ void main()
     vLocalPosition = aPosition * vec3(length(aModel[0].xyz), length(aModel[1].xyz), length(aModel[2].xyz));
     vec4 world = aModel * vec4(aPosition, 1.0);
     vec3 unused = vec3(0.0, 1.0, 0.0);
-    if (uSway && uMood.w > 0.0)
+    if (uSway)
         sway(aModel, aUv, world.xyz, unused);
     gl_Position = uLightMatrix * world;
 }

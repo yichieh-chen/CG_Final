@@ -44,6 +44,7 @@ private:
         Material material = Material::Plain;
         bool castShadow = true;
         bool sways = false;
+        glm::vec3 crown{0.0f};
     };
     // The same trees in two levels of detail; each instance is in exactly one of them.
     struct PalmGroup {

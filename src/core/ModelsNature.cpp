@@ -65,20 +65,6 @@ void appendBlade(MeshData& mesh, const std::vector<LeafPoint>& points, const glm
     }
 }
 
-// How the wind moves a frond, which is everything from this vertex on: see wind.glsl for the meaning of uv.
-void weighFrond(MeshData& mesh, size_t first, const glm::vec3& stem)
-{
-    glm::vec3 tip = stem;
-    for (size_t i = first; i < mesh.vertices.size(); ++i) {
-        if (glm::distance(mesh.vertices[i].position, stem) > glm::distance(tip, stem))
-            tip = mesh.vertices[i].position;
-    }
-    const float turn = std::atan2(tip.x - stem.x, tip.z - stem.z) / glm::two_pi<float>() + 0.5f;
-    const float direction = std::floor(64.0f * turn) + 32.0f;
-    for (size_t i = first; i < mesh.vertices.size(); ++i)
-        mesh.vertices[i].uv = {1.0f, direction + 0.99f * glm::distance(mesh.vertices[i].position, stem) / glm::distance(tip, stem)};
-}
-
 struct Turtle {
     glm::vec3 position{0.0f};
     glm::mat3 axes{glm::vec3(1, 0, 0), glm::vec3(0, 0, -1), glm::vec3(0, 1, 0)}; // side, up, heading
@@ -94,7 +80,7 @@ const glm::vec3 kHeading(0.0f, 0.0f, 1.0f);
 
 } // namespace
 
-MeshData palm(const PalmParams& params)
+Palm palm(const PalmParams& params)
 {
     const glm::vec3 bark = srgb(0xB98352), barkDark = srgb(0x94623C);
     const glm::vec3 nut = srgb(0x6B4128);
@@ -115,7 +101,8 @@ MeshData palm(const PalmParams& params)
     std::vector<Turtle> stack;
     std::vector<LeafPoint> blade;
     int segment = 0, section = 0, frond = 0;
-    size_t trunkVertices = 0;
+    size_t trunkEnd = 0;     // number of vertices up to there
+    glm::vec3 crown(0.0f);
     float droop = 0.0f, stretch = 1.0f;
 
     for (char symbol : palmSymbols(fronds)) {
@@ -130,20 +117,19 @@ MeshData palm(const PalmParams& params)
             const float foot = segment == 0 ? 1.35f : 0.8f;
             mesh.append(tube({turtle.position - turtle.axes[2] * (0.12f * trunkStep), next},
                              {trunkRadius * taper * foot, trunkRadius * taper * 1.12f}, params.coarse ? 4 : 8, segment % 2 == 0 ? bark : barkDark));
-            turtle.position = next;
+            turtle.position = crown = next;
             ++segment;
-            trunkVertices = mesh.vertices.size();
+            trunkEnd = mesh.vertices.size();
             break;
         }
         case 'O': {
             if (params.coarse)
                 break;
             const glm::vec3 out = -turtle.axes[1];
-            const size_t first = mesh.vertices.size();
-            mesh.append(ellipsoid(glm::vec3(0.036f * params.height), 7, nut),
-                        place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
-            for (size_t i = first; i < mesh.vertices.size(); ++i)
-                mesh.vertices[i].uv = {1.0f, 0.0f};
+            MeshData coconut = ellipsoid(glm::vec3(0.036f * params.height), 7, nut);
+            for (Vertex& v : coconut.vertices)
+                v.uv = {1.0f, 1.0f}; // moves with the crown
+            mesh.append(coconut, place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
             break;
         }
         case '/':
@@ -184,17 +170,22 @@ MeshData palm(const PalmParams& params)
         case '}': {
             blade.push_back({turtle.position + turtle.axes[2] * (0.5f * leafStep), turtle.axes[0], turtle.axes[1], 0.0f});
             const size_t first = mesh.vertices.size();
-            appendBlade(mesh, blade, frond++ % 2 == 0 ? leaf : leafYoung, leafDark);
-            weighFrond(mesh, first, blade.front().position);
+            appendBlade(mesh, blade, frond % 2 == 0 ? leaf : leafYoung, leafDark);
+            ++frond;
+            const float length = glm::distance(blade.back().position, crown);
+            for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                const float along = glm::distance(mesh.vertices[i].position, crown) / length;
+                mesh.vertices[i].uv = {1.0f, static_cast<float>(frond) + std::min(along, 0.99f)};
+            }
             break;
         }
         default:
             break;
         }
     }
-    for (size_t i = 0; i < trunkVertices; ++i)
-        mesh.vertices[i].uv = {glm::clamp(mesh.vertices[i].position.y / turtle.position.y, 0.0f, 1.0f), 0.0f};
-    return mesh;
+    for (size_t i = 0; i < trunkEnd; ++i)
+        mesh.vertices[i].uv = {glm::clamp(mesh.vertices[i].position.y / crown.y, 0.0f, 1.0f), 0.0f};
+    return {mesh, crown};
 }
 
 glm::vec3 lighthouseLamp(const LighthouseParams& params)
@@ -278,7 +269,7 @@ MeshData lighthouse(const LighthouseParams& params)
 MeshData flag()
 {
     const glm::vec3 red = srgb(0xDE3F33), cream = srgb(0xFFF0CF), pole = srgb(0x7B4A2E);
-    constexpr int kSections = 7;
+    constexpr int kSections = 9;
     constexpr float kHalfThickness = 0.012f;
     const auto corners = [](int section) { // around the cloth, as seen from its end
         const float t = static_cast<float>(section) / kSections;
@@ -298,7 +289,7 @@ MeshData flag()
         }
     }
     for (Vertex& v : mesh.vertices)
-        v.uv = {-1.0f, 0.99f * v.position.z}; // see wind.glsl
+        v.uv = {-1.0f, v.position.z}; // see wind.glsl
     MeshData mast = cylinder(0.028f, 0.02f, 1.1f, 6, pole);
     for (Vertex& v : mast.vertices)
         v.uv = {-1.0f, 0.0f};

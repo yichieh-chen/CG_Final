@@ -15,7 +15,8 @@ struct RenderItem {
     Material material = Material::Plain;
     bool instanced = false;
     bool castShadow = true;
-    bool sways = false;          // in the wind, by the weights in its uv; see wind.glsl
+    bool sways = false;          // in the wind, as its uv says; see wind.glsl
+    glm::vec3 crown{0.0f};       // of a palm that sways
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
     bool seeThrough = false;     // opens around FrameContext::aim
     bool wireframe = false;      // edges only, a little in front of the surface

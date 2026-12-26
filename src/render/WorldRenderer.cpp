@@ -129,10 +129,13 @@ void WorldRenderer::buildSites(const World& world)
         params.fronds = 7 + i % 3;
         params.seed = static_cast<unsigned>(i + 1);
         PalmGroup& group = m_palms[static_cast<size_t>(i)];
-        group.nearby.mesh = Mesh(models::palm(params));
-        params.coarse = true;
-        group.distant.mesh = Mesh(models::palm(params));
-        group.nearby.sways = group.distant.sways = true;
+        for (InstanceGroup* level : {&group.nearby, &group.distant}) {
+            params.coarse = level == &group.distant;
+            const models::Palm palm = models::palm(params);
+            level->mesh = Mesh(palm.mesh);
+            level->sways = true;
+            level->crown = palm.crown;
+        }
     }
     for (int i = 0; i < kRockKinds; ++i) {
         models::RockParams params;
@@ -233,7 +236,7 @@ void WorldRenderer::placePlants()
         const float height = (m_lampPositions[i].y - m_lighthouseTransforms[i][3].y) / models::lighthouseLamp({1.0f}).y;
         glm::mat4 m = glm::translate(m_lighthouseTransforms[i], {0.0f, 1.11f * height, 0.0f});
         m = glm::rotate(m, std::atan2(kWindDirection.x, kWindDirection.y), glm::vec3(0.0f, 1.0f, 0.0f));
-        m_flags.instances.push_back({glm::scale(m, glm::vec3(0.12f * height)), glm::vec4(1.0f)});
+        m_flags.instances.push_back({glm::scale(m, glm::vec3(0.15f * height)), glm::vec4(1.0f)});
     }
     m_flags.mesh.setInstances(m_flags.instances);
 }
@@ -351,6 +354,7 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
     item.material = group.material;
     item.castShadow = group.castShadow;
     item.sways = group.sways;
+    item.crown = group.crown;
     if (instancing) {
         item.instanced = true;
         m_list.push_back(item);

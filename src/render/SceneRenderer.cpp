@@ -338,6 +338,7 @@ void SceneRenderer::drawCaster(const RenderItem& item, bool swaying)
 {
     m_shadowShader.set("uDissolve", item.dissolve);
     m_shadowShader.set("uSway", item.sways && swaying ? 1 : 0);
+    m_shadowShader.set("uCrown", item.crown);
     drawItem(item);
 }
 
@@ -559,6 +560,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         s.set("uMaterial", static_cast<int>(item.material));
         s.set("uDissolve", item.dissolve);
         s.set("uSway", item.sways ? 1 : 0);
+        s.set("uCrown", item.crown);
         s.set("uAim", item.seeThrough && mainView ? frame.aim : glm::vec3(0.0f));
         if (item.wireframe) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);

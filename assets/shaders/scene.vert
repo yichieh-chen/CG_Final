@@ -30,7 +30,7 @@ void main()
     vLocalNormal = aNormal / scale;
     vLocalToWorld = mat3(aModel[0].xyz / scale.x, aModel[1].xyz / scale.y, aModel[2].xyz / scale.z);
     vSway = vec3(0.0);
-    if (uSway && uMood.w > 0.0) {
+    if (uSway) {
         vec3 rest = world.xyz;
         vec3 normal = vLocalToWorld * vLocalNormal;
         sway(aModel, aUv, world.xyz, normal);

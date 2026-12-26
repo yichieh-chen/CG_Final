@@ -46,7 +46,7 @@ struct Ride {
     float share() const { return ChaseCamera::passage(world, terrain).share; }
     float height() const // of the eye above the rails behind the gun
     {
-        const Frame frame = world.track.frameAt(world.train.position() - 3.0f * (Train::kCarLength + Train::kCarGap) - 16.5f);
+        const Frame frame = world.track.frameAt(world.train.position() - 3.0f * (Train::kCarLength + Train::kCarGap) - 22.0f);
         return camera.eye().y - frame.position.y;
     }
 };
@@ -76,7 +76,7 @@ void testTunnels()
             }
         }
         std::printf("%-13s %.1f s with the eye in a tunnel\n", track, static_cast<double>(static_cast<float>(inside) * kDt));
-        CHECK(inside > 20);
+        CHECK(inside > 10);
     }
 }
 

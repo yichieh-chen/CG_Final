@@ -31,7 +31,7 @@ float ease(float rate, float dt)
 
 TunnelPassage ChaseCamera::passage(const World& world, const Terrain& terrain)
 {
-    constexpr float kFollow = 16.5f; // behind the gun: its car stands between, so further away than outside
+    constexpr float kFollow = 22.0f; // behind the gun: its car stands between, so further away than outside
     constexpr float kRoof = 9.1f;  // above the rails: over the roof of the car, under the vault of the tunnel
     constexpr float kAside = 2.1f; // beside the spine that hangs from the vault, to look past the car
     constexpr float kRibs = 22.0f; // in front of a portal the spine goes on

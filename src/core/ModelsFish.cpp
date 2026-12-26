@@ -44,11 +44,13 @@ MeshData body(const std::vector<Section>& sections)
         for (int k = 0; k < kStrips; ++k) {
             const int fromTop = std::min(k, kStrips - 1 - k);
             const glm::vec3 color = fromTop == 0 ? kBack : fromTop < 4 ? kSide : kBelly;
-            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            MeshData patch;
             const float u = static_cast<float>(k) / static_cast<float>(kStrips);
             for (const glm::vec3& p : {corner(i, k), corner(i, k + 1), corner(i + 1, k + 1), corner(i + 1, k)})
-                mesh.vertices.push_back({p, glm::vec3(0.0f, 1.0f, 0.0f), {u, p.z}, color});
-            mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                patch.vertices.push_back({p, glm::vec3(0.0f, 1.0f, 0.0f), {u, p.z}, color});
+            patch.indices = {0, 1, 2, 0, 2, 3};
+            // Like the fins, a stripe along the side shines at dusk: a dark fish over a dark sea is hard to find.
+            mesh.append(fromTop == 2 || fromTop == 3 ? glowing(patch, Glow::Lamp) : patch);
         }
     creaseNormals(mesh, 70.0f);
     return mesh;
@@ -87,7 +89,7 @@ MeshData fin(const std::vector<glm::vec2>& corners, float rim)
 {
     const std::vector<glm::vec2> outline = rounded(corners);
     MeshData mesh = prism(outline, 0.5f * kFinThickness, kInk);
-    mesh.append(prism(inset(outline, rim), kFinThickness, kCoral));
+    mesh.append(glowing(prism(inset(outline, rim), kFinThickness, kCoral), Glow::Lamp));
     return mesh;
 }
 

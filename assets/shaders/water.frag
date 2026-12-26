@@ -13,6 +13,10 @@ in vec2 vFlat;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragNormal;
 
+// Waves that are only a few pixels long look like grain. The small ones come from levels of the height map which are
+// this much coarser than the pixels ask for; close to the camera, where a texel covers many pixels, that changes nothing.
+const float CHOP_BIAS = 1.8;
+
 uniform mat4 uViewProjection;
 uniform vec3 uEye;
 uniform vec3 uForward;
@@ -228,7 +232,7 @@ void main()
     // 1 where whole waves disappear in a pixel, which the steep front never does.
     float lost = smoothstep(1.0, 5.0, pixel.along) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level));
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vFlat)).xyz;
-    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat)).xyz, texture(uHeightMap, detailUvB(vFlat)).xyz);
+    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat), CHOP_BIAS).xyz, texture(uHeightMap, detailUvB(vFlat), CHOP_BIAS).xyz);
     vec2 travel = normalize(uWaves[0].xy);
     vec4 swell = visibleSwell(vFlat, travel, pixel);
     vec3 broad = swell.xyz + ripples + whirlpoolSurface(vFlat) + wallSurface(wall);
@@ -307,7 +311,9 @@ void main()
         // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
         // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * 0.55 * (1.0 - lost) * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
+        float dots = 0.55 * (1.0 - smoothstep(0.3, 1.6, pixel.along)); // far away, troughs are smaller than the dots
+        dots *= smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height));
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * dots));
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));

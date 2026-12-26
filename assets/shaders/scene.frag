@@ -276,7 +276,7 @@ vec3 inkGloss(vec3 n, vec3 v, float shadow)
     vec3 color = vec3(0.10, 0.030, 0.17) * smoothstep(0.30, 0.34, spot) + vec3(1.05, 0.86, 0.80) * smoothstep(0.955, 0.97, spot);
     float sun = max(dot(n, normalize(v + uSunDirection)), 0.0);
     color += vec3(1.0, 0.62, 0.36) * smoothstep(0.965, 0.975, sun) * shadow;
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float rim = rimOf(n, v);
     color += mix(vec3(0.42, 0.07, 0.30), vec3(1.0, 0.36, 0.16), shadow) * smoothstep(0.38, 0.44, rim) * smoothstep(-0.6, 0.0, n.y + 0.3) * 0.55;
     // Under dark clouds it glows all around, or nobody would see it fly.
     float dark = max(0.5 * uMood.x, uMood.y);

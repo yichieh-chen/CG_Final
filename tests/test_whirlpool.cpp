@@ -179,6 +179,31 @@ void testDash()
     CHECK(trip.vortex.grip() == 0.0f && trip.vortex.stage() == Stage::Closing);
 }
 
+// A round can be lost while the whirlpool holds the train, which stops then and must stay where it is.
+void testStop()
+{
+    World world = makeWorld("sea_loop", 24.0f);
+    BossLogic boss;
+    boss.start(world);
+    Player player{{0.0f, 60.0f, -180.0f}};
+    int stopped = 0;
+    for (int step = 0; step < 60 * 300 && stopped < 300; ++step) {
+        world.time += kDt;
+        const bool held = boss.vortex().grip() > 0.5f;
+        if (held)
+            world.train.boost = -world.train.cruiseSpeed;
+        if (held && world.train.speed() == 0.0f && ++stopped % 4 == 0)
+            world.train.nudge(world.track, 0.01f); // the arc length is rounded in another way at each place
+        world.train.update(world.track, kDt);
+        const float before = world.train.position();
+        const GameInput input = boss.phase() < 2 || boss.trackBroken() ? player.play(boss, step) : aimAt(player.eye, boss.home());
+        boss.update(world, input, 0.0f, kDt);
+        if (held)
+            CHECK(std::abs(std::remainder(world.train.position() - before, world.track.length())) < 0.5f);
+    }
+    CHECK(stopped >= 100);
+}
+
 struct Course {
     std::vector<Attack> attacks[3];
     int breaks = 0;
@@ -261,6 +286,7 @@ int main(int, char** argv)
     testHold();
     testHeart();
     testDash();
+    testStop();
     testCourse();
     return 0;
 }

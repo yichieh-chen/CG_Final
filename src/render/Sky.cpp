@@ -3,62 +3,129 @@
 #include "gfx/Mesh.h"
 #include "render/GlStateScope.h"
 
+#include <cmath>
+#include <utility>
+
 namespace {
-constexpr int kCubeSize = 1024;
+
+constexpr int kCubeSize = 512;
+constexpr int kSides = 6;
+
+Texture makeCube()
+{
+    Texture cube = Texture::emptyCube(kCubeSize, GL_RGBA16F);
+    cube.bind(0);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP); // makes room for the smaller levels
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    return cube;
 }
 
+} // namespace
+
 Sky::Sky()
-    : m_cube(Texture::emptyCube(kCubeSize, GL_RGBA16F)), m_bakeShader("fullscreen.vert", "sky_bake.frag"),
+    : m_cube(makeCube()), m_nextCube(makeCube()), m_bakeShader("fullscreen.vert", "sky_bake.frag"),
       m_drawShader("skybox.vert", "skybox.frag")
 {
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    glGenFramebuffers(2, m_framebuffers);
 }
 
-void Sky::bake(const glm::vec3& sunDirection)
+Sky::~Sky()
+{
+    glDeleteFramebuffers(2, m_framebuffers);
+}
+
+Sky::Moment Sky::momentOf(const FrameContext& frame)
+{
+    return {glm::normalize(frame.sunDirection), frame.dusk, frame.storm, frame.cloudsMove, frame.cloudsMove ? frame.time : 0.0f};
+}
+
+bool Sky::same(const Moment& a, const Moment& b)
+{
+    return a.sunDirection == b.sunDirection && a.dusk == b.dusk && a.storm == b.storm && a.cloudsMove == b.cloudsMove && a.cloudTime == b.cloudTime;
+}
+
+bool Sky::jumped(const Moment& a, const Moment& b)
+{
+    return a.sunDirection != b.sunDirection || a.cloudsMove != b.cloudsMove || std::abs(a.cloudTime - b.cloudTime) > 3.0f
+        || std::abs(a.dusk - b.dusk) + std::abs(a.storm - b.storm) > 0.3f;
+}
+
+void Sky::setUniforms(const Shader& shader, const Moment& moment, float flash, float pixelScale)
+{
+    shader.set("uSunDir", moment.sunDirection);
+    shader.set("uMood", glm::vec4(moment.dusk, moment.storm, flash, 0.0f));
+    shader.set("uCloudsMove", moment.cloudsMove ? 1 : 0);
+    shader.set("uCloudTime", moment.cloudTime);
+    shader.set("uPixelScale", pixelScale);
+}
+
+void Sky::drawSide(int side) const
 {
     // Right and up are the directions of growing s and t of each face, as the GL specification lays them out.
     struct Face {
         glm::vec3 forward, right, up;
     };
-    static const Face faces[6] = {
+    static const Face faces[kSides] = {
         {{1, 0, 0}, {0, 0, -1}, {0, -1, 0}}, {{-1, 0, 0}, {0, 0, 1}, {0, -1, 0}},
         {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}},   {{0, -1, 0}, {1, 0, 0}, {0, 0, -1}},
         {{0, 0, 1}, {1, 0, 0}, {0, -1, 0}},  {{0, 0, -1}, {-1, 0, 0}, {0, -1, 0}},
     };
-
-    m_sunDirection = glm::normalize(sunDirection);
+    const GLenum target = static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + side);
 
     const GlStateScope restore;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     glDisable(GL_CLIP_DISTANCE0);
-
-    GLuint framebuffer = 0;
-    glGenFramebuffers(1, &framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffers[0]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, m_nextCube.id(), 0);
     glViewport(0, 0, kCubeSize, kCubeSize);
     m_bakeShader.use();
-    m_bakeShader.set("uSunDir", m_sunDirection);
-    for (int i = 0; i < 6; ++i) {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i),
-                               m_cube.id(), 0);
-        m_bakeShader.set("uForward", faces[i].forward);
-        m_bakeShader.set("uRight", faces[i].right);
-        m_bakeShader.set("uUp", faces[i].up);
-        drawFullscreenTriangle();
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glDeleteFramebuffers(1, &framebuffer);
+    setUniforms(m_bakeShader, m_next, 0.0f, 0.1f); // so small that dots become a tone
+    m_bakeShader.set("uForward", faces[side].forward);
+    m_bakeShader.set("uRight", faces[side].right);
+    m_bakeShader.set("uUp", faces[side].up);
+    drawFullscreenTriangle();
 
     // Far waves bend the rays wildly from pixel to pixel; mipmaps turn that into a calm colour.
-    m_cube.bind(0);
-    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    // glGenerateMipmap() would do all six sides.
+    for (int level = 1; (kCubeSize >> level) > 0; ++level) {
+        const int from = kCubeSize >> (level - 1);
+        const int to = kCubeSize >> level;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffers[(level - 1) % 2]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_framebuffers[level % 2]);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, m_nextCube.id(), level);
+        glBlitFramebuffer(0, 0, from, from, 0, 0, to, to, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    }
 }
 
-void Sky::update(const FrameContext&)
+void Sky::showNext()
 {
+    std::swap(m_cube, m_nextCube);
+    m_shown = m_next;
+    m_side = 0;
+}
+
+void Sky::update(const FrameContext& frame)
+{
+    const Moment now = momentOf(frame);
+    if (same(now, m_shown) && m_side == 0)
+        return;
+    if (jumped(now, m_shown)) {
+        m_next = now;
+        for (int side = 0; side < kSides; ++side)
+            drawSide(side);
+        showNext();
+        return;
+    }
+    // Slow changes: all sides show the same moment, so there are no seams, and by the time that they
+    // are shown the clouds have moved by less than a texel.
+    if (m_side == 0)
+        m_next = now;
+    drawSide(m_side);
+    if (++m_side == kSides)
+        showNext();
 }
 
 void Sky::draw(const PassView& view, const FrameContext& frame) const
@@ -72,7 +139,6 @@ void Sky::draw(const PassView& view, const FrameContext& frame) const
 
     m_drawShader.use();
     m_drawShader.set("uInvViewProjection", glm::inverse(view.projection * glm::mat4(glm::mat3(view.view))));
-    m_drawShader.set("uSunDir", m_sunDirection);
-    m_drawShader.set("uMood", frame.mood());
+    setUniforms(m_drawShader, momentOf(frame), frame.flash, frame.pixelScale() * view.resolution);
     drawFullscreenTriangle();
 }

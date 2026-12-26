@@ -102,7 +102,6 @@ struct App::Scene {
 
     explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
     {
-        sky.bake(world.sunDirection);
         water.setSky(sky.cubemap());
         particles.onWaterHit = [this](const glm::vec3& p, float radius) {
             water.addDrop({p.x, p.z}, 1.2f, -2.0f * radius);

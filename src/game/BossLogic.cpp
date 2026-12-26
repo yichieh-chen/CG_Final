@@ -19,7 +19,7 @@ struct Phase {
     float inhale;         // its mouth fills with ink
     float spitPause;      // between two bombs
     float open;           // how long the weak spots stay open after the wave
-    float openAfterBombs; // when there is no track to mend at the same time
+    float openAfterBombs; // when there is no track to mend at the same time; also after a whirlpool
     float reaction;       // time that a train at its current speed gets before a new gap
 };
 constexpr Phase kPhases[] = {
@@ -37,6 +37,14 @@ constexpr float kRageTime = 1.8f;
 constexpr float kShortestStay = 10.0f; // seconds between coming up and diving again
 constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
+
+constexpr float kHeartPerHealth = 0.7f; // bullets for the heart of a whirlpool per health of the boss
+constexpr float kSearchTime = 5.0f;     // for a place where a whirlpool can open
+constexpr int kMostThrown = 3;          // bombs at a train that a whirlpool holds
+constexpr float kFirstThrow = 0.8f;     // seconds after it has been caught
+constexpr float kThrowPause = 1.7f;
+constexpr float kThrowFlight = 2.4f;
+constexpr float kBurstBonus = 1.0f;     // the weak spots stay open that much longer when the heart has burst
 
 constexpr float kBodyShare = 0.2f; // of the damage on a weak spot
 
@@ -147,8 +155,11 @@ BossLogic::Visit BossLogic::visit(int phase, Attack attack, float delay)
 {
     constexpr float kFlight = 2.8f; // about; until the last bomb is down or shot
     constexpr float kUseful = 4.5f; // of the rest; a longer view ahead finds no place that is good all the time
+    constexpr float kHeld = 4.0f;   // about; until the train is free again
     const Phase& p = kPhases[phase];
-    const float strike = attack == Attack::Wave ? p.telegraph + kSlamTime : p.inhale + p.spitPause * static_cast<float>(InkBombs::kSalvo) + kFlight;
+    const float strike = attack == Attack::Wave ? p.telegraph + kSlamTime
+                       : attack == Attack::Bombs ? p.inhale + p.spitPause * static_cast<float>(InkBombs::kSalvo) + kFlight
+                                                 : Vortex::kStirTime + Vortex::kOpenTime + kHeld;
     const float rest = delay + p.idle + strike;
     return {delay, rest, rest + kUseful};
 }
@@ -296,6 +307,7 @@ void BossLogic::stop(World& world)
     }
     m_wave.running = false;
     m_bombs.clear();
+    m_vortex.stop(world);
     m_dragging = m_hovering = m_holdUntilRelease = m_braking = false;
     m_state = State::Inactive;
 }
@@ -308,12 +320,22 @@ void BossLogic::enterState(State state)
 
 float BossLogic::telegraphTime() const
 {
-    return m_attack == Attack::Wave ? kPhases[m_phase].telegraph : kPhases[m_phase].inhale;
+    switch (m_attack) {
+    case Attack::Wave: return kPhases[m_phase].telegraph;
+    case Attack::Bombs: return kPhases[m_phase].inhale;
+    case Attack::Whirlpool: break;
+    }
+    return Vortex::kStirTime;
 }
 
 float BossLogic::strikeTime() const
 {
-    return m_attack == Attack::Wave ? kSlamTime : kPhases[m_phase].spitPause * static_cast<float>(InkBombs::kSalvo);
+    switch (m_attack) {
+    case Attack::Wave: return kSlamTime;
+    case Attack::Bombs: return kPhases[m_phase].spitPause * static_cast<float>(InkBombs::kSalvo);
+    case Attack::Whirlpool: break;
+    }
+    return Vortex::kLongest;
 }
 
 float BossLogic::stateProgress() const
@@ -365,6 +387,8 @@ std::optional<glm::vec3> BossLogic::focus() const
         return m_break.original.position;
     if (const std::optional<glm::vec3> point = hint())
         return point;
+    if (m_vortex.stage() == Vortex::Stage::Stirring || m_vortex.beating())
+        return glm::max(m_vortex.heart(), glm::vec3(-1e6f, 2.0f, -1e6f)); // still under water at first
     if (!m_bombs.flying().empty()) { // the view goes with them to the places where they come down
         glm::vec3 sum(0.0f);
         for (const InkBombs::Bomb& bomb : m_bombs.flying())
@@ -407,6 +431,14 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
         }
         break;
     case State::Telegraph: // rears up and trembles
+        if (m_attack == Attack::Whirlpool) { // its head begins to circle
+            lift = 3.0f;
+            reach = -3.0f + 2.5f * std::cos(3.0f * m_stateTime);
+            pitch = 0.12f + 0.10f * std::cos(3.0f * m_stateTime);
+            roll = 0.22f * std::sin(3.0f * m_stateTime);
+            rate = 5.0f;
+            break;
+        }
         lift = 4.5f;
         reach = m_attack == Attack::Bombs ? -9.0f : -5.0f;
         pitch = m_attack == Attack::Bombs ? -0.40f : -0.26f;
@@ -418,6 +450,13 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
             reach = -4.0f + 10.0f * m_recoil;
             pitch = -0.26f + 0.34f * m_recoil;
             rate = 14.0f;
+        } else if (m_attack == Attack::Whirlpool) { // stirs the sea, and spits at the train now and then
+            const float turn = 2.4f * m_stateTime;
+            lift = -1.5f;
+            reach = 2.0f * std::cos(turn) + 8.0f * m_recoil;
+            pitch = 0.08f + 0.10f * std::cos(turn) + 0.20f * m_recoil;
+            roll = 0.20f * std::sin(turn) * (1.0f - m_recoil);
+            rate = 6.0f + 8.0f * m_recoil;
         } else { // throws its whole weight at the train
             lift = -10.0f;
             reach = 9.0f;
@@ -625,7 +664,6 @@ bool BossLogic::dragPoint(World& world, const GameInput& input)
 // is and however fast the train.
 void BossLogic::slowTrain(World& world, float dt)
 {
-    m_braking = false;
     const float length = world.track.length();
     if (m_slowFor > 0.0f) {
         const float left = wrap(world.gapBegin - kNose - m_trainPosition, length);
@@ -645,15 +683,48 @@ bool BossLogic::trainInGap(const World& world) const
     return wrap(world.train.position() + kNose - world.gapBegin, length) < wrap(world.gapEnd - world.gapBegin, length);
 }
 
-// They take turns, also from one phase to the next.
-BossLogic::Attack BossLogic::nextAttack() const
+// Every phase opens with the attack that is new in it, and none comes twice in a row but the wave of the first.
+void BossLogic::planNext()
 {
-    return m_phase > 0 && m_attack == Attack::Wave ? Attack::Bombs : Attack::Wave;
+    constexpr float kOftenest = 0.7f;
+    if (m_attacks == 0) {
+        m_next = static_cast<Attack>(m_phase);
+    } else if (m_phase < kPhaseCount - 1) {
+        m_next = m_phase == 1 && m_attack == Attack::Wave ? Attack::Bombs : Attack::Wave;
+    } else {
+        // Mostly the one that has not been seen for longest.
+        const std::array<Attack, 3> all{Attack::Wave, Attack::Bombs, Attack::Whirlpool};
+        const auto oldest = std::find_if(all.begin(), all.end(), [this](Attack a) { return a != m_attack && a != m_before; });
+        m_next = m_before == m_attack || m_random.uniform() < kOftenest ? *oldest : m_before;
+    }
+}
+
+bool BossLogic::canAttack(const World& world, float dt)
+{
+    if (m_next != Attack::Whirlpool)
+        return true;
+    m_searchFor += dt;
+    m_searchIn -= dt;
+    if (m_searchIn > 0.0f)
+        return false;
+    m_searchIn = 0.2f;
+    m_vortexPlace = Vortex::findPlace(world, m_home, Vortex::kStirTime + Vortex::kOpenTime);
+    if (!m_vortexPlace && m_searchFor > kSearchTime) {
+        m_next = m_attack == Attack::Wave ? Attack::Bombs : Attack::Wave;
+        return true;
+    }
+    return m_vortexPlace.has_value();
 }
 
 void BossLogic::announce(const World& world)
 {
-    m_attack = nextAttack();
+    m_before = m_attack;
+    m_attack = m_next;
+    m_searchFor = m_searchIn = 0.0f;
+    if (m_attack == Attack::Whirlpool) {
+        m_thrown = 0;
+        m_vortex.stir(*m_vortexPlace, static_cast<int>(std::lround(kHeartPerHealth * m_fullHealth)));
+    }
     if (m_attack == Attack::Wave) {
         const float expected = telegraphTime() + kSlamTime + 0.7f * kMaxWaveTime;
         m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
@@ -667,7 +738,28 @@ void BossLogic::beginRest(float open)
     ++m_attacks;
     m_moved = false;
     m_openLeft = open;
+    planNext();
     enterState(State::Recover);
+}
+
+// It throws bombs at the train, which cannot get out of their way until it is free.
+void BossLogic::holdTrain(const World& world)
+{
+    if (!m_vortex.there() || m_vortex.stage() == Vortex::Stage::Closing) {
+        if (m_bombs.flying().empty())
+            beginRest(kPhases[m_phase].openAfterBombs + (m_vortex.health() > 0.0f ? 0.0f : kBurstBonus));
+        return;
+    }
+    if (m_thrown == kMostThrown || m_vortex.grip() < 0.6f || m_vortex.heldFor() < kFirstThrow + kThrowPause * static_cast<float>(m_thrown))
+        return;
+    constexpr std::array<int, kMostThrown> kCars{2, 1, 2}; // not the one with the gun, whose view a ring would block
+    Train train = world.train;
+    train.nudge(world.track, m_vortex.creep() * train.speed() * kThrowFlight);
+    const glm::mat4 car = train.carPose(world.track, kCars[static_cast<size_t>(m_thrown)] % train.carCount()).body;
+    const glm::vec3 up(car[1]);
+    m_bombs.throwAt(mouth(), {glm::vec3(car[3]) + 1.2f * up, up, true}, kThrowFlight);
+    m_recoil = 1.0f;
+    ++m_thrown;
 }
 
 BossLogic::Events BossLogic::update(World& world, const GameInput& input, float swell, float dt)
@@ -681,6 +773,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
     m_openLeft = std::max(m_openLeft - dt, 0.0f);
     m_rage = std::max(m_rage - dt, 0.0f);
     m_recoil = std::max(m_recoil - 5.0f * dt, 0.0f);
+    m_braking = false;
     if (!input.fire)
         m_holdUntilRelease = false;
 
@@ -691,6 +784,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         m_wave.running = false;
         m_bombs.burstAll();
+        m_vortex.close();
         enterState(State::Dying);
         events.died = true;
     }
@@ -698,6 +792,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         m_phaseLost = false;
         ++m_phase;
         m_attacks = 0;
+        planNext();
         m_openLeft = 0.0f;
         m_rage = kRageTime;
         events.newPhase = events.roar = true;
@@ -718,7 +813,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         if (timeToMove(world, dt)) {
             dive();
             events.dived = true;
-        } else if (!m_break.active && !m_wave.running) {
+        } else if (!m_break.active && !m_wave.running && canAttack(world, dt)) {
             events.roar = true;
             announce(world);
         }
@@ -741,6 +836,8 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
                 events.slam = true;
                 beginRest(kPhases[m_phase].open);
             }
+        } else if (m_attack == Attack::Whirlpool) {
+            holdTrain(world);
         } else if (m_bombs.toSpit() > 0) {
             if (m_stateTime >= kPhases[m_phase].spitPause * static_cast<float>(InkBombs::kSalvo - m_bombs.toSpit())) {
                 m_bombs.spit(mouth());
@@ -801,6 +898,8 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
             events.trainFell = true;
         }
     }
+    events.whirlpool = m_vortex.update(world, m_covered, dt);
+    m_braking = m_braking || m_vortex.grip() > 0.2f;
     m_trainPosition = world.train.position();
     events.bombs = m_bombs.update(world, dt);
     moveHead(world, swell, dt);
@@ -814,6 +913,11 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
     const InkBombs::Hit bomb = m_bombs.hit(position, radius);
     if (bomb != InkBombs::Hit::Miss)
         return bomb == InkBombs::Hit::Burst ? Hit::BombBurst : Hit::Bomb;
+    const Vortex::Hit heart = m_vortex.hit(position, radius);
+    if (heart == Vortex::Hit::Burst)
+        m_bombs.burstAll();
+    if (heart != Vortex::Hit::Miss)
+        return heart == Vortex::Hit::Burst ? Hit::HeartBurst : Hit::Heart;
     const glm::vec3 p(glm::inverse(headTransform()) * glm::vec4(position, 1.0f));
     const glm::vec3 mirrored(std::abs(p.x), p.y, p.z);
     const bool onWeakSpot = glm::distance(mirrored, kEye) < 3.8f + radius || glm::distance(p, kMouth) < 6.5f + radius;

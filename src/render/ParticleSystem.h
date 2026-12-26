@@ -22,6 +22,14 @@ public:
     // Called from update() for each drop of splash() that falls back to y = 0. May emit particles.
     std::function<void(const glm::vec3& position, float dropRadius)> onWaterHit;
 
+    // A whirl in the air, which carries steam and spray around, inwards and down.
+    struct Whirl {
+        glm::vec3 center{0.0f};
+        float reach = 0.0f; // 0 = there is none
+        float speed = 0.0f; // units per second, near the middle
+    };
+    Whirl whirl;
+
     void steamPuff(const glm::vec3& position, const glm::vec3& velocity, float size);
     void splash(const glm::vec3& position, float size); // size is about the height of the column / 6
     void spray(const glm::vec3& position, const glm::vec3& velocity, int count); // drops from something wet
@@ -29,6 +37,7 @@ public:
     void trail(const glm::vec3& position, float size); // a red-hot blob; many of them make the tail of a comet
     void explosion(const glm::vec3& position, float size);
     void sparks(const glm::vec3& position, const glm::vec3& direction, int count);
+    void streak(const glm::vec3& from, const glm::vec3& to, float seconds); // a thin pale line that flies there
     // Square chips from a body that breaks into pixels; call every step with a small count.
     void shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color, float chipSize = 1.0f);
 
@@ -67,6 +76,7 @@ private:
     Particle* spawn(Kind kind); // null when full
     float random(float lo, float hi);
     glm::vec3 randomInSphere();
+    void carry(Particle& p, float dt) const; // by the whirl
     static GpuParticle toGpu(const Particle& p);
 
     Shader m_shader;

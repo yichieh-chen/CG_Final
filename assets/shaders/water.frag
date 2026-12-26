@@ -2,6 +2,7 @@
 #include "style.glsl"
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
+#include "whirlpool_color.glsl"
 #include "water_wall.glsl"
 #include "storm_sea.glsl"
 #include "beam.glsl"
@@ -222,6 +223,7 @@ void main()
     vec3 ray = toPoint / distanceToEye;
     Footprint pixel = footprint(ray, distanceToEye);
     Wall wall = wallAt(vFlat);
+    mat2 perPixel = mat2(dFdx(vFlat), dFdy(vFlat));
     // 1 where whole waves disappear in a pixel, which the steep front never does.
     float lost = smoothstep(1.0, 5.0, pixel.along) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level));
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vFlat)).xyz;
@@ -338,7 +340,7 @@ void main()
         // The steep front would stretch the rings of the rain.
         foam = max(foam, rainRings(vFlat, distanceToEye) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level)));
         color = mix(color, FOAM_COLOR, foam);
-        color = whirlpoolColor(color, vFlat);
+        color = whirlpoolColor(color, vFlat, perPixel, lean);
 
         if (lost > 0.0) {
             // Where the waves are too small to be drawn, a few long strokes stand for them.

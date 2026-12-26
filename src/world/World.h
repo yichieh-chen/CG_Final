@@ -24,6 +24,7 @@ enum class ModelId {
     BossHead, BossJaw, BossEye, BossPupil, BossLid, BossBrow, TargetRing,
     Treasure, RepairKit, SpreadShot, DoubleScore, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker,
     Buoy, Sailboat,
+    VortexHeart, WaterSpout, Barrel, Planks, Lifebuoy,
     Count
 };
 

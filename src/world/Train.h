@@ -23,6 +23,7 @@ public:
     bool usePhysics = false;   // energy conservation with friction and a chain lift; always by arc length
     float cruiseSpeed = 25.0f; // units per second without physics; chain speed with it
     float boost = 0.0f;        // extra speed from gameplay, negative to brake
+    float lean = 0.0f;         // radians that the cars tip over the right rail, or the left one below 0
 
     int carCount() const { return m_carCount; }
     void setCarCount(int count); // clamped to 1..8

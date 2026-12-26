@@ -200,6 +200,11 @@ struct BossParts { // transforms in the coordinates of the head; the second eye 
 };
 BossParts bossParts(const BossPose& pose);
 MeshData targetRing();                             // where a bomb will land: radius 1, lies in the plane y = 0
+MeshData vortexHeart();                            // about 8 units tall, faces +Z, origin in its middle
+MeshData waterSpout();                             // from y = 0 to 1, to be stretched; turns around Y
+MeshData barrel();                                 // flotsam, waterline at y = 0
+MeshData planks();
+MeshData lifebuoy();
 MeshData treasure();                               // stands on y = 0
 MeshData buoy();                                   // waterline at y = 0
 MeshData sailboat();                               // waterline at y = 0

@@ -1041,6 +1041,9 @@ void App::updateAudio()
     const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
+    const Whirlpool& whirlpool = s.water.whirlpool;
+    const float away = glm::distance(view.eye, glm::vec3(whirlpool.center.x, 0.0f, whirlpool.center.y));
+    s.audio.setWhirlpool(m_playing && s.game.paused() ? 0.0f : whirlpool.strength * std::min(100.0f / (away + 1.0f), 1.0f));
     if (s.storm.thunder())
         s.audio.playAt(Sound::Thunder, *s.storm.thunder(), 1.4f); // its rolling has to pass the music
 }

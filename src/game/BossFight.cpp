@@ -4,6 +4,7 @@
 #include "game/BombView.h"
 #include "game/InkDrops.h"
 #include "game/Turret.h"
+#include "game/VortexView.h"
 #include "render/ParticleSystem.h"
 #include "render/Water.h"
 #include "render/WaterSim.h"
@@ -117,11 +118,14 @@ void BossFight::stop(GameContext& context)
         return;
     m_logic.stop(context.world);
     m_tentacles.clear();
+    vortexview::clear(context);
     World& world = context.world;
     world.dynamicMeshes.clear();
-    world.props.erase(std::remove_if(world.props.begin(), world.props.end(),
-                                     [](const Prop& p) { return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || p.model == ModelId::Marker; }),
-                      world.props.end());
+    const auto mine = [](const Prop& p) {
+        return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || (p.model >= ModelId::VortexHeart && p.model <= ModelId::Lifebuoy)
+            || p.model == ModelId::Marker;
+    };
+    world.props.erase(std::remove_if(world.props.begin(), world.props.end(), mine), world.props.end());
 }
 
 BossFight::StepResult BossFight::update(GameContext& context, const GameInput& input, float dt)
@@ -151,7 +155,8 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
 
     m_flash = std::max(m_flash - 5.0f * dt, 0.0f);
     m_hurtSoundIn -= dt;
-    m_face.update(m_logic, events, Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body), dt);
+    const glm::vec3 gun = Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body);
+    m_face.update(m_logic, events, gun, dt);
     m_eyesOpen = m_face.eyesOpen();
     moveTentacles(context, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
@@ -164,6 +169,7 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
     }
     bombview::emitTrails(context, m_logic.bombs(), dt);
+    vortexview::show(context, m_logic.vortex(), gun, dt);
     addHead(world);
     bombview::addTargetRings(context, m_logic.bombs());
     if (m_logic.trackBroken())
@@ -230,7 +236,10 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
     }
     if (events.died)
         audio.playAt(Sound::MonsterDown, home, 1.5f);
+    if (m_logic.state() == State::Telegraph && m_logic.stateTime() == 0.0f && m_logic.attack() == BossLogic::Attack::Whirlpool)
+        audio.playAt(Sound::Whirlpool, onWater(m_logic.vortex().place().center));
     bombview::playEvents(context, events.bombs);
+    vortexview::playEvents(context, m_logic.vortex(), events.whirlpool);
 }
 
 // Foam where the sea is stirred up; pixels that break off while the boss dissolves.
@@ -399,7 +408,8 @@ void BossFight::moveTentacles(GameContext& context, float dt)
 {
     const State state = m_logic.state();
     const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
-    if (state == State::Telegraph || state == State::Strike)
+    const bool whirlpool = m_logic.attack() == BossLogic::Attack::Whirlpool;
+    if (state == State::Telegraph || (state == State::Strike && !whirlpool))
         context.world.weather.holdLightning(0.3f); // the arms and the mouth must be seen
     if (state != State::Telegraph)
         m_aimed = false;
@@ -454,6 +464,12 @@ void BossFight::moveTentacles(GameContext& context, float dt)
             }
             break;
         default: break;
+        }
+        if (whirlpool && (state == State::Telegraph || state == State::Strike)) { // the arms stir the sea
+            const float turn = 2.6f * m_logic.stateTime() + 1.1f * static_cast<float>(i);
+            direction += 0.4f * std::sin(turn);
+            pose = {1.0f, 0.45f + 0.22f * std::cos(turn), 0.95f, 0.8f, 0.15f};
+            rate = 4.5f;
         }
         if (front)
             updateStrike(context, i, dt, pose, direction, rate);
@@ -547,6 +563,12 @@ int BossFight::hit(GameContext& context, const glm::vec3& position, float radius
         context.particles.explosion(position, 2.3f);
         context.audio.playAt(Sound::Explosion, position, 0.6f);
         return 100;
+    case BossLogic::Hit::Heart:
+        vortexview::hurt(context, position);
+        return 10;
+    case BossLogic::Hit::HeartBurst:
+        vortexview::burst(context, m_logic.vortex());
+        return 500;
     case BossLogic::Hit::Body:
     case BossLogic::Hit::WeakSpot:
         break;

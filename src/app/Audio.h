@@ -40,6 +40,7 @@ public:
     void setTrain(const glm::vec3& position, float speed);
     void setSea(float level);                                          // 0..1
     void setRain(float level);                                         // 0..1
+    void setWhirlpool(float level);                                    // 0..1
     enum class Music { None, Calm, Battle, Boss };
     void setMusic(Music music);                                        // crossfades
 

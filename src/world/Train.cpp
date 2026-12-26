@@ -1,5 +1,7 @@
 #include "world/Train.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -86,6 +88,15 @@ CarFrames carFrames(const Track& track, float headS, int car)
     c.body = orient(0.5f * (c.front.position + c.rear.position), c.front.position - c.rear.position,
                     c.front.up + c.rear.up, c.rear);
     return c;
+}
+
+glm::mat4 tipped(const Frame& frame, float lean)
+{
+    if (lean == 0.0f)
+        return frame.matrix();
+    constexpr float kRail = 2.5f; // from the middle of the track
+    const glm::vec3 rail(std::copysign(kRail, lean), 0.0f, 0.0f);
+    return glm::translate(glm::rotate(glm::translate(frame.matrix(), rail), -lean, glm::vec3(0.0f, 0.0f, 1.0f)), -rail);
 }
 
 } // namespace
@@ -204,10 +215,10 @@ TrainCarPose Train::carPose(const Track& track, int car) const
 {
     const CarFrames c = carFrames(track, m_s, car);
     TrainCarPose pose;
-    pose.body = c.body.matrix();
-    pose.frontBogie = c.front.matrix();
-    pose.rearBogie = c.rear.matrix();
-    pose.center = c.body.position + 3.5f * c.body.up;
+    pose.body = tipped(c.body, lean);
+    pose.frontBogie = tipped(c.front, lean);
+    pose.rearBogie = tipped(c.rear, lean);
+    pose.center = glm::vec3(pose.body * glm::vec4(0.0f, 3.5f, 0.0f, 1.0f));
     pose.frontRolled = m_rolled + static_cast<double>(c.frontS - m_s);
     pose.rearRolled = m_rolled + static_cast<double>(c.rearS - m_s);
     return pose;

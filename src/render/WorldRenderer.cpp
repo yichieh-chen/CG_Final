@@ -118,6 +118,11 @@ WorldRenderer::WorldRenderer(const World& world)
     model(ModelId::BossLid) = Mesh(models::bossLid());
     model(ModelId::BossBrow) = Mesh(models::bossBrow());
     model(ModelId::TargetRing) = Mesh(models::targetRing());
+    model(ModelId::VortexHeart) = Mesh(models::vortexHeart());
+    model(ModelId::WaterSpout) = Mesh(models::waterSpout());
+    model(ModelId::Barrel) = Mesh(models::barrel());
+    model(ModelId::Planks) = Mesh(models::planks());
+    model(ModelId::Lifebuoy) = Mesh(models::lifebuoy());
 
     buildSites(world);
 }

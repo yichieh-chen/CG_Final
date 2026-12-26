@@ -16,7 +16,7 @@ constexpr float kSpacing = 20.0f;
 constexpr float kScale[] = {1.0f, 0.42f, 4.0f};
 constexpr float kLift[] = {3.7f, 4.2f, 8.0f};
 constexpr float kTop[] = {12.5f, 17.0f, 7.0f}; // above the lifted origin
-constexpr float kMiddle[] = {7.5f, 10.2f, 8.0f};     // above the stand
+constexpr float kMiddle[] = {7.5f, 10.2f, 8.0f}; // above the stand
 const glm::vec3 kChipColor[] = {{0.27f, 0.08f, 0.55f}, {0.45f, 0.08f, 0.30f}, {0.95f, 0.16f, 0.09f}};
 
 // The same speed as in the game, then a pause and the way back.

@@ -22,7 +22,7 @@ constexpr float kLastRow = 46.0f;
 constexpr float kAttackRow = 42.0f;
 constexpr float kAttackDelay = 0.24f;
 constexpr float kAttackGravity = 16.0f;
-constexpr float kAttackReach = 135.0f;
+constexpr float kAttackReach = 135.0f; // from farther away they do not try
 constexpr float kPatience = 8.0f;      // seconds without a good place before they leave
 constexpr float kArea = 185.0f;        // that has ripples
 

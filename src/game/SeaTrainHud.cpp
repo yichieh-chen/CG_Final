@@ -360,14 +360,7 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
             std::snprintf(buffer, sizeof(buffer), "MONSTERS BEATEN  %d", rules.monstersBeaten());
         c.text(middle, 18.0f * u, 28.0f * u, kPaper, buffer, Canvas::Align::Center);
     }
-    float y = 72.0f * u;
-    for (const FishSchool& school : rules.schools()) {
-        if (!school.coming())
-            continue;
-        for (int i = 0; i < FishSchool::kFish; ++i)
-            c.fish(ImVec2(middle + (static_cast<float>(i) - 0.5f * static_cast<float>(FishSchool::kFish - 1)) * 40.0f * u, y), 13.0f * u, i < school.shot() ? kDark : kTeal);
-        y += 34.0f * u;
-    }
+    drawSchools(c, rules);
 
     if (rules.roundTime() < 14.0f) {
         const float alpha = std::min(14.0f - rules.roundTime(), 1.0f);
@@ -416,6 +409,20 @@ void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
     std::snprintf(title, sizeof(title), "ACT %d   %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
     c.text(middle + offset, y + 10.0f * u, 54.0f * u, kPaper, title, Canvas::Align::Center, alpha);
     c.text(middle + offset, y + 69.0f * u, 24.0f * u, kPaper, actAdvice(rules).c_str(), Canvas::Align::Center, alpha);
+}
+
+// Six small fish for each school that has come; those that have been shot are dark.
+void SeaTrainHud::drawSchools(const Canvas& c, const SeaTrainRules& rules) const
+{
+    constexpr float kFirst = -0.5f * static_cast<float>(FishSchool::kFish - 1);
+    float y = 72.0f * c.u;
+    for (const FishSchool& school : rules.schools()) {
+        if (!school.coming())
+            continue;
+        for (int i = 0; i < FishSchool::kFish; ++i)
+            c.fish(ImVec2(0.5f * c.width + (kFirst + static_cast<float>(i)) * 40.0f * c.u, y), 13.0f * c.u, i < school.shot() ? kDark : kTeal);
+        y += 34.0f * c.u;
+    }
 }
 
 void SeaTrainHud::drawCallout(const Canvas& c, const State& state) const

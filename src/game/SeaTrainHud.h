@@ -61,6 +61,7 @@ private:
     void drawPopups(const Canvas& c, const State& state) const;
     void drawStatus(const Canvas& c, const State& state) const;
     void drawBanner(const Canvas& c, const State& state) const;
+    void drawSchools(const Canvas& c, const SeaTrainRules& rules) const;
     void drawCallout(const Canvas& c, const State& state) const;
     void drawCrosshair(const Canvas& c, const State& state) const;
     Action drawTitle(const Canvas& c, const State& state, Difficulty& difficulty) const;

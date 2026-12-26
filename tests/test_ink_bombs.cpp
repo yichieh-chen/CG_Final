@@ -113,7 +113,7 @@ void testArc()
         CHECK(std::abs(landed - 2.7f) < 2.0f * kDt);
         CHECK(glm::distance(last, target) < 1.5f); // one step before
         CHECK(top > std::max(from.y, target.y) + 5.0f);
-        CHECK(bombs.remains().size() == 1 && bombs.remains().front().stain);
+        CHECK(bombs.remains().size() == 1 && bombs.remains().front().kind == InkBombs::Remains::Kind::Stain);
         for (float t = 0.0f; t < InkBombs::kStainTime + 0.1f; t += kDt)
             bombs.update(world, kDt);
         CHECK(bombs.remains().empty());

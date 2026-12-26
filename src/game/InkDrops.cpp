@@ -113,6 +113,23 @@ void addStain(std::vector<Metaball>& balls, const InkBombs::Remains& stain)
     }
 }
 
+// Hangs on a car, creeps down its sides and drips off.
+void addSplat(std::vector<Metaball>& balls, const InkBombs::Remains& splat)
+{
+    constexpr int kDrips = 6;
+    const float t = splat.age / InkBombs::kSplatTime;
+    const float flung = 1.0f - std::exp(-9.0f * splat.age);
+    const float size = std::sqrt(1.0f - t);
+    balls.push_back({splat.position, 1.9f * size});
+    for (int i = 0; i < kDrips; ++i) {
+        const float f = static_cast<float>(i);
+        const float a = f * glm::two_pi<float>() / static_cast<float>(kDrips) + 0.4f;
+        const float away = flung * (2.0f + 0.5f * std::sin(2.3f * f));
+        const float fallen = (1.1f + 0.45f * std::sin(4.1f * f)) * splat.age;
+        balls.push_back({splat.position + glm::vec3(away * std::cos(a), 0.3f - fallen, away * std::sin(a)), (0.95f + 0.2f * std::sin(3.0f * f)) * size});
+    }
+}
+
 } // namespace
 
 void addBombs(std::vector<Metaball>& balls, const InkBombs& bombs)
@@ -120,10 +137,11 @@ void addBombs(std::vector<Metaball>& balls, const InkBombs& bombs)
     for (const InkBombs::Bomb& bomb : bombs.flying())
         addBomb(balls, bomb);
     for (const InkBombs::Remains& remains : bombs.remains()) {
-        if (remains.stain)
-            addStain(balls, remains);
-        else
-            addBurst(balls, remains);
+        switch (remains.kind) {
+        case InkBombs::Remains::Kind::Burst: addBurst(balls, remains); break;
+        case InkBombs::Remains::Kind::Stain: addStain(balls, remains); break;
+        case InkBombs::Remains::Kind::Splat: addSplat(balls, remains); break;
+        }
     }
 }
 

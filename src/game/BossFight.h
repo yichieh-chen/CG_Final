@@ -73,6 +73,7 @@ private:
     bool m_aimed = false; // for this attack
     glm::vec3 m_tentacleHome{0.0f}; // where the boss was when they grew
     float m_effectTimer = 0.0f;
+    float m_trailIn = 0.0f; // until the flying bombs lose the next drops
     float m_flash = 0.0f;    // after a hit
     float m_hurtSoundIn = 0.0f; // bullets hit faster than it can cry out
     float m_eyesOpen = 0.0f; // share of the irises that can be seen

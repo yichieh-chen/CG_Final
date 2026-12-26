@@ -9,7 +9,8 @@ namespace {
 constexpr float kGravity = 20.0f; // for high arcs: 18 to 27 units above the straight line
 constexpr float kShortestFlight = 2.7f;
 constexpr float kFlightStep = 0.12f; // each one of a salvo flies a little longer than the one before
-constexpr float kCarReach = 3.0f + InkBombs::kRadius;
+constexpr float kCarRadius = 3.0f;
+constexpr float kCarReach = 5.0f; // from its axis to a bomb: a little less than what the picture shows
 
 constexpr size_t kPairs = InkBombs::kSalvo / 2; // one for a car and one for the sea beside it
 // In this order there is time both to fall behind all of them and to dash past them.
@@ -22,11 +23,11 @@ constexpr float flightTime(int number)
     return kShortestFlight + kFlightStep * static_cast<float>(number);
 }
 
-float segmentDistance(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b)
+// The nearest point on the axis of a car.
+glm::vec3 nearestOn(const TrainCarPose& car, const glm::vec3& p)
 {
-    const glm::vec3 ab = b - a;
-    const float t = glm::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-    return glm::distance(p, a + t * ab);
+    const glm::vec3 along(car.body[2]);
+    return car.center + glm::clamp(glm::dot(p - car.center, along), -4.0f, 4.0f) * along;
 }
 
 bool openWater(const World& world, const glm::vec2& p)
@@ -98,15 +99,19 @@ void InkBombs::throwAt(const glm::vec3& from, const Place& place, float flight)
     m_events.push_back({Event::Type::Spat, from});
 }
 
-void InkBombs::burst(const Bomb& bomb)
+void InkBombs::leave(Remains::Kind kind, const glm::vec3& position, const glm::vec3& velocity)
 {
-    m_remains.push_back({bomb.motion.position, 0.35f * bomb.motion.velocity, false, 0.0f});
+    Remains remains;
+    remains.kind = kind;
+    remains.position = position;
+    remains.velocity = velocity;
+    m_remains.push_back(remains);
 }
 
 void InkBombs::burstAll()
 {
     for (const Bomb& bomb : m_bombs)
-        burst(bomb);
+        leave(Remains::Kind::Burst, bomb.motion.position, 0.35f * bomb.motion.velocity);
     m_bombs.clear();
 }
 
@@ -114,15 +119,19 @@ std::vector<InkBombs::Event> InkBombs::update(const World& world, float dt)
 {
     std::vector<Event> events;
     events.swap(m_events);
-    for (Remains& r : m_remains)
-        r.age += dt;
-    m_remains.erase(std::remove_if(m_remains.begin(), m_remains.end(), [](const Remains& r) { return r.age > (r.stain ? kStainTime : kBurstTime); }), m_remains.end());
-    if (m_bombs.empty())
+    if (m_bombs.empty() && m_remains.empty())
         return events;
 
     std::vector<TrainCarPose> cars;
     for (int car = 0; car < world.train.carCount(); ++car)
         cars.push_back(world.train.carPose(world.track, car));
+    for (Remains& r : m_remains) {
+        r.age += dt;
+        if (r.kind == Remains::Kind::Splat && r.car < world.train.carCount())
+            r.position = glm::vec3(cars[static_cast<size_t>(r.car)].body * glm::vec4(r.onCar, 1.0f));
+    }
+    m_remains.erase(std::remove_if(m_remains.begin(), m_remains.end(), [](const Remains& r) { return r.age > r.life(); }), m_remains.end());
+
     for (size_t i = 0; i < m_bombs.size();) {
         Bomb& bomb = m_bombs[i];
         bomb.age += dt;
@@ -130,23 +139,24 @@ std::vector<InkBombs::Event> InkBombs::update(const World& world, float dt)
         bomb.motion.position = bomb.motion.at(dt);
         bomb.motion.velocity.y -= bomb.motion.gravity * dt;
         const glm::vec3& p = bomb.motion.position;
-        const bool hitsTrain = glm::distance(p, bomb.target.position) < kRingRadius && std::any_of(cars.begin(), cars.end(), [&](const TrainCarPose& car) {
-            const glm::vec3 half = 4.0f * glm::vec3(car.body[2]);
-            return segmentDistance(p, car.center - half, car.center + half) < kCarReach;
+        const glm::vec3& target = bomb.target.position;
+        const auto hit = std::find_if(cars.begin(), cars.end(), [&](const TrainCarPose& car) {
+            return glm::distance(p, target) < kRingRadius && glm::distance(p, nearestOn(car, p)) < kCarReach;
         });
-        if (!hitsTrain && bomb.age < bomb.flight) {
+        if (hit == cars.end() && bomb.age < bomb.flight) {
             ++i;
             continue;
         }
-        if (hitsTrain) {
+        if (hit != cars.end()) {
             events.push_back({Event::Type::HitTrain, p});
-            burst(bomb);
-        } else if (bomb.target.onTrack) {
-            events.push_back({Event::Type::HitRails, bomb.target.position});
-            burst(bomb);
+            leave(Remains::Kind::Burst, p);
+            const glm::vec3 axis = nearestOn(*hit, p);
+            leave(Remains::Kind::Splat, axis + kCarRadius * glm::normalize(p - axis + glm::vec3(0.0f, 0.01f, 0.0f)));
+            m_remains.back().car = static_cast<int>(hit - cars.begin());
+            m_remains.back().onCar = glm::vec3(glm::inverse(hit->body) * glm::vec4(m_remains.back().position, 1.0f));
         } else {
-            events.push_back({Event::Type::Splashed, bomb.target.position});
-            m_remains.push_back({bomb.target.position, glm::vec3(0.0f), true, 0.0f});
+            events.push_back({bomb.target.onTrack ? Event::Type::HitRails : Event::Type::Splashed, target});
+            leave(bomb.target.onTrack ? Remains::Kind::Burst : Remains::Kind::Stain, target);
         }
         m_bombs.erase(m_bombs.begin() + static_cast<std::ptrdiff_t>(i));
     }
@@ -162,7 +172,7 @@ InkBombs::Hit InkBombs::hit(const glm::vec3& position, float radius)
         bomb.flash = 1.0f;
         if (--bomb.health > 0)
             return Hit::Damaged;
-        burst(bomb);
+        leave(Remains::Kind::Burst, bomb.motion.position, 0.35f * bomb.motion.velocity);
         m_bombs.erase(m_bombs.begin() + static_cast<std::ptrdiff_t>(i));
         return Hit::Burst;
     }

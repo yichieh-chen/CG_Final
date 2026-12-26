@@ -165,6 +165,12 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
         for (const float side : {-2.5f, 2.5f})
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
     }
+    m_trailIn -= dt;
+    if (m_trailIn <= 0.0f) {
+        m_trailIn = 0.04f;
+        for (const InkBombs::Bomb& bomb : bombs())
+            context.particles.shatter(bomb.motion.at(-0.1f), 1.0f, 1, kInkColor);
+    }
     addHead(world);
     addTargetRings(world, context.water.settings);
     if (m_logic.trackBroken())
@@ -542,7 +548,7 @@ void BossFight::addTargetRings(World& world, const WaterSettings& water)
         const glm::mat4 place(glm::vec4(x, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::cross(x, up), 0.0f), glm::vec4(center, 1.0f));
         const float radius = kRingRadius * (1.0f + 0.7f * std::exp(-12.0f * bomb.age)); // drops into its place
         const float left = bomb.flight - bomb.age;
-        const float blink = left < 0.7f ? 1.0f + 0.8f * std::sin(38.0f * bomb.age) : 1.0f;
+        const float blink = left < 0.7f ? 1.5f + 0.7f * std::sin(38.0f * bomb.age) : 1.0f;
         add(world, ModelId::TargetRing, glm::scale(place, glm::vec3(radius)), glm::vec4(kDangerGlow * blink, 0.0f), true);
         const float fill = std::max(0.84f * radius * bomb.progress(), 0.8f);
         add(world, ModelId::Marker, glm::scale(place, glm::vec3(fill, 0.35f, fill)), glm::vec4(kFillGlow * blink, 0.0f), true);
@@ -599,8 +605,8 @@ int BossFight::hit(GameContext& context, const glm::vec3& position, float radius
         context.particles.shatter(position, 1.2f, 8, kInkColor);
         return 10;
     case BossLogic::Hit::BombBurst:
-        context.particles.shatter(position, 2.4f, 40, kInkColor);
-        context.particles.explosion(position, 1.6f);
+        context.particles.shatter(position, 3.2f, 44, kInkColor);
+        context.particles.explosion(position, 2.3f);
         context.audio.playAt(Sound::Explosion, position, 0.6f);
         return 100;
     case BossLogic::Hit::Body:

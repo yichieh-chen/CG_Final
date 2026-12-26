@@ -958,6 +958,7 @@ void App::updateEditMode(float dt)
     m_post.dashStrength += ((m_dashing ? 1.0f : 0.0f) - m_post.dashStrength) * std::min(6.0f * dt, 1.0f);
     world.train.update(world.track, dt);
     world.flock.update(world, dt);
+    updateBoats(dt);
     m_scene->gpuTimer.begin(FramePass::Ripples);
     m_scene->water.update(dt);
     m_scene->gpuTimer.end();
@@ -965,6 +966,13 @@ void App::updateEditMode(float dt)
     m_scene->showcase.update(dt, m_scene->particles);
     updateBombShow(dt);
     emitSteam(dt);
+}
+
+void App::updateBoats(float dt)
+{
+    Scene& s = *m_scene;
+    s.world.boats.update(s.world, [&s](const glm::vec2& p) { return s.terrain.height(p.x, p.y); },
+                         [&s](const glm::vec2& p) { return sineWaveHeight(s.water.settings, p, s.world.time); }, dt);
 }
 
 void App::updatePlayMode(float dt)
@@ -979,6 +987,7 @@ void App::updatePlayMode(float dt)
     s.game.update(context, gameInput(), dt); // also while paused, for a restart
     if (running) {
         s.world.flock.update(s.world, dt);
+        updateBoats(dt);
         s.water.update(dt);
         s.particles.update(dt);
         emitSteam(dt);
@@ -1074,6 +1083,9 @@ FrameContext App::frameContext() const
     frame.rain = weather.rainfall();
     if (weather.beams)
         frame.beams = LightBeam::turned(m_scene->worldRenderer.lamps(), world.time);
+    if (m_view.boats)
+        for (const Boat& boat : world.boats.boats())
+            frame.wakes.emplace_back(boat.position - 0.45f * models::kBoatLength * glm::vec2(std::sin(boat.heading), std::cos(boat.heading)), boat.velocity);
     frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle();
     frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;

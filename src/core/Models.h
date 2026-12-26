@@ -201,8 +201,15 @@ struct BossParts { // transforms in the coordinates of the head; the second eye 
 BossParts bossParts(const BossPose& pose);
 MeshData targetRing();                             // where a bomb will land: radius 1, lies in the plane y = 0
 MeshData treasure();                               // stands on y = 0
-MeshData buoy();                                   // waterline at y = 0
-MeshData sailboat();                               // waterline at y = 0
+// A small sailing boat, waterline at y = 0. The sails are a part of their own: the wind blows them to +X, a
+// mirror image is for the other side. Scaled down towards their foot they are reefed.
+constexpr float kSailFoot = 5.265f;
+constexpr float kBoatLength = 15.4f;
+MeshData sailboat();
+MeshData sails();
+// A bell buoy, waterline at y = 0. The lamp on top is a part of its own, so that it can blink.
+MeshData buoy();
+MeshData buoyLamp();
 // A flying fish of about 4 units, origin in the middle of its body. The right wing reaches along +X
 // from the origin and turns around Z; the left one is its mirror image.
 constexpr glm::vec3 kFishWing{0.45f, 0.2f, 0.3f};  // on the body

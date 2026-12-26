@@ -395,6 +395,10 @@ void Water::draw(const FrameContext& frame)
     shader.set("uComic", frame.comic);
     shader.set("uPixelScale", frame.pixelScale());
     LightBeam::setUniforms(shader, frame);
+    static constexpr std::array<const char*, 4> kWakeNames{{"uWakes[0]", "uWakes[1]", "uWakes[2]", "uWakes[3]"}};
+    shader.set("uWakeCount", static_cast<int>(frame.wakes.size()));
+    for (size_t i = 0; i < frame.wakes.size(); ++i)
+        shader.set(kWakeNames[i], frame.wakes[i]);
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.
     const bool reflection = settings.sceneReflection && impl.reflection.id() != 0;

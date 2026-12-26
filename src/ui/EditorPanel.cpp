@@ -318,6 +318,8 @@ void EditorPanel::drawWeather(Targets& t)
     ImGui::SameLine();
     ImGui::Checkbox("Wind", &w.wind);
     ImGui::Checkbox("Lighthouse beams", &w.beams);
+    ImGui::SameLine();
+    ImGui::Checkbox("Boats and buoys", &t.view.boats);
     ImGui::Checkbox("Rain", &w.rain);
     ImGui::SameLine();
     if (ImGui::Checkbox("Lightning", &t.settings.lightning))

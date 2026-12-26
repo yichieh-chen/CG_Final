@@ -95,6 +95,7 @@ private:
     void endTour();
     void updateEditMode(float dt);
     void updatePlayMode(float dt);
+    void updateBoats(float dt);
     void showBombs(); // starts the show for the editor
     void updateBombShow(float dt);
     void emitSteam(float dt);

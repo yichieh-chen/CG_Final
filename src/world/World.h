@@ -2,6 +2,7 @@
 
 #include "core/MarchingCubes.h"
 #include "core/Models.h"
+#include "world/Boats.h"
 #include "world/Flock.h"
 #include "world/Track.h"
 #include "world/Train.h"
@@ -23,12 +24,11 @@ enum class ModelId {
     SeaMonster, FlyingFish, FlyingFishWing,
     BossHead, BossJaw, BossEye, BossPupil, BossLid, BossBrow, TargetRing,
     Treasure, RepairKit, SpreadShot, DoubleScore, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker,
-    Buoy, Sailboat,
     Count
 };
 
 struct Prop {
-    ModelId model = ModelId::Buoy;
+    ModelId model = ModelId::Marker;
     glm::mat4 transform{1.0f};
     glm::vec4 tint{1.0f};
     float dissolve = 0.0f; // 0 = intact, 1 = gone
@@ -42,6 +42,7 @@ struct World {
     Track track;
     Train train;
     Flock flock;
+    Boats boats;
     Weather weather;
     std::vector<IslandSite> sites;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun

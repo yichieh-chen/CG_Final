@@ -39,6 +39,7 @@ private:
         CurveType curveType = CurveType::BSpline;
         Train train;
         Flock flock;
+        Boats boats;
         Weather weather;
         float time = 0.0f;
         Camera camera;

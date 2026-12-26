@@ -386,7 +386,7 @@ std::optional<glm::vec3> SeaTrainRules::findSeaSpot(const World& world, float ne
         if (std::max(std::abs(flat.x), std::abs(flat.y)) > kSpawnLimit)
             continue;
 
-        bool open = true;
+        bool open = world.boats.awayFromBuoys(flat, 14.0f);
         for (const glm::vec2& d : {glm::vec2(0.0f), glm::vec2(8.0f, 0.0f), glm::vec2(-8.0f, 0.0f), glm::vec2(0.0f, 8.0f), glm::vec2(0.0f, -8.0f)})
             open = open && m_terrain.height(flat.x + d.x, flat.y + d.y) < -4.0f;
         for (const Monster& other : m_monsters)

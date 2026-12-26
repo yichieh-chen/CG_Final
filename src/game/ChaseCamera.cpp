@@ -123,12 +123,17 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
     }
 
     glm::vec3 wanted = wantedEye(gun);
-    // Rise before the hill arrives: look at the ground from the eye up to just past the gun.
+    // Rise before the hill arrives: look at the ground from the eye up to just past the gun, and at what stands
+    // close by at the sides of the picture, such as the rock beside a portal.
     float ground = kWaterLevel;
     const glm::vec3 direction = forward();
-    for (int i = -1; i <= 5; ++i) {
-        const glm::vec3 p = wanted + 4.0f * static_cast<float>(i) * direction;
-        ground = std::max(ground, terrain.height(p.x, p.z));
+    const auto look = [&](const glm::vec3& p) { ground = std::max(ground, terrain.height(p.x, p.z)); };
+    for (int i = -1; i <= 5; ++i)
+        look(wanted + 4.0f * static_cast<float>(i) * direction);
+    const glm::vec3 side = glm::normalize(glm::cross(direction, glm::vec3(0.0f, 1.0f, 0.0f)));
+    for (const float across : {-0.9f, 0.9f}) {
+        for (const float away : {6.0f, 12.0f})
+            look(wanted + away * glm::normalize(direction + across * side));
     }
     wanted.y = std::max(wanted.y, ground + kClearance);
     m_eye += ease(9.0f, dt) * (glm::mix(wanted, passage.eye, m_inside) - m_eye);

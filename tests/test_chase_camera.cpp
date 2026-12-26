@@ -98,6 +98,31 @@ void testOverTheHill()
     }
 }
 
+// Whoever looks past a portal at the boss must not have the rock beside it right in front of the eye.
+void testRockBesidePortals()
+{
+    int walls = 0;
+    int frames = 0;
+    for (const char* track : {"three_tunnels", "archipelago", "figure8"}) {
+        for (const float angle : {0.8f, 2.4f, 4.0f, 5.6f}) {
+            Ride ride(track);
+            const int steps = static_cast<int>(ride.world.track.length() / 24.0f / kDt);
+            for (int i = 0; i < steps; ++i, ++frames) {
+                ride.step(120.0f * glm::vec3(std::sin(angle), 0.15f, std::cos(angle)));
+                const glm::vec3 right = glm::normalize(glm::cross(ride.forward(), glm::vec3(0.0f, 1.0f, 0.0f)));
+                for (const float across : {-0.8f, 0.0f, 0.8f}) {
+                    if (ride.terrain.solid(ride.camera.eye() + 5.0f * glm::normalize(ride.forward() + across * right))) {
+                        ++walls;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    std::printf("%d of %d frames with rock close to the eye\n", walls, frames);
+    CHECK(walls * 500 < frames);
+}
+
 void testStaysOnBoss()
 {
     Ride ride("reset"); // a small circle: the train turns by 40 degrees per second
@@ -123,6 +148,7 @@ int main(int, char** argv)
     initAssets(argv[0]);
     testTunnels();
     testOverTheHill();
+    testRockBesidePortals();
     testStaysOnBoss();
     return 0;
 }

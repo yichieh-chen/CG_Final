@@ -15,13 +15,25 @@ namespace {
 constexpr glm::vec3 kTeal{0.05f, 0.30f, 0.46f};
 constexpr glm::vec3 kCoral{0.95f, 0.16f, 0.09f};
 constexpr glm::vec3 kPale{0.90f, 0.70f, 0.55f};
-constexpr glm::vec3 kAngry{3.0f, 0.75f, 0.6f}; // they flash in this tint while they fly at the train
+constexpr glm::vec3 kShine{1.5f, 1.45f, 1.4f}; // in the air they are lighter than the sea at dusk
+constexpr glm::vec3 kAngry{3.6f, 0.75f, 0.6f}; // they flash in this tint while they fly at the train
 constexpr glm::vec3 kShadow{0.05f, 0.09f, 0.20f}; // times the colours of a fish that is still under water
 
 struct Wings {
     float raise = 0.0f; // radians
     float fold = 0.0f;  // 1 = along the body
 };
+
+// A dark shape under water. The change at the surface is a short fade.
+glm::vec3 tintOf(const FishSchool::Fish& fish)
+{
+    const float change = glm::smoothstep(0.0f, 0.2f, fish.timer);
+    if (!fish.inAir())
+        return glm::mix(kShine, kShadow, change);
+    const bool attacking = fish.state == FishSchool::Fish::State::Attacking;
+    const float anger = attacking ? 0.5f + 0.5f * std::sin(20.0f * fish.timer) : 0.0f;
+    return glm::mix(kShadow, glm::mix(kShine, kAngry, anger), change);
+}
 
 // They beat fast on the way up, glide over the top and fold before the fish dives.
 Wings wingsOf(const FishSchool::Fish& fish, float phase)
@@ -60,9 +72,7 @@ void addProps(World& world, const FishSchool& school)
         else
             body = glm::rotate(body, 0.16f * std::sin(24.0f * fish.timer + phase), glm::vec3(0.0f, 1.0f, 0.0f));
         body = glm::scale(body, glm::vec3(FishSchool::kScale));
-        glm::vec4 tint(fish.inAir() ? glm::vec3(1.0f) : kShadow, 1.0f);
-        if (fish.state == FishSchool::Fish::State::Attacking)
-            tint = glm::vec4(glm::mix(glm::vec3(1.0f), kAngry, 0.5f + 0.5f * std::sin(20.0f * fish.timer)), 1.0f);
+        const glm::vec4 tint(tintOf(fish), 1.0f);
         add(ModelId::FlyingFish, body, tint);
         const Wings wings = wingsOf(fish, phase);
         for (const float side : {-1.0f, 1.0f})

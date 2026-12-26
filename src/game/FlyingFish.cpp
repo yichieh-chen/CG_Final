@@ -22,7 +22,7 @@ constexpr float kLastRow = 46.0f;
 constexpr float kAttackRow = 42.0f;
 constexpr float kAttackDelay = 0.24f;
 constexpr float kAttackGravity = 16.0f;
-constexpr float kAttackReach = 95.0f;
+constexpr float kAttackReach = 135.0f;
 constexpr float kPatience = 8.0f;      // seconds without a good place before they leave
 constexpr float kArea = 185.0f;        // that has ripples
 
@@ -168,7 +168,7 @@ void FishSchool::leaveWater(Fish& fish, size_t index, const World& world)
         const int car = last - static_cast<int>(index) % std::min(last + 1, 3);
         const glm::vec3 from = fish.leap.position;
         const float far = glm::distance(from, trainIn(world, 1.8f).carPose(world.track, car).center);
-        const float time = glm::clamp(far / 30.0f, 1.4f, 2.6f);
+        const float time = glm::clamp(far / 31.0f, 1.4f, 3.0f);
         fish.motion = ballistics::toss(from, trainIn(world, time).carPose(world.track, car).center, time, kAttackGravity);
         if (far > kAttackReach) {
             fish.state = Fish::State::Gone;
@@ -236,9 +236,10 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
             break;
         const Way& way = attempt.way;
         const glm::vec2 direction = way.arrive / kLeapSpeed;
+        const glm::vec2 side = kFileWidth * glm::vec2(direction.y, -direction.x);
         bool open = true;
-        for (float x = -24.0f; open && x < 38.0f; x += 10.0f)
-            open = openWater(terrain, way.to + x * direction);
+        for (float x = -26.0f; open && x < 38.0f; x += 9.0f) // the whole file, from its last fish to where the first one dives
+            open = openWater(terrain, way.to + x * direction + side) && openWater(terrain, way.to + x * direction - side);
         for (float t = 0.0f; open && t < 0.9f; t += 0.15f)
             open = openWater(terrain, way.at(t * way.time));
         if (!open)

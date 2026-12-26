@@ -1074,6 +1074,7 @@ FrameContext App::frameContext() const
     frame.rain = weather.rainfall();
     if (weather.beams)
         frame.beams = LightBeam::turned(m_scene->worldRenderer.lamps(), world.time);
+    frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle();
     frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;
 }

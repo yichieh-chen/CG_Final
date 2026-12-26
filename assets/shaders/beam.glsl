@@ -12,9 +12,11 @@ uniform vec3 uLamps[MAX_LAMPS];
 uniform vec3 uBeamAxes[MAX_LAMPS]; // unit vectors; the other cone points the opposite way at the same slope
 uniform float uLampPower;          // 0 to 1
 
-// How much of a cone lies on a ray of the given length: an amount for halftone().
-float beamAmount(vec3 origin, vec3 ray, float limit, vec3 lamp, vec3 axis)
+// How much of a cone lies on a ray of the given length: an amount for halftone(). thickness = the radius of
+// the cone there, relative to the distance from the origin.
+float beamAmount(vec3 origin, vec3 ray, float limit, vec3 lamp, vec3 axis, out float thickness)
 {
+    thickness = 0.0;
     // Along the ray, s = s0 + t * ds is the way along the axis and p0 + t * dp the way off it.
     vec3 w = origin - lamp;
     float s0 = dot(w, axis);
@@ -37,6 +39,7 @@ float beamAmount(vec3 origin, vec3 ray, float limit, vec3 lamp, vec3 axis)
         t = q.x < q.y ? from : to;
     }
     float radius = r0 + t * dr;
+    thickness = radius / max(t, 1e-3);
     float left = 1.0 - (s0 + t * ds) / BEAM_LENGTH;
     float amount = clamp((1.05 - length(p0 + t * dp) / radius) * 1.6, 0.0, 1.0) * (0.25 + 0.75 * left);
     amount *= smoothstep(0.0, 0.2, left);
@@ -71,8 +74,9 @@ float beamMirror(vec3 point, vec3 reflected)
     float light = 0.0;
     for (int i = 0; i < uLampCount; ++i) {
         vec3 axis = uBeamAxes[i];
-        float amount = max(beamAmount(point, reflected, 1e4, uLamps[i], axis),
-                           beamAmount(point, reflected, 1e4, uLamps[i], vec3(-axis.x, axis.y, -axis.z)));
+        float thickness;
+        float amount = max(beamAmount(point, reflected, 1e4, uLamps[i], axis, thickness),
+                           beamAmount(point, reflected, 1e4, uLamps[i], vec3(-axis.x, axis.y, -axis.z), thickness));
         light = max(light, 0.5 * smoothstep(0.30, 0.36, amount));
         // A lamp is a long streak of glitter below it: the direction counts more loosely in height, as for the sun.
         const vec3 LOOSE = vec3(1.0, 0.45, 1.0);

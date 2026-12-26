@@ -400,9 +400,9 @@ void EditorPanel::drawShowcase(Targets& t)
     if (ImGui::Checkbox("Show a creature of the game", &s.visible) && s.visible)
         t.lookAtShowcase = true;
     ImGui::BeginDisabled(!s.visible);
-    if (ImGui::Combo("Creature", &s.creature, "Sea monster\0Boss head\0Flying fish\0"))
+    if (ImGui::Combo("Creature", &s.creature, "Sea monster\0Boss head\0Flying fish\0Bonuses\0"))
         t.lookAtShowcase = true;
-    const bool subdivided = s.creature != 2;
+    const bool subdivided = s.creature < 2;
     ImGui::BeginDisabled(!subdivided);
     if (ImGui::Checkbox("Compare levels 0 to 3", &s.compareLevels))
         t.lookAtShowcase = true;

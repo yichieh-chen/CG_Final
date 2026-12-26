@@ -354,7 +354,9 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
 
 void SeaTrainHud::drawPopups(const Canvas& c, const State& state) const
 {
-    for (const Popup& popup : state.popups) {
+    std::vector<ImVec2> younger; // a number pushes the older ones at its place up
+    for (auto it = state.popups.rbegin(); it != state.popups.rend(); ++it) {
+        const Popup& popup = *it;
         const ScreenPoint p = c.project(popup.position);
         if (!p.visible)
             continue;
@@ -362,12 +364,16 @@ void SeaTrainHud::drawPopups(const Canvas& c, const State& state) const
         const bool large = popup.points >= 300;
         const std::string text = "+" + std::to_string(popup.points);
         const float size = (large ? 44.0f : 28.0f) * c.u;
-        const float rise = 60.0f * c.u * (1.0f - (1.0f - t) * (1.0f - t));
+        float top = p.position.y - size - 60.0f * c.u * (1.0f - (1.0f - t) * (1.0f - t));
+        for (const ImVec2& other : younger)
+            if (std::abs(other.x - p.position.x) < 130.0f * c.u && std::abs(other.y - top) < 40.0f * c.u)
+                top = other.y - 40.0f * c.u;
+        younger.push_back(ImVec2(p.position.x, top));
         const float alpha = std::min((1.0f - t) * 3.0f, 1.0f);
         const ImU32 color = popup.doubled ? kPink : large ? kGold : kPaper;
-        const float width = c.text(p.position.x, p.position.y - rise - size, size, color, text.c_str(), Canvas::Align::Center, alpha);
+        const float width = c.text(p.position.x, top, size, color, text.c_str(), Canvas::Align::Center, alpha);
         if (popup.doubled)
-            c.text(p.position.x + 0.5f * width + 5.0f * c.u, p.position.y - rise - 0.72f * size, 0.66f * size, kPaper, "x2", Canvas::Align::Left, alpha);
+            c.text(p.position.x + 0.5f * width + 5.0f * c.u, top + 0.28f * size, 0.66f * size, kPaper, "x2", Canvas::Align::Left, alpha);
     }
 }
 
@@ -639,14 +645,14 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
     for (int part = 0; part < kRankParts; ++part) {
         const float at = y + (54.0f + 76.0f * static_cast<float>(part)) * u;
         const float grown = glm::smoothstep(0.0f, 0.8f, t - 0.25f * static_cast<float>(part));
-        drawRankBar(c, ImVec2(left + lean(at), at), 500.0f * u, result, rules.settings(), rankAfter(rank), part, grown);
+        drawRankBar(c, ImVec2(left + lean(at), at), 484.0f * u, result, rules.settings(), rankAfter(rank), part, grown);
     }
 
     // The rank lands like a stamp, and the line below it says how to get a better one.
     if (t > kStampAt) {
         const float drop = 1.0f + 1.2f * std::max(1.0f - (t - kStampAt) / 0.18f, 0.0f);
         const char letter[2] = {rank, '\0'};
-        const ImVec2 center(x + 696.0f * u, y + 166.0f * u);
+        const ImVec2 center(x + 702.0f * u, y + 164.0f * u);
         c.list->AddCircleFilled(center, 98.0f * u * drop, kInk, 48);
         c.list->AddCircleFilled(center, 90.0f * u * drop, kRed, 48);
         c.list->AddCircle(center, 80.0f * u * drop, kPaper, 48, 3.0f * u);

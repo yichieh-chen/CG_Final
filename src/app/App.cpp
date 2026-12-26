@@ -170,6 +170,7 @@ void App::createWindow()
     glfwSwapInterval(1);
 
     unsigned char pixels[4 * 16 * 16] = {};
+    pixels[3] = 1; // Windows ignores the alpha of a picture without any, and would show a black square
     const GLFWimage nothing{16, 16, pixels};
     m_noCursor = glfwCreateCursor(&nothing, 0, 0);
     setWindowIcon(m_window);

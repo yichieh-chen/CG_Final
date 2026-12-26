@@ -50,11 +50,20 @@ using System;
 using System.Runtime.InteropServices;
 public static class Desktop {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct StickyKeys { public uint Size, Flags; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr details);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint size, ref StickyKeys keys, uint update);
     public static void Press(IntPtr window, int key) {
         PostMessage(window, 0x0100, new IntPtr(key), new IntPtr(1));           // WM_KEYDOWN
         PostMessage(window, 0x0101, new IntPtr(key), new IntPtr(0xC0000001L)); // WM_KEYUP
+    }
+    // Whether Windows asks about Sticky Keys when Shift is pressed five times.
+    public static bool ShiftAsks() {
+        var keys = new StickyKeys { Size = 8 };
+        SystemParametersInfo(0x003A, keys.Size, ref keys, 0); // SPI_GETSTICKYKEYS
+        return (keys.Flags & 4) != 0;                         // SKF_HOTKEYACTIVE
     }
 }
 '@
@@ -90,9 +99,11 @@ function Compare-Pictures([string]$first, [string]$second) {
 
 # The program as a player starts it, with its own loop, clock and keys. It goes on until somebody closes its window.
 function Test-Live([string]$folder, [string]$name) {
+    $asked = [Desktop]::ShiftAsks()
     $program = Start-Program $folder $name '--size 640 360'
     $before = $null
-    $report = foreach ($step in @(('title', 0, 40), ('play', 0x0D, 20), ('editor', 0x09, 10))) { # with Enter and Tab
+    $enter, $tab = 0x0D, 0x09
+    $report = foreach ($step in @(('title', 0, 40), ('play', $enter, 20), ('pause', $tab, 5), ('editor', $tab, 10))) {
         $where, $key, $seconds = $step
         if ($key) { [Desktop]::Press($program.MainWindowHandle, $key) }
         if ($program.WaitForExit(1000 * $seconds)) { throw "$name has ended in ${where}: $(Wait-Program $program $name 1)" }
@@ -106,9 +117,13 @@ function Test-Live([string]$folder, [string]$name) {
         "$where $colors colors, $changed % new"
         $before = $file
     }
+    $inFront = [Desktop]::GetForegroundWindow() -eq $program.MainWindowHandle
+    $asks = [Desktop]::ShiftAsks()
+    if ($inFront -and $asks) { throw "$name lets Windows ask about Sticky Keys" }
     [void]$program.CloseMainWindow()
     [void](Wait-Program $program $name 30)
-    return $report -join '; '
+    if ([Desktop]::ShiftAsks() -ne $asked) { throw "$name has changed the settings of Sticky Keys" }
+    return "$($report -join '; '); in front: $inFront; Shift asks: $asked, with the program $asks"
 }
 
 # As with a double click on the file.

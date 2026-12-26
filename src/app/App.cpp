@@ -782,7 +782,10 @@ void App::handleKeys()
     // panel with it, and the field would then swallow all keys.
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
     const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
-    if (escape || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+    const bool tab = ImGui::IsKeyPressed(ImGuiKey_Tab, false);
+    if (tab && m_playing && !m_scene->game.usesPointer())
+        m_scene->game.setPaused(true); // Shift is near: a slip must not end the round, so its menu has to be left too
+    else if (escape || tab)
         setPlaying(!m_playing);
     else if (m_playing)
         handlePlayKeys();

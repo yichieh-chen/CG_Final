@@ -349,6 +349,9 @@ void EditorPanel::drawShowcase(Targets& t)
     if (ImGui::Button("Look at it"))
         t.lookAtShowcase = true;
     ImGui::EndDisabled();
+    if (ImGui::Button("Spit ink bombs"))
+        t.showBombs = true;
+    tip("The sea dragon's attack from its second phase on. The red rings show where the bombs will land.");
 }
 
 void EditorPanel::drawPerformance(Targets& t)

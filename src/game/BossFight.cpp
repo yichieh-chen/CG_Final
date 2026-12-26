@@ -1,6 +1,7 @@
 #include "game/BossFight.h"
 
 #include "app/Audio.h"
+#include "game/BombView.h"
 #include "game/InkDrops.h"
 #include "game/Turret.h"
 #include "render/ParticleSystem.h"
@@ -34,9 +35,6 @@ const glm::vec3 kSteel(0.42f, 0.45f, 0.50f);
 const glm::vec4 kPointGlow(3.4f, 1.9f, 0.25f, 1.0f);
 const glm::vec4 kTargetGlow(0.25f, 1.9f, 1.7f, 1.0f);
 const glm::vec4 kWeakGlow(3.2f, 0.75f, 0.12f, 1.0f);
-const glm::vec3 kDangerGlow(1.25f, 0.07f, 0.06f);
-const glm::vec3 kFillGlow(0.50f, 0.015f, 0.04f);
-constexpr float kRingRadius = InkBombs::kRingRadius;
 constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
 // The skin and the eyes in the three phases.
 const std::array<glm::vec3, 3> kSkinTint{{{1.0f, 1.0f, 1.0f}, {1.25f, 0.76f, 0.92f}, {1.6f, 0.48f, 0.74f}}};
@@ -165,14 +163,9 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
         for (const float side : {-2.5f, 2.5f})
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
     }
-    m_trailIn -= dt;
-    if (m_trailIn <= 0.0f) {
-        m_trailIn = 0.04f;
-        for (const InkBombs::Bomb& bomb : bombs())
-            context.particles.shatter(bomb.motion.at(-0.1f), 1.0f, 1, kInkColor);
-    }
+    bombview::emitTrails(context, m_logic.bombs(), dt);
     addHead(world);
-    addTargetRings(world, context.water.settings);
+    bombview::addTargetRings(context, m_logic.bombs());
     if (m_logic.trackBroken())
         addRepairMarkers(world);
     return result;
@@ -237,35 +230,7 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
     }
     if (events.died)
         audio.playAt(Sound::MonsterDown, home, 1.5f);
-    playBombs(context, events.bombs);
-}
-
-void BossFight::playBombs(GameContext& context, const std::vector<InkBombs::Event>& events)
-{
-    using Type = InkBombs::Event::Type;
-    ParticleSystem& particles = context.particles;
-    for (const InkBombs::Event& event : events) {
-        const glm::vec3& p = event.position;
-        switch (event.type) {
-        case Type::Spat:
-            particles.shatter(p, 1.8f, 14, kInkColor);
-            context.audio.playAt(Sound::InkBomb, p);
-            break;
-        case Type::Splashed:
-            particles.splash(p, 2.6f);
-            particles.shatter(p, 2.0f, 16, kInkColor);
-            context.water.addDrop(flat(p), 5.0f, -5.0f);
-            context.audio.playAt(Sound::Splash, p, 0.8f);
-            break;
-        case Type::HitRails:
-            particles.shatter(p, 2.4f, 34, kInkColor);
-            particles.sparks(p, {0.0f, 1.0f, 0.0f}, 8);
-            context.audio.playAt(Sound::Splash, p, 0.6f);
-            break;
-        case Type::HitTrain: // the rules report it, as they do for thrown ink
-            break;
-        }
-    }
+    bombview::playEvents(context, events.bombs);
 }
 
 // Foam where the sea is stirred up; pixels that break off while the boss dissolves.
@@ -525,33 +490,6 @@ void BossFight::addHead(World& world)
     if (weak > 0.0f) {
         const glm::mat4 throat = glm::translate(head, glm::vec3(0.0f, 17.0f, 11.0f));
         add(world, ModelId::Marker, glm::scale(throat, glm::vec3(4.4f, 2.6f, 3.0f) * weak * (0.65f + 0.35f * pulse)), kWeakGlow, true);
-    }
-}
-
-// Red rings around the places where the bombs come down; they fill up until it happens.
-void BossFight::addTargetRings(World& world, const WaterSettings& water)
-{
-    for (const InkBombs::Bomb& bomb : bombs()) {
-        glm::vec3 center = bomb.target.position + 0.5f * bomb.target.up;
-        glm::vec3 up = bomb.target.up;
-        if (!bomb.target.onTrack) { // it floats on the swell
-            constexpr float kSide = 3.0f;
-            const auto height = [&](float x, float z) { return sineWaveHeight(water, flat(bomb.target.position) + glm::vec2(x, z), world.time); };
-            const float slopeX = (height(kSide, 0.0f) - height(-kSide, 0.0f)) / (2.0f * kSide);
-            const float slopeZ = (height(0.0f, kSide) - height(0.0f, -kSide)) / (2.0f * kSide);
-            up = glm::normalize(glm::vec3(-slopeX, 1.0f, -slopeZ));
-            center = bomb.target.position + glm::vec3(0.0f, height(0.0f, 0.0f) + 0.4f, 0.0f);
-        }
-        const glm::vec3 side = glm::normalize(glm::cross(up, std::abs(up.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
-        const float turn = 1.5f * bomb.age;
-        const glm::vec3 x = std::cos(turn) * side + std::sin(turn) * glm::cross(up, side);
-        const glm::mat4 place(glm::vec4(x, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::cross(x, up), 0.0f), glm::vec4(center, 1.0f));
-        const float radius = kRingRadius * (1.0f + 0.7f * std::exp(-12.0f * bomb.age)); // drops into its place
-        const float left = bomb.flight - bomb.age;
-        const float blink = left < 0.7f ? 1.5f + 0.7f * std::sin(38.0f * bomb.age) : 1.0f;
-        add(world, ModelId::TargetRing, glm::scale(place, glm::vec3(radius)), glm::vec4(kDangerGlow * blink, 0.0f), true);
-        const float fill = std::max(0.84f * radius * bomb.progress(), 0.8f);
-        add(world, ModelId::Marker, glm::scale(place, glm::vec3(fill, 0.35f, fill)), glm::vec4(kFillGlow * blink, 0.0f), true);
     }
 }
 

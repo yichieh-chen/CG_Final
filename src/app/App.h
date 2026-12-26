@@ -74,7 +74,9 @@ private:
     WorldViewSettings editView(const PassView& camera, float height) const; // m_view with what depends on the camera
     float panelShare() const; // of the window width
     void frameTrack();
-    void lookAtShowcase();
+    void lookAtShowcase(float nearest = 38.0f); // distance of the camera
+    void showBombs();
+    void updateBombShow(float dt);
     void update(float dt); // called at a fixed 60 Hz
     void updateEditMode(float dt);
     void updatePlayMode(float dt);

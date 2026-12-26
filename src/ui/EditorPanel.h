@@ -41,6 +41,7 @@ public:
         int particleCount;
 
         // Set by the panel for the application to carry out.
+        bool showBombs = false;
         bool frameTrack = false;
         bool lookAtShowcase = false;
         bool lookAtDeviation = false;

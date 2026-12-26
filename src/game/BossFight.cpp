@@ -1,6 +1,9 @@
 #include "game/BossFight.h"
 
 #include "app/Audio.h"
+#include "game/BombView.h"
+#include "game/InkDrops.h"
+#include "game/Turret.h"
 #include "render/ParticleSystem.h"
 #include "render/Water.h"
 #include "render/WaterSim.h"
@@ -11,6 +14,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -31,6 +35,10 @@ const glm::vec3 kSteel(0.42f, 0.45f, 0.50f);
 const glm::vec4 kPointGlow(3.4f, 1.9f, 0.25f, 1.0f);
 const glm::vec4 kTargetGlow(0.25f, 1.9f, 1.7f, 1.0f);
 const glm::vec4 kWeakGlow(3.2f, 0.75f, 0.12f, 1.0f);
+constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
+// The skin and the eyes in the three phases.
+const std::array<glm::vec3, 3> kSkinTint{{{1.0f, 1.0f, 1.0f}, {1.25f, 0.76f, 0.92f}, {1.6f, 0.48f, 0.74f}}};
+const std::array<glm::vec3, 3> kEyeTint{{{1.0f, 1.0f, 1.0f}, {1.15f, 0.62f, 0.50f}, {1.35f, 0.30f, 0.30f}}};
 
 glm::vec2 flat(const glm::vec3& v)
 {
@@ -45,6 +53,24 @@ glm::vec3 onWater(const glm::vec2& p)
 glm::vec3 transformed(const glm::mat4& m, const glm::vec3& p)
 {
     return glm::vec3(m * glm::vec4(p, 1.0f));
+}
+
+glm::mat4 ball(const glm::vec3& center, float radius)
+{
+    return glm::scale(glm::translate(glm::mat4(1.0f), center), glm::vec3(radius));
+}
+
+void add(World& world, ModelId model, const glm::mat4& transform, const glm::vec4& tint, bool emissive, float dissolve = 0.0f)
+{
+    world.props.push_back({model, transform, tint, dissolve, emissive});
+}
+
+// Between the colours of the phases; anger is 0 in the first and 2 in the last.
+glm::vec4 heated(const std::array<glm::vec3, 3>& tints, float anger)
+{
+    const int step = glm::clamp(static_cast<int>(anger), 0, 1);
+    const auto i = static_cast<size_t>(step);
+    return glm::vec4(glm::mix(tints[i], tints[i + 1], anger - static_cast<float>(step)), 1.0f);
 }
 
 void ringOfDrops(Water& water, const glm::vec3& center, float radius, int count, float size, float strength)
@@ -63,7 +89,7 @@ void BossFight::start(GameContext& context, float health)
     m_logic.start(context.world, health);
     m_effectTimer = 0.0f;
     m_flash = 0.0f;
-    m_eyesOpen = 0.0f;
+    m_face = BossFace();
     m_lastRing = false;
     growTentacles();
     context.audio.playAt(Sound::BossRoar, m_logic.home(), 0.7f);
@@ -94,7 +120,7 @@ void BossFight::stop(GameContext& context)
     World& world = context.world;
     world.dynamicMeshes.clear();
     world.props.erase(std::remove_if(world.props.begin(), world.props.end(),
-                                     [](const Prop& p) { return p.model == ModelId::BossHead || p.model == ModelId::Marker; }),
+                                     [](const Prop& p) { return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || p.model == ModelId::Marker; }),
                       world.props.end());
 }
 
@@ -111,6 +137,10 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
     result.trainFell = events.trainFell;
     result.trackRepaired = events.trackRepaired;
     result.defeated = events.finished;
+    for (const InkBombs::Event& bomb : events.bombs) {
+        if (bomb.type == InkBombs::Event::Type::HitTrain)
+            result.bombHits.push_back(bomb.position);
+    }
     if (events.finished) {
         stop(context);
         return result;
@@ -121,7 +151,8 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
 
     m_flash = std::max(m_flash - 5.0f * dt, 0.0f);
     m_hurtSoundIn -= dt;
-    m_eyesOpen += glm::clamp((m_logic.weakSpotsOpen() ? 1.0f : 0.0f) - m_eyesOpen, -5.0f * dt, 5.0f * dt);
+    m_face.update(m_logic, events, Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body), dt);
+    m_eyesOpen = m_face.eyesOpen();
     moveTentacles(context, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
@@ -132,7 +163,11 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
         for (const float side : {-2.5f, 2.5f})
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
     }
-    addProps(world);
+    bombview::emitTrails(context, m_logic.bombs(), dt);
+    addHead(world);
+    bombview::addTargetRings(context, m_logic.bombs());
+    if (m_logic.trackBroken())
+        addRepairMarkers(world);
     return result;
 }
 
@@ -195,6 +230,7 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
     }
     if (events.died)
         audio.playAt(Sound::MonsterDown, home, 1.5f);
+    bombview::playEvents(context, events.bombs);
 }
 
 // Foam where the sea is stirred up; pixels that break off while the boss dissolves.
@@ -317,7 +353,7 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     const State state = m_logic.state();
     const float progress = m_logic.stateProgress();
     const bool warns = state == State::Telegraph && progress > 0.45f;
-    const bool holds = state == State::Slam || (state == State::Recover && m_logic.stateTime() < kArmsDown);
+    const bool holds = state == State::Strike || (state == State::Recover && m_logic.stateTime() < kArmsDown);
     if (strike.aimed && state != State::Telegraph) {
         // It lets go early when the train is quicker than expected.
         const float left = std::remainder(strike.s - world.train.position() - 5.0f, world.track.length());
@@ -334,7 +370,7 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     if (strike.aimed && (warns || holds)) {
         strike.share = std::min(strike.share + 1.6f * dt, 1.0f);
         const float fall = std::min(progress / 0.9f, 1.0f);
-        strike.height = state == State::Slam ? 1.0f - fall * fall * fall : state == State::Recover ? 0.0f : 1.0f;
+        strike.height = state == State::Strike ? 1.0f - fall * fall * fall : state == State::Recover ? 0.0f : 1.0f;
     } else {
         strike.share = std::max(strike.share - 1.4f * dt, 0.0f);
         strike.height = std::min(strike.height + 2.2f * dt, 1.0f);
@@ -362,15 +398,17 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
 void BossFight::moveTentacles(GameContext& context, float dt)
 {
     const State state = m_logic.state();
-    if (state == State::Telegraph || state == State::Slam)
-        context.world.weather.holdLightning(0.3f); // the arms must be seen
+    const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
+    if (state == State::Telegraph || state == State::Strike)
+        context.world.weather.holdLightning(0.3f); // the arms and the mouth must be seen
     if (state != State::Telegraph)
         m_aimed = false;
-    else if (!m_aimed && m_logic.stateProgress() > 0.1f) {
+    else if (wave && !m_aimed && m_logic.stateProgress() > 0.1f) {
         m_aimed = true;
         aimTentacles(context.world);
     }
     const glm::vec2 toTarget = m_logic.wave().direction;
+    const glm::vec3 skin(heated(kSkinTint, m_face.anger()));
     for (size_t i = 0; i < m_tentacles.size(); ++i) {
         const bool front = i < kFrontTentacles;
         float direction = m_logic.yaw() + kTentacleSpread[i];
@@ -386,17 +424,20 @@ void BossFight::moveTentacles(GameContext& context, float dt)
             rate = 3.5f;
             break;
         case State::Telegraph:
-            pose = front ? TentaclePose{1.0f, -0.30f, -0.45f, 1.3f, 0.14f} : TentaclePose{1.0f, 0.3f, 0.6f, 2.2f, 0.5f};
+            pose = front && wave ? TentaclePose{1.0f, -0.30f, -0.45f, 1.3f, 0.14f} : TentaclePose{1.0f, 0.3f, 0.6f, 2.2f, 0.5f};
             rate = 3.5f;
             break;
-        case State::Slam:
+        case State::Strike:
         case State::Recover:
-            if (state == State::Recover && m_logic.stateTime() > 1.1f) {
+            if (state == State::Recover && (m_logic.stateTime() > 1.1f || !wave)) {
                 if (m_logic.weakSpotsOpen())
                     pose = {1.0f, 0.35f, 0.75f, 1.9f, 0.22f}; // worn out
                 break;
             }
-            if (front) {
+            if (!wave) { // braces itself against the recoil
+                pose = {1.0f, 0.55f - 0.15f * m_logic.recoil(), 0.25f, 1.2f, 0.12f};
+                rate = 6.0f;
+            } else if (front) {
                 pose = {1.0f, 0.80f, 0.95f, -0.15f, 0.05f};
                 rate = 9.0f;
                 if (state == State::Recover)
@@ -417,63 +458,100 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         if (front)
             updateStrike(context, i, dt, pose, direction, rate);
         m_tentacles[i].update(pose, direction, rate, dt);
-        context.world.dynamicMeshes.push_back(m_tentacles[i].mesh());
+        MeshData mesh = m_tentacles[i].mesh();
+        for (Vertex& v : mesh.vertices)
+            v.color *= skin;
+        context.world.dynamicMeshes.push_back(std::move(mesh));
     }
 }
 
-void BossFight::addProps(World& world)
+void BossFight::addHead(World& world)
 {
-    const auto add = [&world](ModelId model, const glm::mat4& transform, const glm::vec4& tint, bool emissive, float dissolve = 0.0f) {
-        world.props.push_back({model, transform, tint, dissolve, emissive});
-    };
-    const auto ball = [](const glm::vec3& center, float radius) {
-        return glm::scale(glm::translate(glm::mat4(1.0f), center), glm::vec3(radius));
-    };
     const glm::mat4 head = m_logic.headTransform();
     const float dissolve = m_logic.state() == State::Dying ? glm::smoothstep(0.08f, 0.85f, m_logic.stateProgress()) : 0.0f;
-    add(ModelId::BossHead, head, glm::vec4(glm::vec3(1.0f + 2.5f * m_flash), 1.0f), false, dissolve);
+    const glm::vec4 skin = heated(kSkinTint, m_face.anger()) * glm::vec4(glm::vec3(1.0f + 2.5f * m_flash), 1.0f);
+    const models::BossParts parts = models::bossParts(m_face.pose());
+    add(world, ModelId::BossHead, head, skin, false, dissolve);
+    add(world, ModelId::BossJaw, head * parts.jaw, skin, false, dissolve);
 
-    // Lids cover the eyes until an attack has worn the boss out.
-    for (const float side : {-1.0f, 1.0f}) {
-        const glm::vec3 eye(side * BossLogic::kEye.x, BossLogic::kEye.y, BossLogic::kEye.z);
-        glm::mat4 lid = glm::translate(head, eye + glm::vec3(-0.3f * side, 2.5f * m_eyesOpen - 0.2f, -1.6f));
-        lid = glm::scale(lid, glm::vec3(2.9f, 2.8f - 1.7f * m_eyesOpen, 3.2f));
-        add(ModelId::Marker, lid, glm::vec4(kSkin, 1.0f), false, dissolve);
+    // The weak spots glow, so that nobody takes them for eyes that are merely open.
+    const float weak = m_face.dazed();
+    const float pulse = 1.0f + 0.35f * std::sin(9.0f * world.time);
+    const glm::vec4 eyes = glm::mix(heated(kEyeTint, m_face.anger()), glm::vec4(3.4f * pulse, 1.5f * pulse, 0.5f, 1.0f), weak);
+    for (size_t i = 0; i < 2; ++i) {
+        if (m_eyesOpen > 0.0f) {
+            add(world, ModelId::BossEye, head * parts.eyes[i], eyes, true, dissolve);
+            add(world, ModelId::BossPupil, head * parts.pupils[i], glm::vec4(1.0f), true, dissolve);
+        }
+        add(world, ModelId::BossLid, head * parts.upperLids[i], skin, false, dissolve);
+        add(world, ModelId::BossLid, head * parts.lowerLids[i], skin, false, dissolve);
+        add(world, ModelId::BossBrow, head * parts.brows[i], skin, false, dissolve);
     }
-    if (m_eyesOpen > 0.0f) {
-        const float pulse = m_eyesOpen * (1.0f + 0.12f * std::sin(9.0f * world.time));
-        add(ModelId::Marker, glm::scale(glm::translate(head, glm::vec3(0.0f, 17.6f, 12.0f)), glm::vec3(4.4f, 2.6f, 3.0f) * pulse), kWeakGlow, true);
+    if (weak > 0.0f) {
+        const glm::mat4 throat = glm::translate(head, glm::vec3(0.0f, 17.0f, 11.0f));
+        add(world, ModelId::Marker, glm::scale(throat, glm::vec3(4.4f, 2.6f, 3.0f) * weak * (0.65f + 0.35f * pulse)), kWeakGlow, true);
     }
+}
 
-    if (!m_logic.trackBroken())
+void BossFight::addInk(std::vector<Metaball>& ink, float time) const
+{
+    if (!active())
         return;
+    const State state = m_logic.state();
+    const glm::mat4 head = m_logic.headTransform();
+    const float alive = state == State::Dying ? 1.0f - glm::smoothstep(0.08f, 0.85f, m_logic.stateProgress()) : 1.0f;
+    ink::addBossPool(ink, glm::vec3(head[3]), alive, time);
+    ink::addBombs(ink, m_logic.bombs());
+    if (m_logic.attack() == BossLogic::Attack::Bombs && (state == State::Telegraph || state == State::Strike)) {
+        const float progress = m_logic.stateProgress();
+        const float full = state == State::Telegraph ? glm::smoothstep(0.0f, 0.65f, progress) : 1.0f - 0.8f * progress;
+        ink::addMouthful(ink, glm::translate(head, glm::vec3(0.0f, 15.0f, 15.5f)), full, time);
+    }
+}
+
+void BossFight::addRepairMarkers(World& world)
+{
     const glm::vec3 point = m_logic.brokenPoint();
     const glm::vec3 target = m_logic.repairTarget();
     const float pulse = 0.5f + 0.5f * std::sin(7.0f * world.time);
     const float grabbed = m_logic.dragging() ? 1.25f : 1.0f;
-    add(ModelId::Marker, ball(point, (2.6f + 0.6f * pulse) * grabbed), kPointGlow * (0.8f + 0.5f * pulse), true);
+    add(world, ModelId::Marker, ball(point, (2.6f + 0.6f * pulse) * grabbed), kPointGlow * (0.8f + 0.5f * pulse), true);
     // Two crossed rings of beads outline the empty slot.
     constexpr int kRingBeads = 14;
     for (int i = 0; i < 2 * kRingBeads; ++i) {
         const float a = kTwoPi * static_cast<float>(i) / static_cast<float>(kRingBeads) + 0.8f * world.time;
         const glm::vec2 p = (4.2f - 0.5f * pulse) * glm::vec2(std::cos(a), std::sin(a));
         const glm::vec3 offset = i < kRingBeads ? glm::vec3(p.x, 0.0f, p.y) : glm::vec3(0.7071f * p.x, p.y, 0.7071f * p.x);
-        add(ModelId::Marker, ball(target + offset, 0.5f), kTargetGlow, true);
+        add(world, ModelId::Marker, ball(target + offset, 0.5f), kTargetGlow, true);
     }
     // Beads run from the point to the slot.
     const float distance = glm::distance(point, target);
     const int beads = static_cast<int>(distance / 3.0f);
     for (int i = 0; i < beads; ++i) {
         const float t = (static_cast<float>(i) + std::fmod(1.5f * world.time, 1.0f)) / static_cast<float>(beads);
-        add(ModelId::Marker, ball(glm::mix(point, target, t), 0.55f), kTargetGlow, true);
+        add(world, ModelId::Marker, ball(glm::mix(point, target, t), 0.55f), kTargetGlow, true);
     }
 }
 
-bool BossFight::hit(GameContext& context, const glm::vec3& position, float radius, float damage)
+int BossFight::hit(GameContext& context, const glm::vec3& position, float radius, float damage)
 {
     const BossLogic::Hit result = m_logic.hit(position, radius, damage);
-    if (result == BossLogic::Hit::Miss)
-        return false;
+    switch (result) {
+    case BossLogic::Hit::Miss:
+        return 0;
+    case BossLogic::Hit::Bomb:
+        context.particles.shatter(position, 1.2f, 8, kInkColor);
+        return 10;
+    case BossLogic::Hit::BombBurst:
+        context.particles.shatter(position, 3.2f, 44, kInkColor);
+        context.particles.explosion(position, 2.3f);
+        context.audio.playAt(Sound::Explosion, position, 0.6f);
+        return 100;
+    case BossLogic::Hit::Body:
+    case BossLogic::Hit::WeakSpot:
+        break;
+    }
+    m_face.hurt();
     const glm::vec3 outward = glm::normalize(position - m_logic.home() - glm::vec3(0.0f, 15.0f, 0.0f) + glm::vec3(0.0f, 0.01f, 0.0f));
     if (result == BossLogic::Hit::WeakSpot) {
         m_flash = std::max(m_flash, 0.6f);
@@ -490,7 +568,7 @@ bool BossFight::hit(GameContext& context, const glm::vec3& position, float radiu
             context.particles.explosion(position, 1.4f);
         context.audio.playAt(Sound::MonsterHurt, position, weak ? 1.0f : 0.35f);
     }
-    return true;
+    return result == BossLogic::Hit::WeakSpot ? 20 : 5;
 }
 
 float BossFight::healthFraction() const

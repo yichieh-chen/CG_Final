@@ -102,6 +102,9 @@ void testPitches()
         CHECK(closeTo(dominant(whistle, hz * 0.95f, hz * 1.05f, 0.8f, 1.4f), hz, 0.012f));
     CHECK(closeTo(dominant(synth::pickup(), 800.0f, 4000.0f, 0.3f, 0.8f), 2349.3f, 0.01f));
     CHECK(dominant(synth::bossRoar(), 40.0f, 2000.0f, 0.5f, 1.5f) < 700.0f);
+    const synth::Buffer bomb = synth::inkBomb(); // a deep shot, then a whistle that falls
+    CHECK(dominant(bomb, 40.0f, 3000.0f, 0.0f, 0.1f) < 200.0f);
+    CHECK(dominant(bomb, 700.0f, 3000.0f, 0.25f, 0.3f) > 1.4f * dominant(bomb, 700.0f, 3000.0f, 0.7f, 0.75f));
 
     // The first full beat of the calm melody is a D5 on the plucked string.
     const synth::Music calm = synth::calmMusic();

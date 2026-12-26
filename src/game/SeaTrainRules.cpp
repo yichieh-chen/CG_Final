@@ -35,6 +35,7 @@ constexpr float kLoseSight = 185.0f;
 constexpr float kInkGravity = 16.0f;
 
 constexpr float kInkDamage = 0.08f; // shares of the train's health on Normal
+constexpr float kBombDamage = 0.1f;
 constexpr float kFallDamage = 0.2f;
 constexpr float kRailRepair = 0.05f;
 constexpr float kComboTime = 6.0f;
@@ -98,6 +99,7 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_treasures.clear();
     m_shells.clear();
     m_ink.clear();
+    m_threats.clear();
     m_events.clear();
     m_outcome = Outcome::Lost;
     m_roundTime = m_endingIn = 0.0f;
@@ -138,6 +140,7 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
     if (m_comboLeft <= 0.0f)
         m_combo = 0;
 
+    m_threats = boss.threats;
     updateDrive(world, input, dt);
     updateGun(world, input, boss, dt);
     updateShells(boss, dt);
@@ -204,16 +207,20 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
 
     // Ink is small and fast, so it wins over what is behind it and gets a wider margin.
     float closest = 1.0f;
-    for (const Projectile& ink : m_ink) {
-        const glm::vec3 d = ink.motion.position - aim.origin;
+    const auto considerFlying = [&](const ballistics::Motion& motion) {
+        const glm::vec3 d = motion.position - aim.origin;
         const float along = glm::dot(d, aim.direction);
         const float offset = glm::length(d - along * aim.direction) / (3.0f + 0.04f * along);
         if (along > 0.0f && offset < closest) {
             closest = offset;
-            best.motion = ink.motion;
+            best.motion = motion;
             best.locked = true;
         }
-    }
+    };
+    for (const Projectile& ink : m_ink)
+        considerFlying(ink.motion);
+    for (const ballistics::Motion& threat : boss.threats)
+        considerFlying(threat);
     return best;
 }
 
@@ -300,9 +307,9 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
                 return true;
             }
         }
-        if (boss.hit && boss.hit(now, kShellRadius, kBossDamage)) {
+        if (const int points = boss.hit ? boss.hit(now, kShellRadius, kBossDamage) : 0) {
             ++m_shotsHit;
-            award(Event::Type::BossHit, now, boss.weak ? 20 : 5);
+            award(Event::Type::BossHit, now, points);
             return true;
         }
         if (now.y < kWaterLevel) {
@@ -622,6 +629,11 @@ void SeaTrainRules::bossDefeated()
 void SeaTrainRules::trainFell(const glm::vec3& position)
 {
     hurtTrain(Event::Type::TrainFell, position, kFallDamage);
+}
+
+void SeaTrainRules::bombHit(const glm::vec3& position)
+{
+    hurtTrain(Event::Type::TrainHit, position, kBombDamage);
 }
 
 void SeaTrainRules::trackRepaired(const glm::vec3& position)

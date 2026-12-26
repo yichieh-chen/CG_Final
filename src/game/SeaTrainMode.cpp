@@ -202,6 +202,8 @@ void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, floa
     }
     if (result.trackRepaired)
         m_rules.trackRepaired(engine);
+    for (const glm::vec3& p : result.bombHits)
+        m_rules.bombHit(p);
     if (result.defeated)
         m_rules.bossDefeated();
 }
@@ -222,6 +224,8 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
     link.weak = !m_boss.trackBroken() && m_boss.hint();
     link.center = link.weak ? m_boss.hint() : m_bossHead;
     link.radius = link.weak ? kWeakSpotRadius : kBossRadius;
+    for (const InkBombs::Bomb& bomb : m_boss.bombs())
+        link.threats.push_back(bomb.motion);
     return link;
 }
 
@@ -428,10 +432,7 @@ void SeaTrainMode::addProps(World& world) const
     world.ink.clear();
     for (const SeaTrainRules::Projectile& drop : m_rules.ink())
         ink::addDrop(world.ink, drop);
-    for (const Prop& prop : world.props) {
-        if (prop.model == ModelId::BossHead)
-            ink::addBossPool(world.ink, glm::vec3(prop.transform[3]), 1.0f - prop.dissolve, m_time);
-    }
+    m_boss.addInk(world.ink, m_time);
 
     for (const SeaTrainRules::Treasure& treasure : m_rules.treasures()) {
         const float grow = SeaTrainRules::kTreasureScale * std::min(treasure.age / 0.3f, 1.0f);

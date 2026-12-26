@@ -254,7 +254,10 @@ vec3 inkGloss(vec3 n, vec3 v, float shadow)
     float sun = max(dot(n, normalize(v + uSunDirection)), 0.0);
     color += vec3(1.0, 0.62, 0.36) * smoothstep(0.965, 0.975, sun) * shadow;
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    return color + mix(vec3(0.42, 0.07, 0.30), vec3(1.0, 0.36, 0.16), shadow) * smoothstep(0.38, 0.44, rim) * smoothstep(-0.6, 0.0, n.y + 0.3) * 0.55;
+    color += mix(vec3(0.42, 0.07, 0.30), vec3(1.0, 0.36, 0.16), shadow) * smoothstep(0.38, 0.44, rim) * smoothstep(-0.6, 0.0, n.y + 0.3) * 0.55;
+    // Under dark clouds it glows all around, or nobody would see it fly.
+    float dark = max(0.5 * uMood.x, uMood.y);
+    return color + vec3(1.35, 0.20, 0.75) * dark * smoothstep(0.055, 0.075, rim);
 }
 
 // The lamp is a projector: in the middle of its spot stands the sign of a steam engine. A picture on
@@ -377,7 +380,7 @@ void main()
     if (uMaterial != MATERIAL_EMISSIVE)
         color = eveningGlow(color + BEAM_LIGHT * (0.2 + 2.0 * albedo) * beamLight(vWorldPosition, n), albedo);
 
-    float outlined = 1.0;
+    float outlined = vColor.a; // 0 for glowing signs, which are thinner than two ink lines in the distance
     if (uDissolve > 0.0) {
         outlined = smoothstep(0.10, 0.16, margin); // ink would hide the glowing rim
         float edge = 1.0 - smoothstep(0.05, 0.10, margin);

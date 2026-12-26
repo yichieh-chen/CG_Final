@@ -80,6 +80,8 @@ private:
     void update(float dt); // called at a fixed 60 Hz
     void updateEditMode(float dt);
     void updatePlayMode(float dt);
+    void showBombs(); // starts the show for the editor
+    void updateBombShow(float dt);
     void emitSteam(float dt);
     void updateAudio();
     GameInput gameInput();

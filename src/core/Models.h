@@ -170,6 +170,33 @@ MeshData gullOuterWing();
 // Enemies and pickups. level = number of subdivision steps from the control cage.
 MeshData seaMonster(int level);                    // about 10 units tall, waterline at y = 0
 MeshData bossHead(int level);                      // about 35 units tall
+// The same head in parts, so that its face can move. Skull, jaw and brows turn with the head;
+// the eye looks along +Z, the edge of a lid lies in the plane y = 0.
+constexpr glm::vec3 kBossHinge{0.0f, 19.5f, -1.0f};   // of the lower jaw
+constexpr glm::vec3 kBossEye{5.6f, 27.4f, 5.6f};      // and its mirror image
+constexpr glm::vec3 kBossEyeAxis{0.35f, 0.0f, 1.0f};  // straight ahead for this eye
+constexpr float kBossEyeRadius = 3.3f;
+MeshData bossSkull(int level);
+MeshData bossJaw(int level);
+MeshData bossEye();
+MeshData bossPupil();
+MeshData bossLid();
+MeshData bossBrow();
+struct BossPose { // angles in radians
+    float jaw = 0.0f;                  // 0 = shut
+    float upperLid = 0.35f;            // where its edge is, above the middle of the eye
+    float lowerLid = -0.85f;
+    float frown = 0.45f;               // brows and lids lean towards the nose
+    float brow = 0.0f;                 // height
+    float pupil = 1.0f;                // width; 1 = a slit
+    std::array<glm::vec2, 2> gaze{};   // of each eye: outwards and up
+};
+struct BossParts { // transforms in the coordinates of the head; the second eye is a mirror image
+    glm::mat4 jaw{1.0f};
+    std::array<glm::mat4, 2> eyes, pupils, upperLids, lowerLids, brows;
+};
+BossParts bossParts(const BossPose& pose);
+MeshData targetRing();                             // where a bomb will land: radius 1, lies in the plane y = 0
 MeshData treasure();                               // stands on y = 0
 MeshData buoy();                                   // waterline at y = 0
 MeshData sailboat();                               // waterline at y = 0

@@ -4,6 +4,8 @@
 #include "app/Benchmark.h"
 #include "core/Assets.h"
 #include "core/Models.h"
+#include "game/BombView.h"
+#include "game/InkDrops.h"
 #include "game/SeaTrainMode.h"
 #include "game/Terrain.h"
 #include "render/GpuTimer.h"
@@ -98,6 +100,9 @@ struct App::Scene {
     TrackOverlay overlay;
     SketchTool sketch;
     Showcase showcase;
+    InkBombs shownBombs;
+    int bombsToShow = 0;
+    float nextBombIn = 0.0f;
     GpuTimer gpuTimer;
     DynamicResolution resolution;
 
@@ -775,6 +780,7 @@ void App::updateEditMode(float dt)
     m_scene->gpuTimer.end();
     m_scene->particles.update(dt);
     m_scene->showcase.update(dt, m_scene->particles);
+    updateBombShow(dt);
     emitSteam(dt);
 }
 
@@ -794,6 +800,37 @@ void App::updatePlayMode(float dt)
         s.particles.update(dt);
         emitSteam(dt);
     }
+}
+
+// The boss head of the showcase spits a salvo, as in the game.
+void App::showBombs()
+{
+    Scene& s = *m_scene;
+    s.showcase.settings.visible = true;
+    s.showcase.settings.creature = 1;
+    s.bombsToShow = InkBombs::kSalvo;
+    s.nextBombIn = 0.5f;
+    lookAtShowcase();
+    m_camera.zoom(-5.0f); // the bombs fly high
+}
+
+void App::updateBombShow(float dt)
+{
+    Scene& s = *m_scene;
+    GameContext context = gameContext();
+    s.nextBombIn -= dt;
+    if (s.bombsToShow > 0 && s.nextBombIn <= 0.0f) {
+        s.nextBombIn = 0.27f; // this and the flight are as in the game
+        const float direction = 0.55f * (static_cast<float>(--s.bombsToShow) - 2.5f);
+        const glm::vec3 beside = 24.0f * glm::vec3(std::sin(direction), 0.0f, std::cos(direction));
+        s.shownBombs.throwAt(Showcase::kCenter + Showcase::kBossMouth, {Showcase::kCenter + beside}, 2.7f);
+    }
+    bombview::playEvents(context, s.shownBombs.update(s.world, dt));
+    bombview::emitTrails(context, s.shownBombs, dt);
+    s.world.props.clear();
+    s.world.ink.clear();
+    bombview::addTargetRings(context, s.shownBombs);
+    ink::addBombs(s.world.ink, s.shownBombs);
 }
 
 void App::emitSteam(float dt)
@@ -990,6 +1027,8 @@ void App::drawUi()
         }
         if (targets.frameTrack)
             frameTrack();
+        if (targets.showBombs)
+            showBombs();
         if (targets.lookAtShowcase)
             lookAtShowcase();
         if (targets.lookAtDeviation)

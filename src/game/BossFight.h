@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/BossFace.h"
 #include "game/BossLogic.h"
 #include "game/GameMode.h"
 #include "game/Tentacle.h"
@@ -22,12 +23,15 @@ public:
         bool trainFell = false;     // the train ran into the gap; the boss puts it back before the gap
         bool trackRepaired = false; // by the player, this step
         bool defeated = false;      // the dissolve animation has finished
+        std::vector<glm::vec3> bombHits; // where bombs hit the train
     };
     // Appends its props and dynamic meshes to context.world; the caller clears those lists first.
     StepResult update(GameContext& context, const GameInput& input, float dt);
 
-    // Tests a bullet; returns true when it hit and was used up.
-    bool hit(GameContext& context, const glm::vec3& position, float radius, float damage);
+    // Tests a bullet. Returns the points that it is worth, or 0 when it missed everything.
+    int hit(GameContext& context, const glm::vec3& position, float radius, float damage);
+    void addInk(std::vector<Metaball>& ink, float time) const;
+    const std::vector<InkBombs::Bomb>& bombs() const { return m_logic.bombs().flying(); }
 
     float healthFraction() const;              // 0..1
     bool trackBroken() const;
@@ -44,9 +48,11 @@ private:
     void moveTentacles(GameContext& context, float dt);
     // Lets a front arm rear up over its place on the rails, come down on it and let go.
     void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
-    void addProps(World& world);
+    void addHead(World& world);
+    void addRepairMarkers(World& world);
 
     BossLogic m_logic;
+    BossFace m_face;
     std::vector<Tentacle> m_tentacles;
     struct Strike {
         bool aimed = false;
@@ -65,7 +71,7 @@ private:
     float m_effectTimer = 0.0f;
     float m_flash = 0.0f;    // after a hit
     float m_hurtSoundIn = 0.0f; // bullets hit faster than it can cry out
-    float m_eyesOpen = 0.0f; // 0..1
+    float m_eyesOpen = 0.0f; // share of the irises that can be seen
     bool m_lastRing = false; // the ripples that end the fight
     Rng m_random{5};
 };

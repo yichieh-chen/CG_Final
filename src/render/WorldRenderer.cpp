@@ -113,6 +113,11 @@ WorldRenderer::WorldRenderer(const World& world)
     model(ModelId::TurretBarrel) = Mesh(models::turretBarrel());
     model(ModelId::GunBarrels) = Mesh(models::gunBarrels());
     model(ModelId::Marker) = Mesh(models::sphere(1.0f, 20, glm::vec3(1.0f)));
+    model(ModelId::BossEye) = Mesh(models::bossEye());
+    model(ModelId::BossPupil) = Mesh(models::bossPupil());
+    model(ModelId::BossLid) = Mesh(models::bossLid());
+    model(ModelId::BossBrow) = Mesh(models::bossBrow());
+    model(ModelId::TargetRing) = Mesh(models::targetRing());
 
     buildSites(world);
 }
@@ -329,7 +334,8 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
 void WorldRenderer::loadCreatures(int detail)
 {
     m_models[static_cast<size_t>(ModelId::SeaMonster)] = Mesh(models::seaMonster(detail));
-    m_models[static_cast<size_t>(ModelId::BossHead)] = Mesh(models::bossHead(detail));
+    m_models[static_cast<size_t>(ModelId::BossHead)] = Mesh(models::bossSkull(detail));
+    m_models[static_cast<size_t>(ModelId::BossJaw)] = Mesh(models::bossJaw(detail));
     m_creatureDetail = detail;
 }
 

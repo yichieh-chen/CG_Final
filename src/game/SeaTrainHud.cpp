@@ -227,14 +227,18 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
             c.list->AddCircleFilled(dot, 4.6f * c.u, i * state.rules.settings().monsterHealth < 3 * monster.health ? kRed : kDark, 16);
         }
     }
-    for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {
-        const ScreenPoint p = c.project(ink.motion.position);
+    const auto ringAround = [&](const glm::vec3& position) {
+        const ScreenPoint p = c.project(position);
         if (!p.visible)
-            continue;
+            return;
         const float radius = (19.0f + 4.0f * pulse) * c.u;
         c.list->AddCircle(p.position, radius, kInk, 28, 6.5f * c.u);
         c.list->AddCircle(p.position, radius, kRed, 28, 3.0f * c.u);
-    }
+    };
+    for (const SeaTrainRules::Projectile& ink : state.rules.ink())
+        ringAround(ink.motion.position);
+    for (const ballistics::Motion& threat : state.rules.threats())
+        ringAround(threat.position);
     if (state.bossHint) {
         const ScreenPoint p = c.project(*state.bossHint);
         if (p.visible) {
@@ -281,6 +285,8 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
     }
     for (const SeaTrainRules::Projectile& ink : rules.ink())
         point(ink.motion.position, 16.0f, kRed, nullptr);
+    for (const ballistics::Motion& threat : rules.threats())
+        point(threat.position, 16.0f, kRed, nullptr);
     if (state.bossHint)
         point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT");
     else if (state.bossFocus)
@@ -337,6 +343,8 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
         c.bar(middle - 230.0f * u, 46.0f * u, 460.0f * u, 20.0f * u, *state.bossHealth, kRed, 5);
         if (state.trackBroken)
             c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kTeal : kPaper, "TRACK BROKEN! DRAG THE GLOWING POINT", Canvas::Align::Center);
+        else if (!rules.threats().empty())
+            c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kRed : kPaper, "INK BOMBS! SHOOT THEM, BRAKE OR DASH", Canvas::Align::Center);
     } else if (rules.act() == SeaTrainRules::Act::Treasure || rules.act() == SeaTrainRules::Act::Monsters) {
         if (rules.act() == SeaTrainRules::Act::Treasure)
             std::snprintf(buffer, sizeof(buffer), "CHESTS LEFT  %d", rules.seaTreasuresLeft());

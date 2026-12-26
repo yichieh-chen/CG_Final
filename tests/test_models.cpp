@@ -114,13 +114,20 @@ void testAllModels()
         {"doubleScore", models::doubleScore, 1500},
         {"gunBarrels", models::gunBarrels, 1500},
         {"bullet", models::bullet, 500},
+        {"bossEye", models::bossEye, 1000},
+        {"bossPupil", models::bossPupil, 200},
+        {"bossLid", models::bossLid, 500},
+        {"bossBrow", models::bossBrow, 200},
+        {"targetRing", models::targetRing, 600},
         {"lighthouse", [] { return models::lighthouse({}); }, 3000},
         {"flag", models::flag, 200},
         {"short lighthouse", [] { return models::lighthouse({12.0f, 2.5f, 3}); }, 3000},
     };
     for (int level = 0; level <= 2; ++level) {
         shapes.push_back({"seaMonster", [level] { return models::seaMonster(level); }, 10000});
-        shapes.push_back({"bossHead", [level] { return models::bossHead(level); }, 10000});
+        shapes.push_back({"bossSkull", [level] { return models::bossSkull(level); }, 9000});
+        shapes.push_back({"bossJaw", [level] { return models::bossJaw(level); }, 4000});
+        shapes.push_back({"bossHead", [level] { return models::bossHead(level); }, 14000});
     }
     for (unsigned seed = 1; seed <= 12; ++seed) {
         shapes.push_back({"palm", [seed] { return models::palm({14.0f, 0.1f * static_cast<float>(seed % 6), 8, seed}).mesh; }, 1500});

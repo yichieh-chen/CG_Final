@@ -12,19 +12,28 @@
 
 namespace {
 
-struct PhaseTiming {
-    float idle;
-    float telegraph;
-    float open;     // how long the weak spots stay open
-    float reaction; // time that a train at its current speed gets before a new gap
+struct Phase {
+    int attacks;          // it shows at least so many
+    float idle;           // seconds before each one
+    float telegraph;      // of the wave
+    float inhale;         // its mouth fills with ink
+    float spitPause;      // between two bombs
+    float open;           // how long the weak spots stay open after the wave
+    float openAfterBombs; // when there is no track to mend at the same time
+    float reaction;       // time that a train at its current speed gets before a new gap
 };
-constexpr PhaseTiming kPhases[] = {{2.6f, 2.0f, 9.0f, 11.0f}, {1.8f, 1.6f, 7.5f, 9.5f}, {1.1f, 1.3f, 6.5f, 8.5f}};
+constexpr Phase kPhases[] = {
+    {1, 2.6f, 2.0f, 1.3f, 0.27f, 9.0f, 6.5f, 11.0f},
+    {2, 1.6f, 1.6f, 1.3f, 0.27f, 7.5f, 6.5f, 9.5f},
+    {2, 1.0f, 1.3f, 1.0f, 0.20f, 6.5f, 6.0f, 8.5f},
+};
 constexpr int kPhaseCount = 3;
 
 constexpr float kRiseTime = 4.5f;
 constexpr float kDiveTime = 1.6f;
 constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
+constexpr float kRageTime = 1.8f;
 constexpr float kShortestStay = 10.0f; // seconds between coming up and diving again
 constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
@@ -32,6 +41,7 @@ constexpr float kDyingTime = 5.5f;
 constexpr float kBodyShare = 0.2f; // of the damage on a weak spot
 
 constexpr float kSunk = -48.0f; // hides the whole head
+constexpr float kEyeHeight = 25.0f;
 constexpr float kWaveSpeed = WaterSim::kWaveSpeed;
 constexpr float kMaxWaveTime = 6.5f; // a longer way starts with a wave that is already under way
 constexpr float kWaveStart = 20.0f;  // from the middle of the boss
@@ -90,6 +100,12 @@ float lowestPitch(float yaw)
     return table[static_cast<size_t>((step + kSteps) % kSteps)];
 }
 
+// The gun cannot point far down, so the open mouth rises with the track, as far as the neck reaches.
+float restingLift(float gunHeight)
+{
+    return glm::clamp(gunHeight - 20.0f, -3.0f, 6.5f);
+}
+
 } // namespace
 
 std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
@@ -127,20 +143,30 @@ std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
     return spots;
 }
 
-// Where the gun will be during the next attack if the train keeps its speed.
-std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, float delay)
+BossLogic::Visit BossLogic::visit(int phase, Attack attack, float delay)
 {
-    constexpr int kSamples = 7;
-    constexpr float kInterval = 1.5f; // seconds; together about as long as the shortest stay
+    constexpr float kFlight = 2.8f; // about; until the last bomb is down or shot
+    constexpr float kUseful = 4.5f; // of the rest; a longer view ahead finds no place that is good all the time
+    const Phase& p = kPhases[phase];
+    const float strike = attack == Attack::Wave ? p.telegraph + kSlamTime : p.inhale + p.spitPause * static_cast<float>(InkBombs::kSalvo) + kFlight;
+    const float rest = delay + p.idle + strike;
+    return {delay, rest, rest + kUseful};
+}
+
+// Where the gun will be during the visit if the train keeps its speed.
+std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, const Visit& visit)
+{
+    constexpr int kSamples = 9;
+    const float interval = (visit.end - visit.up) / static_cast<float>(kSamples - 1);
     const Train& train = world.train;
     const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
     std::vector<Glimpse> glimpses;
     for (int i = 0; i < kSamples; ++i) {
-        const float time = delay + kInterval * static_cast<float>(i);
+        const float time = visit.up + interval * static_cast<float>(i);
         const Frame frame = world.track.frameAt(gun + time * train.speed());
         const glm::vec2 heading = flat(frame.tangent);
         const glm::mat4 car = frame.matrix();
-        glimpses.push_back({car, Turret::pivot(car), heading / std::max(glm::length(heading), 0.1f)});
+        glimpses.push_back({car, Turret::pivot(car), heading / std::max(glm::length(heading), 0.1f), time >= visit.rest});
     }
     return glimpses;
 }
@@ -151,20 +177,22 @@ std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, float d
 float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot)
 {
     constexpr float kBossHeight = 24.0f;
-    constexpr float kMouthHeight = 14.0f;
+    constexpr float kMouthHeight = 17.0f; // without its lift
 
     float cost = 0.0f;
     for (const Glimpse& glimpse : glimpses) {
         const glm::vec2 eye = flat(glimpse.gun);
         const glm::vec2 line = spot - eye;
         const float distance = std::max(glm::length(line), 1.0f);
-        cost += 0.4f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
+        cost += 0.5f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
         // Nothing up to 50 degrees to either side, half of it at 90, all from 130 degrees.
-        cost += 70.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
-        const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight, spot.y) - glimpse.gun);
-        const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
-        const float below = lowestPitch(std::atan2(local.x, local.z)) - std::asin(glm::clamp(local.y, -1.0f, 1.0f));
-        cost += 50.0f * glm::smoothstep(-0.05f, 0.15f, below);
+        cost += 90.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
+        if (glimpse.rest) {
+            const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight + restingLift(glimpse.gun.y), spot.y) - glimpse.gun);
+            const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
+            const float below = lowestPitch(std::atan2(local.x, local.z)) - std::asin(glm::clamp(local.y, -1.0f, 1.0f));
+            cost += 100.0f * glm::smoothstep(-0.05f, 0.15f, below);
+        }
         for (const IslandSite& site : world.sites) {
             const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);
             const bool crosses = glm::distance(eye + t * line, flat(site.position)) < 0.8f * site.params.radius;
@@ -175,9 +203,9 @@ float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimps
     return cost / static_cast<float>(glimpses.size());
 }
 
-BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>& spots, float delay)
+BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>& spots, const Visit& visit)
 {
-    const std::vector<Glimpse> glimpses = lookAhead(world, delay);
+    const std::vector<Glimpse> glimpses = lookAhead(world, visit);
     Spot best;
     float bestCost = std::numeric_limits<float>::max();
     for (const Spot& spot : spots) {
@@ -192,17 +220,17 @@ BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>&
 
 glm::vec3 BossLogic::findHome(const World& world, float delay)
 {
-    const Spot spot = bestSpot(world, findSpots(world), delay);
+    const Spot spot = bestSpot(world, findSpots(world), visit(0, Attack::Wave, delay));
     return {spot.position.x, 0.0f, spot.position.y};
 }
 
 bool BossLogic::wantsToMove(const World& world) const
 {
     constexpr float kWorthIt = 15.0f;
-    const float delay = kDiveTime + kSurfaceTime;
-    const Spot best = bestSpot(world, m_spots, delay);
-    const float there = best.cost + viewCost(world, lookAhead(world, delay), best.position);
-    const float here = m_spot.cost + viewCost(world, lookAhead(world, 0.0f), m_spot.position);
+    const Visit next = visit(m_phase, nextAttack(), kDiveTime + kSurfaceTime);
+    const Spot best = bestSpot(world, m_spots, next);
+    const float there = best.cost + viewCost(world, lookAhead(world, next), best.position);
+    const float here = m_spot.cost + viewCost(world, lookAhead(world, visit(m_phase, nextAttack(), 0.0f)), m_spot.position);
     return there + kWorthIt < here;
 }
 
@@ -230,7 +258,7 @@ void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
     m_home = {spot.position.x, 0.0f, spot.position.y};
     const glm::vec3 toTrain = world.train.carPose(world.track, 0).center - m_home;
     m_yaw = std::atan2(toTrain.x, toTrain.z);
-    m_pitch = m_roll = 0.0f;
+    m_pitch = m_roll = m_reach = 0.0f;
     m_lift = kSunk;
     m_stay = 0.0f;
     m_riseTime = riseTime;
@@ -247,7 +275,7 @@ void BossLogic::start(World& world, float health)
     m_trainPosition = world.train.position();
     world.gapBegin = world.gapEnd = 0.0f;
     m_spots = findSpots(world);
-    surface(world, bestSpot(world, m_spots, kRiseTime), kRiseTime);
+    surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kRiseTime)), kRiseTime);
 }
 
 void BossLogic::stop(World& world)
@@ -267,6 +295,7 @@ void BossLogic::stop(World& world)
         world.train.nudge(world.track, 0.0f); // back into the range of the new length
     }
     m_wave.running = false;
+    m_bombs.clear();
     m_dragging = m_hovering = m_holdUntilRelease = m_braking = false;
     m_state = State::Inactive;
 }
@@ -277,6 +306,16 @@ void BossLogic::enterState(State state)
     m_stateTime = 0.0f;
 }
 
+float BossLogic::telegraphTime() const
+{
+    return m_attack == Attack::Wave ? kPhases[m_phase].telegraph : kPhases[m_phase].inhale;
+}
+
+float BossLogic::strikeTime() const
+{
+    return m_attack == Attack::Wave ? kSlamTime : kPhases[m_phase].spitPause * static_cast<float>(InkBombs::kSalvo);
+}
+
 float BossLogic::stateProgress() const
 {
     float length = 1.0f;
@@ -284,8 +323,8 @@ float BossLogic::stateProgress() const
     case State::Rising: length = m_riseTime; break;
     case State::Diving: length = kDiveTime; break;
     case State::Idle: length = kPhases[m_phase].idle; break;
-    case State::Telegraph: length = kPhases[m_phase].telegraph; break;
-    case State::Slam: length = kSlamTime; break;
+    case State::Telegraph: length = telegraphTime(); break;
+    case State::Strike: length = strikeTime(); break;
     case State::Dying: length = kDyingTime; break;
     default: break;
     }
@@ -299,10 +338,16 @@ float BossLogic::healthFraction() const
 
 glm::mat4 BossLogic::headTransform() const
 {
-    glm::mat4 m = glm::translate(glm::mat4(1.0f), m_home + glm::vec3(0.0f, m_lift + m_swell, 0.0f));
+    const glm::vec3 leaning(m_reach * std::sin(m_yaw), m_lift + m_swell, m_reach * std::cos(m_yaw));
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), m_home + leaning);
     m = glm::rotate(m, m_yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     m = glm::rotate(m, m_pitch, glm::vec3(1.0f, 0.0f, 0.0f));
     return glm::rotate(m, m_roll, glm::vec3(0.0f, 0.0f, 1.0f));
+}
+
+glm::vec3 BossLogic::mouth() const
+{
+    return glm::vec3(headTransform() * glm::vec4(kMouth, 1.0f));
 }
 
 std::optional<glm::vec3> BossLogic::hint() const
@@ -310,7 +355,7 @@ std::optional<glm::vec3> BossLogic::hint() const
     if (m_break.active)
         return m_break.point;
     if (weakSpotsOpen())
-        return glm::vec3(headTransform() * glm::vec4(kMouth, 1.0f));
+        return mouth();
     return std::nullopt;
 }
 
@@ -320,6 +365,12 @@ std::optional<glm::vec3> BossLogic::focus() const
         return m_break.original.position;
     if (const std::optional<glm::vec3> point = hint())
         return point;
+    if (!m_bombs.flying().empty()) { // the view goes with them to the places where they come down
+        glm::vec3 sum(0.0f);
+        for (const InkBombs::Bomb& bomb : m_bombs.flying())
+            sum += 0.5f * (bomb.motion.position + bomb.target.position);
+        return sum / static_cast<float>(m_bombs.flying().size());
+    }
     if (m_state == State::Inactive || m_state == State::Diving)
         return std::nullopt;
     return m_home + glm::vec3(0.0f, 19.0f, 0.0f); // also while it is still coming up
@@ -341,23 +392,43 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     }
 
     float lift = 0.6f * std::sin(1.3f * world.time);
-    float pitch = 0.04f * std::sin(0.9f * world.time);
+    float reach = 0.0f;
+    const glm::vec3 train = world.train.carPose(world.track, 0).center;
+    const float below = std::atan2(m_home.y + kEyeHeight - train.y, std::max(glm::distance(flat(train), flat(m_home)), 1.0f));
+    float pitch = glm::clamp(0.7f * below, -0.18f, 0.18f) + 0.04f * std::sin(0.9f * world.time);
     float roll = 0.03f * std::sin(0.7f * world.time);
     float rate = 3.0f;
     switch (m_state) {
+    case State::Idle:
+        if (raging()) {
+            lift = 5.0f;
+            pitch = -0.20f;
+            roll = 0.05f * std::sin(31.0f * world.time);
+        }
+        break;
     case State::Telegraph: // rears up and trembles
         lift = 4.5f;
-        pitch = -0.26f;
+        reach = m_attack == Attack::Bombs ? -9.0f : -5.0f;
+        pitch = m_attack == Attack::Bombs ? -0.40f : -0.26f;
         roll = 0.035f * std::sin(38.0f * world.time) * stateProgress();
         break;
-    case State::Slam:
-        lift = -10.0f;
-        pitch = 0.42f;
-        rate = 9.0f;
+    case State::Strike:
+        if (m_attack == Attack::Bombs) { // jerks forward with every bomb
+            lift = 2.0f;
+            reach = -4.0f + 10.0f * m_recoil;
+            pitch = -0.26f + 0.34f * m_recoil;
+            rate = 14.0f;
+        } else { // throws its whole weight at the train
+            lift = -10.0f;
+            reach = 9.0f;
+            pitch = 0.42f;
+            rate = 9.0f;
+        }
         break;
     case State::Recover:
         if (weakSpotsOpen()) { // dazed: leans out towards the train and sways
-            lift = -3.0f;
+            lift = restingLift(Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body).y);
+            reach = 3.0f;
             pitch = 0.10f + 0.04f * std::sin(2.1f * world.time);
             roll = 0.11f * std::sin(1.7f * world.time);
         }
@@ -372,13 +443,13 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     }
     const float blend = 1.0f - std::exp(-rate * dt);
     m_lift += (lift - m_lift) * blend;
+    m_reach += (reach - m_reach) * blend;
     m_pitch += (pitch - m_pitch) * blend;
     m_roll += (roll - m_roll) * std::min(3.0f * blend, 1.0f);
 
-    if (m_state == State::Slam || m_state == State::Dying)
+    if (m_state == State::Dying || (m_state == State::Strike && m_attack == Attack::Wave))
         return;
-    const glm::vec3 look = m_state == State::Telegraph ? world.track.points()[static_cast<size_t>(m_target)].position
-                                                       : world.train.carPose(world.track, 0).center;
+    const glm::vec3 look = m_state == State::Telegraph && m_attack == Attack::Wave ? world.track.points()[static_cast<size_t>(m_target)].position : train;
     const float wanted = std::atan2(look.x - m_home.x, look.z - m_home.z);
     const float turn = wrap(wanted - m_yaw + 0.5f * kTwoPi, kTwoPi) - 0.5f * kTwoPi;
     constexpr float kTurnRate = 0.9f;
@@ -557,11 +628,11 @@ void BossLogic::slowTrain(World& world, float dt)
     m_braking = false;
     const float length = world.track.length();
     if (m_slowFor > 0.0f) {
-        const float moved = wrap(world.train.position() - m_trainPosition, length);
         const float left = wrap(world.gapBegin - kNose - m_trainPosition, length);
         const float allowed = left * std::min(dt / m_slowFor, 1.0f);
-        if (moved < 0.5f * length && moved > allowed) {
-            world.train.nudge(world.track, allowed - moved);
+        if (m_covered < 0.5f * length && m_covered > allowed) {
+            world.train.nudge(world.track, allowed - m_covered);
+            m_covered = allowed;
             m_braking = world.train.speed() > 1.0f;
         }
         m_slowFor -= dt;
@@ -574,14 +645,42 @@ bool BossLogic::trainInGap(const World& world) const
     return wrap(world.train.position() + kNose - world.gapBegin, length) < wrap(world.gapEnd - world.gapBegin, length);
 }
 
+// They take turns, also from one phase to the next.
+BossLogic::Attack BossLogic::nextAttack() const
+{
+    return m_phase > 0 && m_attack == Attack::Wave ? Attack::Bombs : Attack::Wave;
+}
+
+void BossLogic::announce(const World& world)
+{
+    m_attack = nextAttack();
+    if (m_attack == Attack::Wave) {
+        const float expected = telegraphTime() + kSlamTime + 0.7f * kMaxWaveTime;
+        m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
+    }
+    enterState(State::Telegraph);
+}
+
+// After an attack it is worn out, and its weak spots stay open for a while.
+void BossLogic::beginRest(float open)
+{
+    ++m_attacks;
+    m_moved = false;
+    m_openLeft = open;
+    enterState(State::Recover);
+}
+
 BossLogic::Events BossLogic::update(World& world, const GameInput& input, float swell, float dt)
 {
     Events events;
     if (m_state == State::Inactive)
         return events;
+    m_covered = wrap(world.train.position() - m_trainPosition, world.track.length());
     m_stateTime += dt;
     m_stay += dt;
     m_openLeft = std::max(m_openLeft - dt, 0.0f);
+    m_rage = std::max(m_rage - dt, 0.0f);
+    m_recoil = std::max(m_recoil - 5.0f * dt, 0.0f);
     if (!input.fire)
         m_holdUntilRelease = false;
 
@@ -591,8 +690,18 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
             events.trackHealed = true;
         }
         m_wave.running = false;
+        m_bombs.burstAll();
         enterState(State::Dying);
         events.died = true;
+    }
+    if (m_phaseLost && (m_state == State::Idle || m_state == State::Recover)) {
+        m_phaseLost = false;
+        ++m_phase;
+        m_attacks = 0;
+        m_openLeft = 0.0f;
+        m_rage = kRageTime;
+        events.newPhase = events.roar = true;
+        enterState(State::Idle);
     }
 
     switch (m_state) {
@@ -604,34 +713,41 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Idle:
-        if (m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
+        if (raging() || m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
             break;
         if (timeToMove(world, dt)) {
             dive();
             events.dived = true;
         } else if (!m_break.active && !m_wave.running) {
-            const float expected = kPhases[m_phase].telegraph + kSlamTime + 0.7f * kMaxWaveTime;
-            m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
             events.roar = true;
-            enterState(State::Telegraph);
+            announce(world);
         }
         break;
     case State::Diving:
         if (m_stateTime >= kDiveTime)
-            surface(world, bestSpot(world, m_spots, kSurfaceTime), kSurfaceTime);
+            surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kSurfaceTime)), kSurfaceTime);
         break;
     case State::Telegraph:
-        if (m_stateTime >= kPhases[m_phase].telegraph)
-            enterState(State::Slam);
+        if (m_stateTime >= telegraphTime()) {
+            if (m_attack == Attack::Bombs)
+                m_bombs.aim(world, mouth(), kPhases[m_phase].spitPause);
+            enterState(State::Strike);
+        }
         break;
-    case State::Slam:
-        if (m_stateTime >= kSlamTime) {
-            launchWave(world);
-            ++m_attacks;
-            m_moved = false;
-            m_openLeft = kPhases[m_phase].open;
-            events.slam = true;
-            enterState(State::Recover);
+    case State::Strike:
+        if (m_attack == Attack::Wave) {
+            if (m_stateTime >= kSlamTime) {
+                launchWave(world);
+                events.slam = true;
+                beginRest(kPhases[m_phase].open);
+            }
+        } else if (m_bombs.toSpit() > 0) {
+            if (m_stateTime >= kPhases[m_phase].spitPause * static_cast<float>(InkBombs::kSalvo - m_bombs.toSpit())) {
+                m_bombs.spit(mouth());
+                m_recoil = 1.0f;
+            }
+        } else if (m_bombs.flying().empty()) { // one thing after the other: no weak spots while they fly
+            beginRest(kPhases[m_phase].openAfterBombs);
         }
         break;
     case State::Recover:
@@ -686,6 +802,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
     }
     m_trainPosition = world.train.position();
+    events.bombs = m_bombs.update(world, dt);
     moveHead(world, swell, dt);
     return events;
 }
@@ -694,6 +811,9 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
 {
     if (m_state == State::Inactive || m_state == State::Dying || m_health <= 0.0f)
         return Hit::Miss;
+    const InkBombs::Hit bomb = m_bombs.hit(position, radius);
+    if (bomb != InkBombs::Hit::Miss)
+        return bomb == InkBombs::Hit::Burst ? Hit::BombBurst : Hit::Bomb;
     const glm::vec3 p(glm::inverse(headTransform()) * glm::vec4(position, 1.0f));
     const glm::vec3 mirrored(std::abs(p.x), p.y, p.z);
     const bool onWeakSpot = glm::distance(mirrored, kEye) < 3.8f + radius || glm::distance(p, kMouth) < 6.5f + radius;
@@ -704,19 +824,21 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
         return Hit::Miss;
 
     const bool weak = onWeakSpot && weakSpotsOpen();
+    const Hit result = weak ? Hit::WeakSpot : Hit::Body;
+    if (m_phaseLost) // the next phase has to show itself first
+        return result;
     m_health -= damage * (weak ? 1.0f : kBodyShare);
-    // Each phase shows at least one attack before it can end.
+    // Who shoots very well still gets to see the attacks of each phase, only sooner.
     const float phaseEnd = m_fullHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
     if (m_health <= phaseEnd) {
-        if (m_attacks == 0) {
+        if (m_attacks < kPhases[m_phase].attacks) {
             m_health = std::max(phaseEnd, 0.01f * m_fullHealth);
+            m_openLeft = 0.0f;
         } else if (m_phase + 1 < kPhaseCount) {
             m_health = phaseEnd;
-            ++m_phase;
-            m_attacks = 0;
-            m_openLeft = 0.0f;
+            m_phaseLost = true;
         }
     }
     m_health = std::max(m_health, 0.0f);
-    return weak ? Hit::WeakSpot : Hit::Body;
+    return result;
 }

@@ -22,6 +22,7 @@ class Showcase {
 public:
     static constexpr int kLevels = 4; // 0..3
     static const glm::vec3 kCenter;   // open water in front of the first view, in the sun
+    static constexpr glm::vec3 kBossMouth{0.0f, 12.0f, 7.5f}; // of the boss head on its stand, from the center
 
     ShowcaseSettings settings;
 

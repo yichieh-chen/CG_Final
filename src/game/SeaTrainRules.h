@@ -73,12 +73,14 @@ public:
 
     // What the rules must know about the boss, which lives in its own class.
     struct BossLink {
-        std::function<bool(const glm::vec3& position, float radius, float damage)> hit;
+        // Tests a bullet and returns the points that it is worth; 0 = it missed.
+        std::function<int(const glm::vec3& position, float radius, float damage)> hit;
         std::optional<glm::vec3> center; // lets the gun aim at it
         float radius = 0.0f;
         bool weak = false;               // its weak spot is open, so hits are worth more
         bool dying = false;              // beaten, the animation is still running
         bool holdFire = false;           // the player is dragging a control point
+        std::vector<ballistics::Motion> threats; // what it has thrown; the gun locks on to these as well
     };
 
     explicit SeaTrainRules(const World& world);
@@ -90,6 +92,7 @@ public:
     void bossDefeated();
     void trainFell(const glm::vec3& position);
     void trackRepaired(const glm::vec3& position);
+    void bombHit(const glm::vec3& position);
 
     Difficulty difficulty() const { return m_difficulty; }
     const DifficultySettings& settings() const { return settingsOf(m_difficulty); }
@@ -115,6 +118,7 @@ public:
     const std::vector<Treasure>& treasures() const { return m_treasures; }
     const std::vector<Projectile>& shells() const { return m_shells; }
     const std::vector<Projectile>& ink() const { return m_ink; }
+    const std::vector<ballistics::Motion>& threats() const { return m_threats; } // of the boss, as of the last step
     std::vector<Event> takeEvents();                  // everything since the last call
 
     const Turret& turret() const { return m_turret; }
@@ -161,6 +165,7 @@ private:
     std::vector<Treasure> m_treasures;
     std::vector<Projectile> m_shells;
     std::vector<Projectile> m_ink;
+    std::vector<ballistics::Motion> m_threats;
     std::vector<Event> m_events;
 
     Difficulty m_difficulty = Difficulty::Normal;

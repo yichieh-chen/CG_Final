@@ -61,4 +61,5 @@ private:
     float m_share = 0.0f;
     std::vector<Frame> m_path;
     std::vector<glm::vec3> m_tangents; // from each ring to the next one
+    std::vector<glm::vec3> m_nextTangents; // on the way to what the pose and the goal ask for
 };

@@ -106,7 +106,7 @@ void Tentacle::update(const TentaclePose& target, float direction, float rate, f
     follow(m_pose, m_nextPose);
     m_nextDirection += blend * std::remainder(direction - m_nextDirection, kTwoPi);
     m_direction += blend * std::remainder(m_nextDirection - m_direction, kTwoPi);
-    constexpr float kSwing = 25.0f; // per second
+    constexpr float kSwing = 30.0f; // per second
     rebuildCurve(1.0f - std::exp(-kSwing * dt));
 }
 
@@ -163,13 +163,17 @@ void Tentacle::rebuildCurve(float swing)
     }
     if (m_share > 0.0f)
         reachWith(tangents, side);
-    // The inverse kinematics can find quite another way for a slightly different goal; the arm swings over to it.
+    // The inverse kinematics can find quite another way for a slightly different goal; the arm swings over to it,
+    // in two steps like the pose.
     if (swing < 1.0f) {
         for (size_t i = 0; i < tangents.size(); ++i) {
-            tangents[i] = glm::normalize(glm::mix(m_tangents[i], tangents[i], swing));
+            m_nextTangents[i] = glm::normalize(glm::mix(m_nextTangents[i], tangents[i], swing));
+            tangents[i] = glm::normalize(glm::mix(m_tangents[i], m_nextTangents[i], swing));
             if (i + 1 < tangents.size())
                 m_path[i + 1].position = m_path[i].position + step * tangents[i];
         }
+    } else {
+        m_nextTangents = tangents;
     }
     m_tangents = tangents;
 

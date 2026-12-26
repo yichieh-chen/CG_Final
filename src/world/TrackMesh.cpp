@@ -1,15 +1,16 @@
 #include "world/TrackMesh.h"
 
 #include "core/Sweep.h"
+#include "world/TrackSupports.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
 const glm::vec3 kSteel(0.42f, 0.45f, 0.50f);
 const glm::vec3 kWood(0.27f, 0.15f, 0.08f);
-const glm::vec3 kTimber(0.36f, 0.22f, 0.12f);
 
 // The rail plane, where wheels touch, is the top of the rails.
 constexpr float kRailHeight = 0.6f;
@@ -79,103 +80,10 @@ MeshData buildTie(float gauge)
     return sweep(rectangle(-half, -kRailHeight - kTieHeight, half, -kRailHeight), {back, front}, false, kWood);
 }
 
-void addBeam(MeshData& mesh, const glm::vec3& from, const glm::vec3& to, const glm::vec3& facing, float halfWidth)
-{
-    Frame a;
-    a.position = from;
-    a.tangent = glm::normalize(to - from);
-    a.right = glm::normalize(glm::cross(facing, a.tangent));
-    a.up = glm::cross(a.tangent, a.right);
-    Frame b = a;
-    b.position = to;
-    mesh.append(sweep(rectangle(-halfWidth, -halfWidth, halfWidth, halfWidth), {a, b}, false, kTimber));
-}
-
-constexpr float kLegSpread = 0.09f; // outward run of each leg per unit of height
-
-struct Bent {
-    glm::vec3 top;    // centre, just below the ties
-    glm::vec3 side;   // horizontal, across the track
-    glm::vec3 along;  // horizontal, along the track
-    float halfWidth;  // at the top
-};
-
-bool crossesLowerTrack(const Bent& bent, float s, const Track& track, const std::vector<Frame>& samples,
-                       float sampleSpacing, float baseY)
-{
-    constexpr float kTrainRadius = 5.0f;
-    constexpr float kOwnTrack = 12.0f; // arc length either side that belongs to this support
-    for (size_t i = 0; i < samples.size(); ++i) {
-        const float gap = std::abs(static_cast<float>(i) * sampleSpacing - s);
-        if (std::min(gap, track.length() - gap) < kOwnTrack)
-            continue;
-        const glm::vec3 train = samples[i].position + 3.0f * samples[i].up;
-        if (samples[i].position.y > bent.top.y || train.y + kTrainRadius < baseY)
-            continue;
-        const glm::vec3 offset = train - bent.top;
-        const float width = bent.halfWidth + kLegSpread * std::max(-offset.y + kTrainRadius, 0.0f);
-        if (std::abs(glm::dot(offset, bent.along)) < kTrainRadius &&
-            std::abs(glm::dot(offset, bent.side)) < width + kTrainRadius)
-            return true;
-    }
-    return false;
-}
-
-// A trestle: two leaning legs, level beams and crossed braces.
-void addBent(MeshData& mesh, const Bent& bent, const Frame& frame, float baseY)
-{
-    constexpr float kPanelHeight = 12.0f;
-    constexpr int kMostPanels = 16; // enough for every height that the editor allows
-    const auto legPoint = [&](float sign, float y) {
-        const glm::vec3 head = bent.top + frame.right * (sign * bent.halfWidth);
-        const float drop = head.y - y;
-        return glm::vec3(head.x, y, head.z) + bent.side * (sign * kLegSpread * drop);
-    };
-    const glm::vec3 left = bent.top - frame.right * bent.halfWidth;
-    const glm::vec3 right = bent.top + frame.right * bent.halfWidth;
-    addBeam(mesh, left - frame.right * 0.6f, right + frame.right * 0.6f, bent.along, 0.4f);
-    addBeam(mesh, left, legPoint(-1.0f, baseY), bent.along, 0.4f);
-    addBeam(mesh, right, legPoint(1.0f, baseY), bent.along, 0.4f);
-
-    const float height = std::min(left.y, right.y) - baseY;
-    const int panels = std::clamp(static_cast<int>(std::round(height / kPanelHeight)), 1, kMostPanels);
-    const float panel = height / static_cast<float>(panels);
-    for (int i = 0; i < panels; ++i) {
-        const float low = baseY + panel * static_cast<float>(i);
-        const float high = low + panel;
-        if (i > 0)
-            addBeam(mesh, legPoint(-1.0f, low), legPoint(1.0f, low), bent.along, 0.28f);
-        const glm::vec3 apart = bent.along * 0.35f; // so that the braces do not cut through each other
-        addBeam(mesh, legPoint(-1.0f, low) + apart, legPoint(1.0f, high) + apart, bent.along, 0.18f);
-        addBeam(mesh, legPoint(1.0f, low) - apart, legPoint(-1.0f, high) - apart, bent.along, 0.18f);
-    }
-}
-
-// An endless track, from a file with far-away points, gets coarser parts instead of millions of them.
-float coarseness(const Track& track)
-{
-    constexpr float kLongTrack = 20000.0f;
-    return std::max(track.length() / kLongTrack, 1.0f);
-}
-
-int evenCount(float length, float spacing)
-{
-    return std::max(1, static_cast<int>(std::round(length / std::max(spacing, 0.1f))));
-}
-
 float positive(float value, float period)
 {
     value = std::fmod(value, period);
     return value < 0.0f ? value + period : value;
-}
-
-// True when s lies in the gap or within margin of it.
-bool inGap(const Track& track, const TrackMeshOptions& options, float s, float margin)
-{
-    if (options.gapBegin == options.gapEnd)
-        return false;
-    const float length = positive(options.gapEnd - options.gapBegin, track.length());
-    return positive(s - options.gapBegin + margin, track.length()) < length + 2.0f * margin;
 }
 
 // From the end of the gap round to its beginning.
@@ -190,42 +98,26 @@ std::vector<Frame> intactFrames(const Track& track, const TrackMeshOptions& opti
     return frames;
 }
 
-MeshData buildSupports(const Track& track, const TrackMeshOptions& options)
+} // namespace
+
+float coarseness(const Track& track)
 {
-    constexpr float kMinUp = 0.5f;     // steeper or upside-down track hangs free
-    constexpr float kMinHeight = 2.0f;
-
-    const int sampleCount = evenCount(track.length(), 2.0f * coarseness(track));
-    const float sampleSpacing = track.length() / static_cast<float>(sampleCount);
-    std::vector<Frame> samples;
-    for (int i = 0; i < sampleCount; ++i)
-        samples.push_back(track.frameAt(static_cast<float>(i) * sampleSpacing));
-
-    MeshData mesh;
-    const int count = evenCount(track.length(), options.supportSpacing * coarseness(track));
-    for (int i = 0; i < count; ++i) {
-        const float s = track.length() * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
-        if (inGap(track, options, s, 1.0f))
-            continue;
-        const Frame frame = track.frameAt(s);
-        const glm::vec3 level(frame.right.x, 0.0f, frame.right.z);
-        if (frame.up.y < kMinUp || glm::length(level) < 0.1f)
-            continue;
-        Bent bent;
-        bent.top = frame.position - frame.up * (kRailHeight + kTieHeight + 0.4f);
-        bent.side = glm::normalize(level);
-        bent.along = glm::cross(bent.side, glm::vec3(0.0f, 1.0f, 0.0f));
-        bent.halfWidth = 0.5f * options.gauge;
-        const float lowestHead = bent.top.y - std::abs(frame.right.y) * bent.halfWidth;
-        if (lowestHead - options.supportBaseY < kMinHeight ||
-            crossesLowerTrack(bent, s, track, samples, sampleSpacing, options.supportBaseY))
-            continue;
-        addBent(mesh, bent, frame, options.supportBaseY);
-    }
-    return mesh;
+    constexpr float kLongTrack = 20000.0f;
+    return std::max(track.length() / kLongTrack, 1.0f);
 }
 
-} // namespace
+int evenCount(float length, float spacing)
+{
+    return std::max(1, static_cast<int>(std::round(length / std::max(spacing, 0.1f))));
+}
+
+bool TrackMeshOptions::inGap(const Track& track, float s, float margin) const
+{
+    if (gapBegin == gapEnd)
+        return false;
+    const float length = positive(gapEnd - gapBegin, track.length());
+    return positive(s - gapBegin + margin, track.length()) < length + 2.0f * margin;
+}
 
 TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
 {
@@ -245,9 +137,11 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
     const int ties = evenCount(track.length(), options.tieSpacing * coarse);
     for (int i = 0; i < ties; ++i) {
         const float s = track.length() * static_cast<float>(i) / static_cast<float>(ties);
-        if (!inGap(track, options, s, 0.6f))
+        if (!options.inGap(track, s, 0.6f))
             result.tieInstances.push_back(track.frameAt(s).matrix());
     }
-    result.supports = buildSupports(track, options);
+    TrackSupports supports = buildTrackSupports(track, options);
+    result.supports = std::move(supports.mesh);
+    result.supported = std::move(supports.places);
     return result;
 }

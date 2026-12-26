@@ -1,6 +1,7 @@
 #include "render/WorldRenderer.h"
 
 #include "core/Sweep.h"
+#include "world/TrackSupports.h"
 #include "world/TrainParts.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -197,6 +198,7 @@ void WorldRenderer::buildSites(const World& world)
             m_lighthouseSites.push_back(siteIndex);
         }
     }
+    m_works.resize(world.sites.size());
     m_tunnels.resize(world.sites.size());
     m_siteCleared.assign(world.sites.size(), 0);
 }
@@ -225,21 +227,6 @@ void WorldRenderer::placePlants()
 
 void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
 {
-    TrackMeshOptions options;
-    options.adaptive = adaptive;
-    options.supportBaseY = kSeaFloorY;
-    options.gapBegin = world.gapBegin;
-    options.gapEnd = world.gapEnd;
-    const TrackMesh mesh = buildTrackMesh(world.track, options);
-    m_railFrames = mesh.railFrames;
-    m_rails = Mesh(mesh.rails);
-    m_supports = Mesh(mesh.supports);
-    m_ties.mesh = Mesh(mesh.tie);
-    m_ties.instances.clear();
-    for (const glm::mat4& tie : mesh.tieInstances)
-        m_ties.instances.push_back({tie, glm::vec4(1.0f)});
-    m_ties.mesh.setInstances(m_ties.instances);
-
     const TrackSamples samples(world.track);
     bool moved = false;
     for (size_t i = 0; i < m_islands.size(); ++i) {
@@ -252,6 +239,25 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
         placePlants();
     m_groundTrack = world.track;
 
+    SupportLand land;
+    for (size_t i = 0; i < m_islands.size(); ++i)
+        land.add(*m_works[i], world.sites[i].position, m_islands[i].reach, world.sites[i].lighthouseHeight);
+    TrackMeshOptions options;
+    options.adaptive = adaptive;
+    options.supportBaseY = kSeaFloorY;
+    options.land = &land;
+    options.gapBegin = world.gapBegin;
+    options.gapEnd = world.gapEnd;
+    const TrackMesh mesh = buildTrackMesh(world.track, options);
+    m_railFrames = mesh.railFrames;
+    m_rails = Mesh(mesh.rails);
+    m_supports = Mesh(mesh.supports);
+    m_ties.mesh = Mesh(mesh.tie);
+    m_ties.instances.clear();
+    for (const glm::mat4& tie : mesh.tieInstances)
+        m_ties.instances.push_back({tie, glm::vec4(1.0f)});
+    m_ties.mesh.setInstances(m_ties.instances);
+
     m_trackRevision = world.track.revision();
     m_gapBegin = world.gapBegin;
     m_gapEnd = world.gapEnd;
@@ -262,7 +268,7 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
 void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track, size_t site)
 {
     const models::Island& island = m_islands[site];
-    const Earthworks works(track, island, world.sites[site].position);
+    const Earthworks& works = m_works[site].emplace(track, island, world.sites[site].position);
     m_islandMeshes[site] = Mesh(models::reshapeIsland(island, works));
 
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];

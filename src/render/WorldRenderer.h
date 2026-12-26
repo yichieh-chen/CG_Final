@@ -6,6 +6,7 @@
 #include "world/World.h"
 
 #include <array>
+#include <optional>
 
 struct WorldViewSettings {
     bool controlPoints = true;
@@ -97,6 +98,7 @@ private:
     Mesh m_rails;
     Mesh m_supports;
     InstanceGroup m_ties;
+    std::vector<std::optional<Earthworks>> m_works;   // per island, for the track in m_groundTrack
     std::vector<std::vector<TunnelMeshes>> m_tunnels; // per island
     std::vector<std::vector<Plant>> m_plants;         // per island
     Track m_groundTrack; // the one they were built for

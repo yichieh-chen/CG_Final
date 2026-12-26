@@ -30,6 +30,7 @@ private:
     static bool same(const Moment& a, const Moment& b);
     static bool jumped(const Moment& a, const Moment& b); // no smooth change from one to the other
     static void setUniforms(const Shader& shader, const Moment& moment, float flash, float pixelScale);
+    void resize(int size);         // of a side; both cube maps are empty then
     void drawSide(int side) const; // of the next cube map
     void showNext();
 
@@ -38,6 +39,7 @@ private:
     Moment m_shown;     // in m_cube
     Moment m_next;
     int m_side = 0;     // of m_nextCube, still to be drawn
+    int m_size = 0;     // of a side in texels
     GLuint m_framebuffers[2] = {};
     Shader m_bakeShader;
     Shader m_drawShader;

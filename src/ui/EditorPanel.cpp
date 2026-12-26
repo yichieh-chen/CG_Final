@@ -355,8 +355,12 @@ void EditorPanel::drawRendering(Targets& t)
         t.settings.quality = static_cast<Quality>(quality);
         t.settingsChanged = true;
     }
+    tip("Low and Medium save work where it is seen least. The switches below stay as they are.");
     if (ImGui::Checkbox("Dynamic resolution", &t.settings.dynamicResolution))
         t.settingsChanged = true;
+    tip("Draws fewer pixels while the graphics card cannot keep up with 60 pictures a second.");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d x %d", t.stats.pictureSize.x, t.stats.pictureSize.y);
     ImGui::Checkbox("Flat bands", &p.bands);
     ImGui::SameLine();
     ImGui::Checkbox("Halftone dots", &p.dots);

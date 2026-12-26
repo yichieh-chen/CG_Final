@@ -12,16 +12,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
 namespace {
 
-constexpr int kSurfaceCells = 352;
-constexpr int kCausticCells = 288;
-constexpr int kCellsPerTile = 16; // divides both grids
+constexpr int kCellsPerTile = 16; // divides both grids, see RenderBudget
 constexpr float kCausticInterval = 1.0f / 31.0f; // seconds; the height maps change 30 times a second as well
-constexpr int kCausticSize = 1024;
 constexpr float kCausticMargin = 4.0f; // light also comes in from this far outside the lit area
 // Depth at which the light is caught. Deeper, the folded sheets blur into each other; shallower, they
 // have not met yet. This is where the shallows around the islands show the sharpest web.
@@ -152,10 +150,10 @@ struct Water::Impl {
     WaterSim ripples;
     Wall wall;
     HeightMapSequence heightMap;
-    IndexGrid surfaceGrid{kSurfaceCells, kCellsPerTile};
-    IndexGrid causticGrid{kCausticCells, kCellsPerTile};
-    Framebuffer rawCaustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
-    Framebuffer caustics{kCausticSize, kCausticSize, {GL_R16F}, 0};
+    std::optional<IndexGrid> surfaceGrid; // these four as fit() makes them
+    std::optional<IndexGrid> causticGrid;
+    Framebuffer rawCaustics;
+    Framebuffer caustics;
     Framebuffer reflection;
     Framebuffer refraction;
     Shader surfaceShader{"water.vert", "water.frag"};
@@ -168,18 +166,31 @@ struct Water::Impl {
     long long triangles = 0;
     int drawCalls = 0;
 
-    Impl();
+    void fit(const RenderBudget& budget); // sizes of grids and maps
     // Uniforms and textures of water_surface.glsl; units 0 and 1.
     void bindSurface(const Shader& shader, const WaterSettings& settings, float time) const;
     void setWall(const Shader& shader, bool shown) const; // uniforms of water_wall.glsl
     void renderCaustics(const WaterSettings& settings, const FrameContext& frame);
 };
 
-Water::Impl::Impl()
+void Water::Impl::fit(const RenderBudget& budget)
 {
+    const auto make = [](std::optional<IndexGrid>& grid, int cells) {
+        if (!grid || grid->tilesPerSide() != cells / kCellsPerTile)
+            grid.emplace(cells, kCellsPerTile);
+    };
+    make(surfaceGrid, budget.surfaceCells);
+    make(causticGrid, budget.causticCells);
+    if (caustics.width() == budget.causticSize)
+        return;
+    const GlStateScope restore;
+    rawCaustics = Framebuffer(budget.causticSize, budget.causticSize, {GL_R16F}, 0);
+    caustics = Framebuffer(budget.causticSize, budget.causticSize, {GL_R16F}, 0);
     caustics.color().bind(0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glGenerateMipmap(GL_TEXTURE_2D);
+    causticsLit = true; // nothing is drawn yet: draw the light or the neutral value now
+    causticsTime = -1.0f;
 }
 
 void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& settings, float time) const
@@ -243,7 +254,8 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
 
         causticsShader.use();
         bindSurface(causticsShader, settings, frame.time);
-        causticsShader.set("uGridCells", kCausticCells);
+        const int cells = frame.budget.causticCells;
+        causticsShader.set("uGridCells", cells);
         causticsShader.set("uCenter", area.center);
         causticsShader.set("uHalfSize", area.halfSize);
         causticsShader.set("uMargin", kCausticMargin);
@@ -251,17 +263,18 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
         causticsShader.set("uDetail", kCausticDetail);
         causticsShader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
         causticsShader.set("uSunDir", glm::normalize(sun));
-        const float texel = 2.0f * area.halfSize / static_cast<float>(kCausticSize);
+        const float size = static_cast<float>(caustics.width());
+        const float texel = 2.0f * area.halfSize / size;
         causticsShader.set("uTexelArea", texel * texel);
-        causticGrid.draw();
-        triangles += 2 * kCausticCells * kCausticCells;
+        causticGrid->draw();
+        triangles += 2 * cells * cells;
         ++drawCalls;
 
         glDisable(GL_BLEND);
         caustics.bind();
         causticsBlurShader.use();
         causticsBlurShader.set("uLight", 0);
-        causticsBlurShader.set("uStep", std::max(kCausticSoftness / texel, 0.5f) / static_cast<float>(kCausticSize));
+        causticsBlurShader.set("uStep", std::max(kCausticSoftness / texel, 0.5f) / size);
         rawCaustics.color().bind(0);
         drawFullscreenTriangle();
     }
@@ -319,6 +332,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
 {
     Impl& impl = *m_impl;
     impl.triangles = impl.drawCalls = 0;
+    impl.fit(frame.budget);
     impl.ripples.updateSurface();
     impl.heightMap.update(frame.time);
     impl.renderCaustics(settings, frame);
@@ -342,14 +356,17 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
         glClearBufferfv(GL_DEPTH, 0, &farthest);
         view.resolution = static_cast<float>(height) / static_cast<float>(frame.height);
         view.clipPlane = glm::vec4(0.0f, keepSide, 0.0f, margin - keepSide * kWaterLevel);
+        // Half of the view below the water is sky above the horizon, which the waves never show.
+        view.wholeSky = keepSide > 0.0f || frame.budget.refractionDivisor == 1;
         drawScene(view);
     };
     const int divisor = settings.halfReflection ? 2 : 1;
+    const int below = frame.budget.refractionDivisor;
     if (settings.sceneReflection)
         pass(impl.reflection, std::max(frame.width / divisor, 1), std::max(frame.height / divisor, 1), mirrored(frame.camera), side,
              0.2f);
     if (settings.sceneRefraction)
-        pass(impl.refraction, frame.width, frame.height, frame.camera, -side, 1.0f + swell);
+        pass(impl.refraction, std::max(frame.width / below, 1), std::max(frame.height / below, 1), frame.camera, -side, 1.0f + swell);
 }
 
 void Water::draw(const FrameContext& frame)
@@ -371,7 +388,7 @@ void Water::draw(const FrameContext& frame)
     const Shader& shader = impl.surfaceShader;
     shader.use();
     impl.bindSurface(shader, settings, frame.time);
-    shader.set("uGridCells", kSurfaceCells);
+    shader.set("uGridCells", impl.surfaceGrid->tilesPerSide() * kCellsPerTile);
     shader.set("uHalfSize", kWaterHalfSize);
     shader.set("uLinearPart", kGridLinearPart);
     shader.set("uPower", kGridPower);
@@ -418,10 +435,10 @@ void Water::draw(const FrameContext& frame)
     }
 
     const Frustum frustum(viewProjection);
-    const int tiles = impl.surfaceGrid.tilesPerSide();
+    const int tiles = impl.surfaceGrid->tilesPerSide();
     const auto edge = [tiles](int i) { return surfaceCoordinate(2.0f * static_cast<float>(i) / static_cast<float>(tiles) - 1.0f); };
     const float lean = kWallLean * impl.wall.width; // the wall leaves its tile
-    const int drawn = impl.surfaceGrid.draw([&](int column, int row) {
+    const int drawn = impl.surfaceGrid->draw([&](int column, int row) {
         if (!settings.tileCulling)
             return true;
         glm::vec3 lo(edge(column) - lean, -kHighestWave, edge(row) - lean);

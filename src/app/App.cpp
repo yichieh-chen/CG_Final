@@ -131,7 +131,7 @@ public:
         m_scene.showcase.mend();
         m_app.m_steamTimer = 0.0f;
     }
-    void setQuality(Quality quality) override { applyQuality(quality, m_scene.sceneRenderer, m_scene.water.settings, m_app.m_post, m_app.m_view); }
+    void setQuality(Quality quality) override { m_app.m_quality = quality; }
     int railSamples() const override { return m_scene.worldRenderer.railSamples(); }
     PassView shownView() const override
     {
@@ -483,6 +483,7 @@ void App::run()
         watchWindow();
         const double now = glfwGetTime();
         accumulator += std::min(now - previous, kMaxFrameTime);
+        watchSpeed(now - previous);
         previous = now;
         while (accumulator >= kFixedDt) {
             update(kFixedDt);
@@ -495,7 +496,7 @@ void App::run()
 }
 
 // The same scene and camera path once with all performance tricks, once without each of them and
-// once without any.
+// once without any. Then with all tricks at each quality level.
 void App::runBenchmark()
 {
     glfwSwapInterval(0);
@@ -505,6 +506,7 @@ void App::runBenchmark()
     const std::vector<PerformanceTrick> tricks = performanceTricks(s.sceneRenderer, s.water.settings, m_view);
     const int trickCount = static_cast<int>(tricks.size());
     const int runCount = trickCount + 3; // the last one repeats the first, to show the noise
+    const std::vector<Quality> others = {Quality::Medium, Quality::Low}; // all runs before are at High
 
     // Draws a run and measures all but its first frames. False when the user closes the window.
     const auto measure = [&](benchmark::Run& run) {
@@ -551,7 +553,7 @@ void App::runBenchmark()
         benchmark::Run trial{"", 30};
         if (!measure(trial))
             return;
-        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount);
+        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount + static_cast<int>(others.size()));
     }
     std::vector<benchmark::Run> runs;
     for (int i = 0; i < runCount; ++i) {
@@ -572,13 +574,24 @@ void App::runBenchmark()
             return;
         runs.push_back(run);
     }
+    for (const PerformanceTrick& trick : tricks)
+        *trick.on = true;
+    std::vector<benchmark::LevelRun> levels = {{Quality::High, runs.back()}};
+    for (const Quality level : others) {
+        m_quality = level;
+        std::fprintf(stderr, "Quality %s, %d frames\n", qualityName(level), frames);
+        benchmark::Run run{qualityName(level), frames};
+        if (!measure(run))
+            return;
+        levels.push_back({level, run});
+    }
 
     benchmark::Machine machine;
     const auto text = [](GLenum name) { return std::string(reinterpret_cast<const char*>(glGetString(name))); };
     machine.gpu = text(GL_RENDERER);
     machine.driver = text(GL_VERSION);
     glfwGetFramebufferSize(m_window, &machine.width, &machine.height);
-    const std::string report = benchmark::report(machine, runs);
+    const std::string report = benchmark::report(machine, runs) + benchmark::levelReport(machine, levels);
     std::fputs(report.c_str(), stdout);
     std::ofstream file(m_options.benchmarkPath);
     file << report;
@@ -591,7 +604,9 @@ void App::runBenchmark()
 void App::applySettings()
 {
     Scene& s = *m_scene;
-    applyQuality(m_settings.quality, s.sceneRenderer, s.water.settings, m_post, m_view);
+    if (m_quality != m_settings.quality || s.resolution.enabled != m_settings.dynamicResolution)
+        s.resolution.reset();
+    m_quality = m_settings.quality;
     s.resolution.enabled = m_settings.dynamicResolution;
     s.audio.masterVolume = m_settings.masterVolume;
     s.audio.musicVolume = m_settings.musicVolume;
@@ -603,6 +618,43 @@ void App::changeSettings()
 {
     applySettings();
     m_settingsUnsaved = true;
+}
+
+// Only the main loop calls this. A picture for a file, a recording and the benchmark must not depend on the speed
+// of the machine.
+void App::watchSpeed(double seconds)
+{
+    if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED) == GLFW_TRUE)
+        return; // nothing has been drawn
+    double work = m_scene->gpuTimer.lastFrame();
+    if (m_settings.qualityBy == Settings::ChosenBy::Nobody && !m_tour->running())
+        findQuality(work, seconds);
+    if (work <= 0.0) { // not every driver can tell
+        GLFWmonitor* monitor = monitorOfWindow();
+        const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        const int rate = mode && mode->refreshRate > 0 ? std::min(mode->refreshRate, 60) : 60; // a faster one need not be filled
+        work = DynamicResolution::workWithoutTimer(1000.0 * seconds, 1000.0 / rate);
+    }
+    m_scene->resolution.update(work, seconds);
+}
+
+// Tries the levels on the title page until one of them is fast enough, and keeps it.
+void App::findQuality(double workMilliseconds, double seconds)
+{
+    Scene& s = *m_scene;
+    if (!m_playing || !s.game.atTitle() || s.game.settingsOpen()) { // too early for an answer; the next time on this page
+        m_trial = QualityTrial();
+        m_quality = m_settings.quality;
+        return;
+    }
+    s.resolution.reset(); // or a smaller picture would be measured
+    const std::optional<Quality> best = m_trial.update(workMilliseconds, seconds);
+    m_quality = best.value_or(m_trial.level());
+    if (!best)
+        return;
+    m_settings.quality = *best;
+    m_settings.qualityBy = Settings::ChosenBy::Computer;
+    changeSettings();
 }
 
 GameContext App::gameContext()
@@ -916,6 +968,7 @@ void App::update(float dt)
 void App::startTour(int stop)
 {
     m_titleAfterTour = m_playing;
+    m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
     m_scene->audio.setMusic(Audio::Music::Calm);
     m_tour->start(stop);
@@ -1051,9 +1104,10 @@ FrameContext App::frameContext() const
     const Weather& weather = world.weather;
     FrameContext frame;
     glfwGetFramebufferSize(m_window, &frame.outputWidth, &frame.outputHeight);
-    const float scale = m_scene->resolution.scale();
-    frame.width = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputWidth)));
-    frame.height = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputHeight)));
+    frame.budget = budgetOf(m_quality);
+    const glm::ivec2 size = pictureSize(frame.budget, m_scene->resolution.scale(), {frame.outputWidth, frame.outputHeight});
+    frame.width = size.x;
+    frame.height = size.y;
     frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
     frame.sunDirection = world.sunDirection;
     frame.time = world.time;
@@ -1097,14 +1151,17 @@ void App::render()
     if (m_playing && m_chaseView && !s.game.usesPointer())
         frame.aim = s.game.aim();
 
-    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.height));
+    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.outputHeight));
     view.hideTrain = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
     view.controlPoints = view.controlPoints && m_camera.mode == CameraMode::Orbit; // the overlay draws those of the top view
     view.flatMarks = m_camera.mode == CameraMode::TopDown;
     renderScene(frame, view);
 
     s.game.setView(frame.camera);
+    const Quality before = m_settings.quality;
     drawUi();
+    if (m_settings.quality != before)
+        m_settings.qualityBy = Settings::ChosenBy::Player;
     if (s.game.takeSettingsChange())
         changeSettings();
     if (m_settingsUnsaved && !ImGui::IsAnyItemActive()) { // a slider has come to rest
@@ -1137,9 +1194,8 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.storm.updateShelter(items);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
-    const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
     const auto drawOpaque = [&](const PassView& pass) {
-        s.sceneRenderer.draw(items, pass, frame, caustics);
+        s.sceneRenderer.draw(items, pass, frame, s.water.settings.caustics ? &s.water.causticsTexture() : nullptr);
         s.sky.draw(pass, frame);
     };
     s.gpuTimer.begin(FramePass::WaterMaps);
@@ -1150,7 +1206,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.gpuTimer.begin(FramePass::WaterMaps);
     });
     s.gpuTimer.begin(FramePass::Scene);
-    s.post.begin(frame.width, frame.height);
+    s.post.begin(frame);
     drawOpaque(frame.camera);
     s.gpuTimer.begin(FramePass::Water);
     s.water.draw(frame);
@@ -1164,6 +1220,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.stats = s.sceneRenderer.stats();
     s.stats.drawCalls += s.water.drawCalls();
     s.stats.triangles += s.water.triangles();
+    s.stats.pictureSize = {frame.width, frame.height};
 }
 
 // Top right corner, independent of the editor panel.

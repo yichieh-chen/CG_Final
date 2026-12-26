@@ -36,6 +36,7 @@ public:
     const glm::vec3& aim() const { return m_aim; } // direction of the crosshair
 
     bool atTitle() const { return m_title; }
+    bool settingsOpen() const { return m_settingsOpen; }
     bool paused() const { return m_paused; }
     void setPaused(bool paused);
     bool goBack(); // one step towards the editor: the pause menu, the title; false when it is already there

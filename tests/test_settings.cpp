@@ -50,6 +50,28 @@ void testRoundTrip()
     CHECK(same(loadSettings(path), Settings{}));
 }
 
+// A file without a level tells the title page to look for one, and does so until there is an answer.
+void testWhoHasChosen()
+{
+    using By = Settings::ChosenBy;
+    CHECK(Settings{}.qualityBy == By::Player && loadSettings("").qualityBy == By::Player); // pictures and benchmarks never measure
+    CHECK(read("").qualityBy == By::Nobody && read("volume 0.5\nquality Best\n").qualityBy == By::Nobody);
+    CHECK(read("quality High\n").qualityBy == By::Player);
+
+    const std::string path = (folder() / "choice.txt").string();
+    Settings s = loadSettings(path);
+    CHECK(s.qualityBy == By::Nobody);
+    s.masterVolume = 0.25f;
+    CHECK(saveSettings(s, path));
+    s = loadSettings(path);
+    CHECK(s.qualityBy == By::Nobody && s.masterVolume == 0.25f);
+    s.quality = Quality::Medium;
+    s.qualityBy = By::Computer;
+    CHECK(saveSettings(s, path));
+    s = loadSettings(path);
+    CHECK(s.qualityBy == By::Player && s.quality == Quality::Medium);
+}
+
 void testLines()
 {
     // In any order, with any white space; the last word on a setting counts.
@@ -90,6 +112,7 @@ int main()
     fs::remove_all(folder());
     fs::create_directories(folder());
     testRoundTrip();
+    testWhoHasChosen();
     testLines();
     testDamage();
     fs::remove_all(folder());

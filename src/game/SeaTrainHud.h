@@ -45,6 +45,7 @@ public:
         const BestScores* best = nullptr;
         bool newBest = false;
         bool title = false;
+        std::string titleNote; // small, in a corner
         bool paused = false;
     };
     enum class Action { None, Start, Restart, Resume, Title, Tour, Settings, Leave, Quit };

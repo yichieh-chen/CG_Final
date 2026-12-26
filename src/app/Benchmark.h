@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/GpuTimer.h"
+#include "render/Quality.h"
 #include "render/RenderTypes.h"
 #include "world/Track.h"
 
@@ -42,5 +43,14 @@ struct Machine {
 // Text that is also a Markdown table. The first run is the one that the others are compared with, and the last
 // one repeats it.
 std::string report(const Machine& machine, const std::vector<Run>& runs);
+
+struct LevelRun {
+    Quality level = Quality::High;
+    Run run;
+};
+
+// The second part of the report, from the highest level to the lowest: another table, and in words the best level
+// that reaches 60 frames per second.
+std::string levelReport(const Machine& machine, const std::vector<LevelRun>& levels);
 
 } // namespace benchmark

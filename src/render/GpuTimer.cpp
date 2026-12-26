@@ -101,6 +101,7 @@ void GpuTimer::collect(bool wait)
             m_free.push_back(segment.query);
         }
         m_waiting.pop_front();
+        m_lastFrame = totalTime(times);
         for (size_t i = 0; i < times.size(); ++i) {
             m_sum[i] += times[i];
             m_smoothed[i] += (times[i] - m_smoothed[i]) * (m_summedFrames == 0 ? 1.0 : kSmoothing);

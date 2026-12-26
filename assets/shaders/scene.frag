@@ -30,6 +30,7 @@ uniform vec3 uEye;
 uniform vec3 uViewBack;   // from the scene towards the viewer
 uniform bool uOrtho;
 uniform vec3 uSunDirection;
+uniform int uShading = 2; // how much work goes into a pixel: 2 = all of it, 1 = less, 0 = least; see RenderBudget
 
 uniform bool uUseShadow;
 uniform sampler2DShadow uShadowMap;
@@ -69,16 +70,23 @@ const float SIGN_SIZE = 0.45;
 
 bool insideMap(vec3 ndc) { return all(lessThan(abs(ndc), vec3(1.0))); }
 
+// Mean over a square of samples in a shadow map. The number per side is always a constant, so the loops can be unrolled.
+float shadowSquare(sampler2DShadow map, vec3 p, int side)
+{
+    float texel = 1.0 / float(textureSize(map, 0).x);
+    vec2 first = vec2(-0.5 * float(side - 1));
+    float sum = 0.0;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x)
+            sum += textureLod(map, vec3(p.xy + (first + vec2(x, y)) * texel, p.z), 0.0);
+    return sum / float(side * side);
+}
+
 // Share of the light that gets past the casters in a shadow map, at normalised device coordinates.
 float shadowTaps(sampler2DShadow map, vec3 ndc)
 {
     vec3 p = ndc * 0.5 + 0.5;
-    float texel = 1.0 / float(textureSize(map, 0).x);
-    float sum = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            sum += textureLod(map, vec3(p.xy + vec2(x, y) * texel, p.z), 0.0);
-    return sum / 9.0;
+    return uShading < 2 ? shadowSquare(map, p, 2) : shadowSquare(map, p, 3);
 }
 
 float sunVisibility(vec3 worldNormal)
@@ -102,12 +110,26 @@ float sunVisibility(vec3 worldNormal)
 vec3 triplanarWeights(vec3 n)
 {
     vec3 w = pow(abs(n), vec3(4.0));
+    if (uShading < 2) // mostly one direction is enough, see triplanarNoise()
+        w = max(w - 0.12 * (w.x + w.y + w.z), 0.0);
     return w / (w.x + w.y + w.z);
 }
 
+// Two octaves of fbm(), and the other two as grey as they are on average.
+float coarseNoise(vec2 p) { return 0.5 * valueNoise(p) + 0.25 * valueNoise(p * 2.03 + 7.1) + 0.09375; }
+
+float planeNoise(vec2 p) { return uShading > 0 ? fbm(p) : coarseNoise(p); }
+
 float triplanarNoise(vec3 p, vec3 w)
 {
-    return w.x * fbm(p.zy) + w.y * fbm(p.xz) + w.z * fbm(p.xy);
+    float sum = 0.0;
+    if (w.x > 0.0)
+        sum += w.x * planeNoise(p.zy);
+    if (w.y > 0.0)
+        sum += w.y * planeNoise(p.xz);
+    if (w.z > 0.0)
+        sum += w.z * planeNoise(p.xy);
+    return sum;
 }
 
 // Detail on top of the vertex colour: patchy ground where it is flat, layered
@@ -165,12 +187,12 @@ float reliefLight(vec2 uv, float height, vec3 toLight, float depth, float lod)
 {
     if (toLight.z <= 0.0)
         return 0.0;
-    const int STEPS = 14;
+    int steps = 2 + 6 * uShading;
     // A light that grazes the wall would cast endless shadows; stop them at a length that still reads as one stone.
     vec2 run = toLight.xy * min(depth * (1.0 - height) / max(toLight.z, 0.02), 1.6 / max(length(toLight.xy), 0.001));
     float blocked = 0.0;
-    for (int i = 1; i < STEPS; ++i) {
-        float t = float(i) / float(STEPS);
+    for (int i = 1; i < steps; ++i) {
+        float t = float(i) / float(steps);
         blocked = max(blocked, caveHeight(uv + run * t, lod) - mix(height, 1.0, t));
     }
     return 1.0 - smoothstep(0.02, 0.09, blocked);
@@ -196,7 +218,7 @@ Relief caveRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
     if (depth > 0.0) {
         // Shift of uv from the surface down to the deepest crack, limited where the view grazes the wall.
         vec2 run = -view.xy * min(depth / max(view.z, 0.02), 2.4 / max(length(view.xy), 0.001));
-        int steps = int(mix(10.0, 44.0, clamp(length(run) / 2.4, 0.0, 1.0)) * mix(0.4, 1.0, near));
+        int steps = int(mix(10.0, 44.0, clamp(length(run) / 2.4, 0.0, 1.0)) * mix(0.4, 1.0, near) * (0.4 + 0.3 * float(uShading)));
         float layer = 1.0 / float(steps);
         float ray = 1.0;
         float below = caveHeight(uv, lod) - ray; // positive once the ray is inside a stone

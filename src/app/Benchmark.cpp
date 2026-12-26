@@ -14,6 +14,7 @@ constexpr float kTwoPi = 6.28318531f;
 constexpr double kTimeLimit = 90000.0; // milliseconds for all runs, with room for loading and slow runs
 constexpr int kFewestFrames = 20;
 constexpr int kMostFrames = 360;
+constexpr double kFluent = 59.0; // frames per second; some displays run a little slower than 60 and cannot be told to stop waiting
 
 std::string number(double value, int decimals)
 {
@@ -114,6 +115,31 @@ std::string report(const Machine& machine, const std::vector<Run>& runs)
         }
     }
     return text + table(rows);
+}
+
+std::string levelReport(const Machine& machine, const std::vector<LevelRun>& levels)
+{
+    std::vector<std::vector<std::string>> rows = {{"Quality", "Picture", "Frame ms", "GPU ms", "Frames per second", "Draw calls", "Triangles"}};
+    std::string answer;
+    double most = 0.0; // frames per second
+    const char* fastest = "";
+    for (const LevelRun& level : levels) {
+        const double gpu = totalTime(level.run.gpu);
+        const double rate = 1000.0 / std::max(level.run.frameMilliseconds, 1e-3);
+        const char* name = qualityName(level.level);
+        const glm::ivec2 size = pictureSize(budgetOf(level.level), 1.0f, {machine.width, machine.height});
+        rows.push_back({name, std::to_string(size.x) + " x " + std::to_string(size.y), number(level.run.frameMilliseconds, 2),
+                        gpu > 0.0 ? number(gpu, 2) : "-", number(rate, 1), number(level.run.drawCalls, 0), number(level.run.triangles, 0)});
+        if (answer.empty() && rate >= kFluent)
+            answer = std::string("The best quality level that reaches 60 frames per second on this machine is ") + name + ".\n";
+        if (rate > most) {
+            most = rate;
+            fastest = name;
+        }
+    }
+    if (answer.empty())
+        answer = std::string("No quality level reaches 60 frames per second on this machine. The fastest one is ") + fastest + " with " + number(most, 1) + ".\n";
+    return "\nQuality levels, with all tricks on\n\n" + table(rows) + "\n" + answer;
 }
 
 } // namespace benchmark

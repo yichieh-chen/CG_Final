@@ -1,5 +1,10 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
+// The wind blows with the swell; x and z. The same as WIND in wind.glsl.
+constexpr glm::vec2 kWindDirection{0.984f, 0.177f};
+
 // The time of the evening and the weather. A game mode only names a mood; the values drift there.
 class Weather {
 public:

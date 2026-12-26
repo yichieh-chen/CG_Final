@@ -59,7 +59,7 @@ private:
     };
 
     void drawItem(const RenderItem& item);
-    void drawCaster(const RenderItem& item);
+    void drawCaster(const RenderItem& item, bool swaying = true);
     // Decides which casters stand still; true when that has changed.
     bool updateStillCasters(const std::vector<const RenderItem*>& casters);
     // finer may be null: another map in whose square this one is not read.
@@ -76,6 +76,7 @@ private:
     int m_headlightShadowAge = 0; // frames
     std::unordered_map<std::uint64_t, int> m_casterAges; // frames that a caster has stayed the same, by casterKey()
     std::unordered_set<std::uint64_t> m_cachedCasters;   // drawn into SunShadow::still
+    bool m_windy = false;
     Texture m_rockNormal;
     Texture m_caveRelief;
     Texture m_headlightCookie;

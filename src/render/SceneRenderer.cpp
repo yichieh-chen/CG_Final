@@ -334,9 +334,10 @@ void SceneRenderer::drawItem(const RenderItem& item)
     m_stats.triangles += static_cast<long long>(item.mesh->triangleCount()) * (item.instanced ? item.mesh->instanceCount() : 1);
 }
 
-void SceneRenderer::drawCaster(const RenderItem& item)
+void SceneRenderer::drawCaster(const RenderItem& item, bool swaying)
 {
     m_shadowShader.set("uDissolve", item.dissolve);
+    m_shadowShader.set("uSway", item.sways && swaying ? 1 : 0);
     drawItem(item);
 }
 
@@ -375,6 +376,10 @@ void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, c
                                     bool stillChanged)
 {
     m_shadowShader.set("uLightMatrix", shadow.matrix);
+    // Trees sway only in the finer map. In the other one they stay as they are without wind, and cached:
+    // nobody sees that far away that a shadow stands still. The scene shader looks up their own shadow accordingly.
+    const bool swaying = finer == nullptr && m_windy;
+    const auto isStill = [&](const RenderItem& item) { return isCached(item) && !(item.sways && swaying); };
     const auto wanted = [&](const RenderItem& item) { return !frustumCulling || extentInMap(shadow.matrix, item).x < 1.0f; };
     const auto covered = [&](const RenderItem& item) {
         return finer && frustumCulling && extentInMap(finer->matrix, item).y < kNearShadowEdge;
@@ -385,8 +390,8 @@ void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, c
             shadow.still.bind();
             glClear(GL_DEPTH_BUFFER_BIT);
             for (const RenderItem* item : casters) {
-                if (isCached(*item) && wanted(*item))
-                    drawCaster(*item);
+                if (isStill(*item) && wanted(*item))
+                    drawCaster(*item, swaying);
             }
         }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, shadow.still.id());
@@ -398,8 +403,8 @@ void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, c
         glClear(GL_DEPTH_BUFFER_BIT);
     }
     for (const RenderItem* item : casters) {
-        if (!isCached(*item) && wanted(*item) && !covered(*item))
-            drawCaster(*item);
+        if (!isStill(*item) && wanted(*item) && !covered(*item))
+            drawCaster(*item, swaying);
     }
 }
 
@@ -452,9 +457,10 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     m_shadowShader.set("uMood", frame.mood());
 
     glEnable(GL_DEPTH_CLAMP); // casters outside the fitted boxes still cast
-    bool stillChanged = false;
+    bool stillChanged = m_windy != (frame.wind > 0.0f);
+    m_windy = frame.wind > 0.0f;
     if (cacheStaticShadows) {
-        stillChanged = updateStillCasters(casters);
+        stillChanged = updateStillCasters(casters) || stillChanged;
     } else {
         m_cachedCasters.clear();
         m_casterAges.clear();
@@ -552,6 +558,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         }
         s.set("uMaterial", static_cast<int>(item.material));
         s.set("uDissolve", item.dissolve);
+        s.set("uSway", item.sways ? 1 : 0);
         s.set("uAim", item.seeThrough && mainView ? frame.aim : glm::vec3(0.0f));
         if (item.wireframe) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);

@@ -100,6 +100,8 @@ MeshData palm(const PalmParams& params);           // L-system
 struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp
 MeshData lighthouse(const LighthouseParams& params);
+// A pennant that is 1 unit long and points along +Z, on a pole from y = -1.1. The wind moves the cloth.
+MeshData flag();
 // size is the radius; the origin is at the centre.
 struct RockParams { float size = 4.0f; float roughness = 0.35f; unsigned seed = 1; };
 MeshData rock(const RockParams& params);

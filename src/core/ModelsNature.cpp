@@ -65,6 +65,20 @@ void appendBlade(MeshData& mesh, const std::vector<LeafPoint>& points, const glm
     }
 }
 
+// How the wind moves a frond, which is everything from this vertex on: see wind.glsl for the meaning of uv.
+void weighFrond(MeshData& mesh, size_t first, const glm::vec3& stem)
+{
+    glm::vec3 tip = stem;
+    for (size_t i = first; i < mesh.vertices.size(); ++i) {
+        if (glm::distance(mesh.vertices[i].position, stem) > glm::distance(tip, stem))
+            tip = mesh.vertices[i].position;
+    }
+    const float turn = std::atan2(tip.x - stem.x, tip.z - stem.z) / glm::two_pi<float>() + 0.5f;
+    const float direction = std::floor(64.0f * turn) + 32.0f;
+    for (size_t i = first; i < mesh.vertices.size(); ++i)
+        mesh.vertices[i].uv = {1.0f, direction + 0.99f * glm::distance(mesh.vertices[i].position, stem) / glm::distance(tip, stem)};
+}
+
 struct Turtle {
     glm::vec3 position{0.0f};
     glm::mat3 axes{glm::vec3(1, 0, 0), glm::vec3(0, 0, -1), glm::vec3(0, 1, 0)}; // side, up, heading
@@ -101,6 +115,7 @@ MeshData palm(const PalmParams& params)
     std::vector<Turtle> stack;
     std::vector<LeafPoint> blade;
     int segment = 0, section = 0, frond = 0;
+    size_t trunkVertices = 0;
     float droop = 0.0f, stretch = 1.0f;
 
     for (char symbol : palmSymbols(fronds)) {
@@ -117,14 +132,18 @@ MeshData palm(const PalmParams& params)
                              {trunkRadius * taper * foot, trunkRadius * taper * 1.12f}, params.coarse ? 4 : 8, segment % 2 == 0 ? bark : barkDark));
             turtle.position = next;
             ++segment;
+            trunkVertices = mesh.vertices.size();
             break;
         }
         case 'O': {
             if (params.coarse)
                 break;
             const glm::vec3 out = -turtle.axes[1];
+            const size_t first = mesh.vertices.size();
             mesh.append(ellipsoid(glm::vec3(0.036f * params.height), 7, nut),
                         place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
+            for (size_t i = first; i < mesh.vertices.size(); ++i)
+                mesh.vertices[i].uv = {1.0f, 0.0f};
             break;
         }
         case '/':
@@ -162,14 +181,19 @@ MeshData palm(const PalmParams& params)
         case 'v':
             turtle.turn(droop, kSide);
             break;
-        case '}':
+        case '}': {
             blade.push_back({turtle.position + turtle.axes[2] * (0.5f * leafStep), turtle.axes[0], turtle.axes[1], 0.0f});
+            const size_t first = mesh.vertices.size();
             appendBlade(mesh, blade, frond++ % 2 == 0 ? leaf : leafYoung, leafDark);
+            weighFrond(mesh, first, blade.front().position);
             break;
+        }
         default:
             break;
         }
     }
+    for (size_t i = 0; i < trunkVertices; ++i)
+        mesh.vertices[i].uv = {glm::clamp(mesh.vertices[i].position.y / turtle.position.y, 0.0f, 1.0f), 0.0f};
     return mesh;
 }
 
@@ -248,6 +272,37 @@ MeshData lighthouse(const LighthouseParams& params)
         mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), side * place({0.0f, y - 0.05f * r, z}));
         mesh.append(glowing(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), Glow::Window), side * place({0.0f, y, z}));
     }
+    return mesh;
+}
+
+MeshData flag()
+{
+    const glm::vec3 red = srgb(0xDE3F33), cream = srgb(0xFFF0CF), pole = srgb(0x7B4A2E);
+    constexpr int kSections = 7;
+    constexpr float kHalfThickness = 0.012f;
+    const auto corners = [](int section) { // around the cloth, as seen from its end
+        const float t = static_cast<float>(section) / kSections;
+        const float top = -0.04f - 0.08f * t, bottom = -0.46f + 0.24f * t;
+        return std::array<glm::vec3, 4>{glm::vec3(-kHalfThickness, bottom, t), glm::vec3(kHalfThickness, bottom, t),
+                                        glm::vec3(kHalfThickness, top, t), glm::vec3(-kHalfThickness, top, t)};
+    };
+    MeshData mesh;
+    const auto from = corners(0), to = corners(kSections);
+    addPolygon(mesh, {from[3], from[2], from[1], from[0]}, red);
+    addPolygon(mesh, {to[0], to[1], to[2], to[3]}, red);
+    for (int i = 0; i < kSections; ++i) {
+        const auto a = corners(i), b = corners(i + 1);
+        for (size_t k = 0; k < 4; ++k) {
+            const size_t n = (k + 1) % 4;
+            addPolygon(mesh, {a[k], a[n], b[n], b[k]}, i % 2 == 0 ? red : cream);
+        }
+    }
+    for (Vertex& v : mesh.vertices)
+        v.uv = {-1.0f, 0.99f * v.position.z}; // see wind.glsl
+    MeshData mast = cylinder(0.028f, 0.02f, 1.1f, 6, pole);
+    for (Vertex& v : mast.vertices)
+        v.uv = {-1.0f, 0.0f};
+    mesh.append(mast, place({0.0f, -1.1f, 0.0f}));
     return mesh;
 }
 

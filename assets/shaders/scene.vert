@@ -1,3 +1,6 @@
+#include "common.glsl"
+#include "wind.glsl"
+
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
@@ -8,8 +11,10 @@ layout(location = 8) in vec4 aTint;
 uniform mat4 uView;
 uniform mat4 uProjection;
 uniform vec4 uClipPlane;
+uniform bool uSway; // the wind moves this model
 
 out vec3 vWorldPosition;
+out vec3 vSway;          // as far as it has moved this point
 out vec3 vLocalPosition; // scaled but neither rotated nor moved, so that patterns stick to moving objects
 out vec3 vLocalNormal;
 out vec4 vColor;
@@ -21,10 +26,18 @@ void main()
 {
     vec3 scale = vec3(length(aModel[0].xyz), length(aModel[1].xyz), length(aModel[2].xyz));
     vec4 world = aModel * vec4(aPosition, 1.0);
-    vWorldPosition = world.xyz;
     vLocalPosition = aPosition * scale;
     vLocalNormal = aNormal / scale;
     vLocalToWorld = mat3(aModel[0].xyz / scale.x, aModel[1].xyz / scale.y, aModel[2].xyz / scale.z);
+    vSway = vec3(0.0);
+    if (uSway && uMood.w > 0.0) {
+        vec3 rest = world.xyz;
+        vec3 normal = vLocalToWorld * vLocalNormal;
+        sway(aModel, aUv, world.xyz, normal);
+        vSway = world.xyz - rest;
+        vLocalNormal = transpose(vLocalToWorld) * normal;
+    }
+    vWorldPosition = world.xyz;
     vColor = vec4(aColor, 1.0) * aTint;
     vUv = aUv;
     vFacing = sign(determinant(mat3(uView)) * determinant(vLocalToWorld));

@@ -13,6 +13,7 @@ const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
 
 in vec3 vWorldPosition;
+in vec3 vSway;
 in vec3 vLocalPosition;
 in vec3 vLocalNormal;
 in vec4 vColor;
@@ -85,7 +86,8 @@ float sunVisibility(vec3 worldNormal)
     float fine = insideMap(near) ? 1.0 - smoothstep(0.88, 0.98, max(abs(near.x), abs(near.y))) : 0.0;
     float light = 1.0;
     if (fine < 1.0) {
-        vec3 far = (uLightMatrix * vec4(vWorldPosition + offset * uShadowTexelWorld, 1.0)).xyz;
+        // Trees stand still in this map, see SceneRenderer: look where the point would be without the wind.
+        vec3 far = (uLightMatrix * vec4(vWorldPosition - vSway + offset * uShadowTexelWorld, 1.0)).xyz;
         light = insideMap(far) ? shadowTaps(uShadowMap, far) : 1.0;
     }
     return fine > 0.0 ? mix(light, shadowTaps(uNearShadowMap, near), fine) : light;

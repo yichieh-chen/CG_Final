@@ -115,6 +115,7 @@ void testAllModels()
         {"gunBarrels", models::gunBarrels, 1500},
         {"bullet", models::bullet, 500},
         {"lighthouse", [] { return models::lighthouse({}); }, 3000},
+        {"flag", models::flag, 200},
         {"short lighthouse", [] { return models::lighthouse({12.0f, 2.5f, 3}); }, 3000},
     };
     for (int level = 0; level <= 2; ++level) {

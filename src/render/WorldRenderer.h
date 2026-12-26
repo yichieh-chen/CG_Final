@@ -43,6 +43,7 @@ private:
         std::vector<Instance> instances;
         Material material = Material::Plain;
         bool castShadow = true;
+        bool sways = false;
     };
     // The same trees in two levels of detail; each instance is in exactly one of them.
     struct PalmGroup {
@@ -86,6 +87,7 @@ private:
     std::vector<Mesh> m_islandMeshes;
     std::vector<PalmGroup> m_palms;
     std::vector<InstanceGroup> m_rocks;
+    InstanceGroup m_flags;
     std::vector<Mesh> m_lighthouses;
     std::vector<glm::mat4> m_lighthouseTransforms;
     std::vector<glm::vec3> m_lampPositions;

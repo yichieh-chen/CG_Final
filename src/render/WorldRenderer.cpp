@@ -132,6 +132,7 @@ void WorldRenderer::buildSites(const World& world)
         group.nearby.mesh = Mesh(models::palm(params));
         params.coarse = true;
         group.distant.mesh = Mesh(models::palm(params));
+        group.nearby.sways = group.distant.sways = true;
     }
     for (int i = 0; i < kRockKinds; ++i) {
         models::RockParams params;
@@ -142,6 +143,9 @@ void WorldRenderer::buildSites(const World& world)
         group.material = Material::Rock;
     }
 
+    m_flags.mesh = Mesh(models::flag());
+    m_flags.sways = true;
+    m_flags.castShadow = false;
     m_plants.resize(world.sites.size());
     for (size_t siteIndex = 0; siteIndex < world.sites.size(); ++siteIndex) {
         const IslandSite& site = world.sites[siteIndex];
@@ -220,6 +224,18 @@ void WorldRenderer::placePlants()
     }
     for (InstanceGroup& group : m_rocks)
         group.mesh.setInstances(group.instances);
+
+    m_flags.instances.clear();
+    for (size_t i = 0; i < m_lighthouses.size(); ++i) {
+        if (m_siteCleared[m_lighthouseSites[i]])
+            continue;
+        // On the ball of the roof, in the direction of the wind.
+        const float height = (m_lampPositions[i].y - m_lighthouseTransforms[i][3].y) / models::lighthouseLamp({1.0f}).y;
+        glm::mat4 m = glm::translate(m_lighthouseTransforms[i], {0.0f, 1.11f * height, 0.0f});
+        m = glm::rotate(m, std::atan2(kWindDirection.x, kWindDirection.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        m_flags.instances.push_back({glm::scale(m, glm::vec3(0.12f * height)), glm::vec4(1.0f)});
+    }
+    m_flags.mesh.setInstances(m_flags.instances);
 }
 
 void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
@@ -334,6 +350,7 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
     item.mesh = &group.mesh;
     item.material = group.material;
     item.castShadow = group.castShadow;
+    item.sways = group.sways;
     if (instancing) {
         item.instanced = true;
         m_list.push_back(item);
@@ -454,6 +471,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
     for (const InstanceGroup& group : m_rocks)
         addGroup(group, settings.instancing);
+    addGroup(m_flags, settings.instancing);
     m_lamps.clear();
     for (size_t i = 0; i < m_lighthouses.size(); ++i) {
         if (m_siteCleared[m_lighthouseSites[i]])

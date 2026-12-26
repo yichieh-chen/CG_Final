@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/BossFace.h"
 #include "game/BossLogic.h"
 #include "game/GameMode.h"
 #include "game/Tentacle.h"
@@ -44,9 +45,11 @@ private:
     void moveTentacles(GameContext& context, float dt);
     // Lets a front arm rear up over its place on the rails, come down on it and let go.
     void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
-    void addProps(World& world);
+    void addHead(World& world);
+    void addRepairMarkers(World& world);
 
     BossLogic m_logic;
+    BossFace m_face;
     std::vector<Tentacle> m_tentacles;
     struct Strike {
         bool aimed = false;
@@ -65,7 +68,7 @@ private:
     float m_effectTimer = 0.0f;
     float m_flash = 0.0f;    // after a hit
     float m_hurtSoundIn = 0.0f; // bullets hit faster than it can cry out
-    float m_eyesOpen = 0.0f; // 0..1
+    float m_eyesOpen = 0.0f; // share of the irises that can be seen
     bool m_lastRing = false; // the ripples that end the fight
     Rng m_random{5};
 };

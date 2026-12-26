@@ -136,6 +136,7 @@ private:
     float m_pitch = 0.0f;
     float m_roll = 0.0f;
     float m_lift = 0.0f;
+    float m_reach = 0.0f; // how far it leans out towards where it looks
     float m_swell = 0.0f;
 
     std::vector<ControlPoint> m_savedPoints;

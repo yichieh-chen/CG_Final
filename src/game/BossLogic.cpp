@@ -32,6 +32,7 @@ constexpr float kDyingTime = 5.5f;
 constexpr float kBodyShare = 0.2f; // of the damage on a weak spot
 
 constexpr float kSunk = -48.0f; // hides the whole head
+constexpr float kEyeHeight = 25.0f;
 constexpr float kWaveSpeed = WaterSim::kWaveSpeed;
 constexpr float kMaxWaveTime = 6.5f; // a longer way starts with a wave that is already under way
 constexpr float kWaveStart = 20.0f;  // from the middle of the boss
@@ -230,7 +231,7 @@ void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
     m_home = {spot.position.x, 0.0f, spot.position.y};
     const glm::vec3 toTrain = world.train.carPose(world.track, 0).center - m_home;
     m_yaw = std::atan2(toTrain.x, toTrain.z);
-    m_pitch = m_roll = 0.0f;
+    m_pitch = m_roll = m_reach = 0.0f;
     m_lift = kSunk;
     m_stay = 0.0f;
     m_riseTime = riseTime;
@@ -299,7 +300,8 @@ float BossLogic::healthFraction() const
 
 glm::mat4 BossLogic::headTransform() const
 {
-    glm::mat4 m = glm::translate(glm::mat4(1.0f), m_home + glm::vec3(0.0f, m_lift + m_swell, 0.0f));
+    const glm::vec3 leaning(m_reach * std::sin(m_yaw), m_lift + m_swell, m_reach * std::cos(m_yaw));
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), m_home + leaning);
     m = glm::rotate(m, m_yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     m = glm::rotate(m, m_pitch, glm::vec3(1.0f, 0.0f, 0.0f));
     return glm::rotate(m, m_roll, glm::vec3(0.0f, 0.0f, 1.0f));
@@ -341,23 +343,29 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     }
 
     float lift = 0.6f * std::sin(1.3f * world.time);
-    float pitch = 0.04f * std::sin(0.9f * world.time);
+    float reach = 0.0f;
+    const glm::vec3 train = world.train.carPose(world.track, 0).center;
+    const float below = std::atan2(m_home.y + kEyeHeight - train.y, std::max(glm::distance(flat(train), flat(m_home)), 1.0f));
+    float pitch = glm::clamp(0.7f * below, -0.18f, 0.18f) + 0.04f * std::sin(0.9f * world.time);
     float roll = 0.03f * std::sin(0.7f * world.time);
     float rate = 3.0f;
     switch (m_state) {
     case State::Telegraph: // rears up and trembles
         lift = 4.5f;
+        reach = -5.0f;
         pitch = -0.26f;
         roll = 0.035f * std::sin(38.0f * world.time) * stateProgress();
         break;
-    case State::Slam:
+    case State::Slam: // throws its whole weight at the train
         lift = -10.0f;
+        reach = 9.0f;
         pitch = 0.42f;
         rate = 9.0f;
         break;
     case State::Recover:
         if (weakSpotsOpen()) { // dazed: leans out towards the train and sways
             lift = -3.0f;
+            reach = 3.0f;
             pitch = 0.10f + 0.04f * std::sin(2.1f * world.time);
             roll = 0.11f * std::sin(1.7f * world.time);
         }
@@ -372,13 +380,13 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     }
     const float blend = 1.0f - std::exp(-rate * dt);
     m_lift += (lift - m_lift) * blend;
+    m_reach += (reach - m_reach) * blend;
     m_pitch += (pitch - m_pitch) * blend;
     m_roll += (roll - m_roll) * std::min(3.0f * blend, 1.0f);
 
     if (m_state == State::Slam || m_state == State::Dying)
         return;
-    const glm::vec3 look = m_state == State::Telegraph ? world.track.points()[static_cast<size_t>(m_target)].position
-                                                       : world.train.carPose(world.track, 0).center;
+    const glm::vec3 look = m_state == State::Telegraph ? world.track.points()[static_cast<size_t>(m_target)].position : train;
     const float wanted = std::atan2(look.x - m_home.x, look.z - m_home.z);
     const float turn = wrap(wanted - m_yaw + 0.5f * kTwoPi, kTwoPi) - 0.5f * kTwoPi;
     constexpr float kTurnRate = 0.9f;

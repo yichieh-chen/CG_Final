@@ -295,85 +295,209 @@ MeshData seaMonster(int level)
     return mesh;
 }
 
-// Sea dragon: a neck rising from the water, long open jaws, swept horns and a crest.
-MeshData bossHead(int level)
+// The colours that the parts of the sea dragon share.
+struct DragonColors {
+    glm::vec3 skin = srgb(0x1F6F8B), skinDark = srgb(0x15475F), belly = srgb(0xF1D9A0), fin = srgb(0xF0643C);
+    glm::vec3 mouth = srgb(0x7A1626), tongue = srgb(0xD23B52), tooth = srgb(0xFFF7E0), horn = srgb(0xF6C667);
+};
+
+// Teeth stand where vertical rays from inside the mouth meet the jaw.
+struct Tooth { float x; float z; float length; };
+void plantTeeth(MeshData& mesh, const MeshData& jaw, std::initializer_list<Tooth> teeth, float fromY, float side, const glm::vec3& color)
 {
-    const glm::vec3 skin = srgb(0x1F6F8B), skinDark = srgb(0x15475F), belly = srgb(0xF1D9A0);
-    const glm::vec3 fin = srgb(0xF0643C), mouth = srgb(0x7A1626), tooth = srgb(0xFFF7E0), horn = srgb(0xF6C667);
+    const glm::vec3 up(0.0f, side, 0.0f);
+    for (const Tooth& t : teeth) {
+        const glm::vec3 origin(t.x, fromY, t.z);
+        const float distance = raycast(jaw, origin, up);
+        if (distance < 0.0f)
+            continue;
+        const glm::vec3 root = origin + up * (distance + 0.5f);
+        appendPair(mesh, cone(root, root - up * (t.length + 0.5f) + glm::vec3(0.1f, 0.0f, 0.3f), 0.3f * t.length, color), glm::mat4(1.0f));
+    }
+}
 
-    Cage cage({{-8.0f, 9.5f, 7.0f, -13.0f, skin},    // 0
-               {-1.0f, 8.0f, 5.0f, -11.5f, skin},    // 1
-               {5.5f, 6.4f, 2.5f, -10.0f, skin},     // 2
-               {11.0f, 6.0f, 3.0f, -8.5f, skin},     // 3 throat
-               {14.5f, 8.0f, 7.0f, -9.0f, skin},     // 4 lower jaw
-               {17.5f, 9.0f, 8.0f, -10.0f, mouth},   // 5 gape
-               {21.0f, 9.4f, 8.0f, -10.5f, skin},    // 6 upper jaw
-               {26.0f, 9.0f, 7.0f, -10.5f, skin},    // 7 eyes and brow
-               {31.0f, 6.4f, 2.5f, -8.5f, skin}},    // 8
+// A neck rising from the water, a long upper jaw, swept horns and a crest.
+MeshData bossSkull(int level)
+{
+    const DragonColors c;
+    Cage cage({{-8.0f, 9.5f, 7.0f, -13.0f, c.skin},    // 0
+               {-1.0f, 8.0f, 5.0f, -11.5f, c.skin},    // 1
+               {5.5f, 6.4f, 2.5f, -10.0f, c.skin},     // 2
+               {11.0f, 6.0f, 2.0f, -8.5f, c.skin},     // 3 throat
+               {14.5f, 7.6f, 3.5f, -9.0f, c.mouth},    // 4 behind the lower jaw
+               {17.5f, 8.8f, 4.5f, -10.0f, c.mouth},   // 5
+               {21.0f, 9.4f, 8.0f, -10.5f, c.skin},    // 6 upper jaw
+               {26.0f, 9.0f, 7.0f, -10.5f, c.skin},    // 7 eyes
+               {31.0f, 6.4f, 2.5f, -8.5f, c.skin}},    // 8
               -10.0f, 33.0f);
-    cage.paint(Cage::patch(5, 3, 6), skin); // the gape ends at the cheeks
+    for (int row : {4, 5})
+        cage.paint(Cage::patch(row, 2, 8), c.skin); // the mouth ends at the cheeks
     for (int row : {0, 1, 2, 3})
-        cage.paint(Cage::patch(row, -2, 4), belly);
+        cage.paint(Cage::patch(row, -2, 4), c.belly);
 
-    // Both jaws are pulled forward in steps; the gape between them stays behind as the mouth.
-    const std::vector<int> lower = Cage::patch(4, -2, 4), upper = Cage::patch(6, -2, 4);
+    // The jaw is pulled forward in steps.
+    const std::vector<int> upper = Cage::patch(6, -2, 4);
     const auto jaw = [](float width, float centerY, float height, float lift, float z, float roundness) {
         return [=](const glm::vec3& p) {
             return glm::vec3(p.x * width, centerY + (p.y - centerY) * height + lift, z + roundness * (p.z - 5.0f));
         };
     };
-    cage.extrude(lower, jaw(0.88f, 16.0f, 0.95f, -2.0f, 11.0f, 0.6f), skin);
-    cage.extrude(lower, jaw(0.74f, 14.0f, 0.85f, -1.2f, 18.0f, 0.7f), skin);
-    cage.paint(lower, belly);
-    cage.extrude(upper, jaw(0.86f, 23.0f, 0.75f, -0.2f, 13.0f, 0.6f), skin);
-    cage.extrude(upper, jaw(0.76f, 22.8f, 0.95f, 0.6f, 21.0f, 0.7f), skin);
+    cage.extrude(upper, jaw(0.86f, 23.0f, 0.75f, -0.2f, 13.0f, 0.6f), c.skin);
+    cage.extrude(upper, jaw(0.80f, 22.0f, 1.35f, 0.4f, 21.0f, 0.8f), c.skin);
+    cage.paintWhere([](const glm::vec3& p, const glm::vec3& n) { return p.z > 4.0f && p.y > 18.0f && p.y < 22.5f && n.y < -0.75f; }, c.mouth);
 
-    cage.paintWhere([](const glm::vec3& c, const glm::vec3& n) { return c.z > 4.0f && c.y > 12.0f && c.y < 22.5f && std::abs(n.y) > 0.75f
-                                                                     && (n.y > 0.0f) == (c.y < 18.2f); }, mouth);
-
-    // Brows, cheek fins, crest.
-    cage.extrudePair({Cage::face(7, 0), Cage::face(7, 1)}, [](const glm::vec3& p) { return p + glm::vec3(0.4f, 0.6f, 1.8f); }, skinDark);
+    // Cheek fins and crest.
     const std::vector<int> cheek{Cage::face(5, 3), Cage::face(6, 3)};
-    cage.extrudePair(cheek, [](const glm::vec3& p) { return glm::vec3(p.x + 3.5f, 22.0f + (p.y - 21.5f) * 1.3f, -4.0f + (p.z + 3.0f) * 0.35f); }, fin);
-    cage.extrudePair(cheek, [](const glm::vec3& p) { return glm::vec3(p.x + 4.5f, 26.5f + (p.y - 22.0f) * 1.5f, -9.0f + (p.z + 4.0f) * 0.3f); }, fin);
-    cage.paint(cheek, fin);
-    cage.paint(Cage::mirrored(cheek), fin);
+    cage.extrudePair(cheek, [](const glm::vec3& p) { return glm::vec3(p.x + 3.5f, 22.0f + (p.y - 21.5f) * 1.3f, -4.0f + (p.z + 3.0f) * 0.35f); }, c.fin);
+    cage.extrudePair(cheek, [](const glm::vec3& p) { return glm::vec3(p.x + 4.5f, 26.5f + (p.y - 22.0f) * 1.5f, -9.0f + (p.z + 4.0f) * 0.3f); }, c.fin);
+    cage.paint(cheek, c.fin);
+    cage.paint(Cage::mirrored(cheek), c.fin);
     for (int row : {1, 3, 5, 7}) {
         const std::vector<int> spine{Cage::face(row, 5), Cage::face(row, 6)};
         const float size = row == 7 ? 1.3f : 1.0f;
-        cage.extrude(spine, [size](const glm::vec3& p) { return p * glm::vec3(0.35f, 1.0f, 1.0f) + glm::vec3(0.0f, 1.5f, -4.0f) * size; }, fin);
-        cage.extrude(spine, [size](const glm::vec3& p) { return p * glm::vec3(0.4f, 1.0f, 1.0f) + glm::vec3(0.0f, 5.5f, -4.5f) * size; }, fin);
-        cage.paint(spine, fin);
+        cage.extrude(spine, [size](const glm::vec3& p) { return p * glm::vec3(0.35f, 1.0f, 1.0f) + glm::vec3(0.0f, 1.5f, -4.0f) * size; }, c.fin);
+        cage.extrude(spine, [size](const glm::vec3& p) { return p * glm::vec3(0.4f, 1.0f, 1.0f) + glm::vec3(0.0f, 5.5f, -4.5f) * size; }, c.fin);
+        cage.paint(spine, c.fin);
     }
 
     const MeshData body = refined(cage, level);
     MeshData mesh = body;
-    const glm::vec3 eyeSpot = onSurface(body, {5.0f, 26.5f, 40.0f}, {5.0f, 26.5f, 0.0f});
-    appendPair(mesh, eye(2.8f, 26.0f, srgb(0xFFB400), skinDark), facing(eyeSpot + glm::vec3(0.0f, 0.5f, -0.9f), {0.35f, -0.04f, 1.0f}));
-
-    // Teeth stand where rays from the middle of the gape meet the jaws.
-    struct Tooth { float x; float z; float length; };
-    const auto plant = [&](const Tooth& t, float side) {
-        const glm::vec3 origin(t.x, 17.6f, t.z);
-        const glm::vec3 up(0.0f, side, 0.0f);
-        const float distance = raycast(body, origin, up);
-        if (distance < 0.0f || distance > 7.0f)
-            return;
-        const glm::vec3 root = origin + up * (distance + 0.5f);
-        appendPair(mesh, cone(root, root - up * (t.length + 0.5f) + glm::vec3(0.1f, 0.0f, 0.3f), 0.3f * t.length, tooth), glm::mat4(1.0f));
-    };
-    for (const Tooth& t : {Tooth{1.3f, 21.0f, 2.0f}, Tooth{3.5f, 19.5f, 3.4f}, Tooth{4.6f, 16.0f, 2.2f}, Tooth{5.2f, 12.5f, 2.0f}})
-        plant(t, 1.0f);
-    for (const Tooth& t : {Tooth{2.2f, 18.3f, 2.4f}, Tooth{4.0f, 15.2f, 1.8f}, Tooth{4.7f, 12.0f, 1.6f}})
-        plant(t, -1.0f);
+    plantTeeth(mesh, body, {{1.3f, 21.0f, 2.0f}, {3.5f, 19.5f, 3.4f}, {4.6f, 16.0f, 2.2f}, {5.2f, 12.5f, 2.0f}}, 17.6f, 1.0f, c.tooth);
 
     // Nostrils and horns.
     const glm::vec3 nose = onSurface(body, {1.7f, 40.0f, 20.0f}, {1.7f, 0.0f, 20.0f});
-    appendPair(mesh, ellipsoid({0.6f, 0.35f, 0.9f}, 10, skinDark), place(nose, {15.0f, 20.0f, 0.0f}));
+    appendPair(mesh, ellipsoid({0.6f, 0.35f, 0.9f}, 10, c.skinDark), place(nose, {15.0f, 20.0f, 0.0f}));
     const glm::vec3 root = onSurface(body, {4.6f, 45.0f, -4.0f}, {4.6f, 0.0f, -4.0f});
     appendPair(mesh, tube({root - glm::vec3(0.4f, 1.6f, -0.6f), root + glm::vec3(1.0f, 2.0f, -1.5f), root + glm::vec3(2.2f, 4.4f, -5.0f),
                            root + glm::vec3(2.4f, 5.6f, -9.0f), root + glm::vec3(1.6f, 7.4f, -12.5f)},
-                          {2.0f, 1.7f, 1.3f, 0.8f, 0.0f}, 12, horn), glm::mat4(1.0f));
+                          {2.0f, 1.7f, 1.3f, 0.8f, 0.0f}, 12, c.horn), glm::mat4(1.0f));
+    return mesh;
+}
+
+MeshData bossJaw(int level)
+{
+    const DragonColors c;
+    // The cage lies on its back: its rows run from the hinge to the chin, its front is the underside.
+    Cage cage({{-3.5f, 5.6f, 3.6f, 0.2f, c.skin},    // 0 inside the cheeks
+               {1.5f, 7.6f, 5.6f, -0.9f, c.skin},    // 1
+               {7.0f, 6.6f, 5.4f, -0.8f, c.skin},    // 2
+               {13.0f, 5.2f, 4.6f, -0.8f, c.skin},   // 3
+               {18.0f, 4.2f, 4.6f, -0.9f, c.skin}},  // 4 chin
+              -5.5f, 20.8f);
+    for (int row : {0, 1, 2, 3})
+        cage.paint(Cage::patch(row, -2, 4), c.belly);
+    std::vector<int> floor;
+    for (int row : {1, 2, 3})
+        for (int face : Cage::patch(row, 4, 4))
+            floor.push_back(face);
+    cage.extrude(floor, [](const glm::vec3& p) { return glm::vec3(0.82f * p.x, p.y, p.z + 1.6f); }, c.mouth);
+    cage.paint(floor, c.mouth);
+
+    MeshData body;
+    body.append(refined(cage, level), alongZ());
+    MeshData mesh = body;
+    plantTeeth(mesh, body, {{1.3f, 18.6f, 1.8f}, {3.3f, 16.0f, 2.6f}, {4.3f, 12.4f, 1.8f}, {5.0f, 8.6f, 1.6f}}, 8.0f, -1.0f, c.tooth);
+    mesh.append(ellipsoid({2.3f, 0.8f, 6.2f}, 14, c.tongue), place({0.0f, 0.2f, 9.0f}, {-5.0f, 0.0f, 0.0f}));
+    return mesh;
+}
+
+// A reptile's eye: hardly any white, a dark ring around the iris.
+MeshData bossEye()
+{
+    const float r = kBossEyeRadius;
+    MeshData mesh = ellipsoid(glm::vec3(r), 20, srgb(0xF08A18));
+    // Each disc bulges a little further than the one below it.
+    const auto disc = [&](float size, float lift, const glm::vec3& color) {
+        const float depth = std::sqrt(r * r - size * size) + 0.01f * r;
+        mesh.append(lathe({{size, 0.0f}, {0.6f * size, 0.72f * lift}, {0.0f, lift}}, 20, color), place({0.0f, 0.0f, depth}) * alongZ());
+    };
+    disc(0.80f * r, 0.405f * r, srgb(0x7A2408));
+    disc(0.70f * r, 0.305f * r, srgb(0xFFD83A));
+    return mesh;
+}
+
+// A slit that lies flat on the ball of the eye. Made wider, it becomes the round pupil of a dazed look.
+MeshData bossPupil()
+{
+    constexpr int kSteps = 8;
+    std::vector<glm::vec3> points;
+    std::vector<float> radii;
+    for (int i = 0; i <= kSteps; ++i) {
+        const float t = 2.0f * static_cast<float>(i) / kSteps - 1.0f;
+        const float angle = 0.72f * t;
+        points.push_back(kBossEyeRadius * glm::vec3(0.0f, std::sin(angle), std::cos(angle)));
+        radii.push_back(i == 0 || i == kSteps ? 0.0f : 0.17f * kBossEyeRadius * (1.0f - t * t));
+    }
+    MeshData mesh = tube(points, radii, 8, srgb(0x120A18));
+    for (Vertex& v : mesh.vertices) {
+        const float height = glm::length(v.position);
+        v.position *= (1.04f * kBossEyeRadius + 0.15f * (height - kBossEyeRadius)) / height;
+    }
+    creaseNormals(mesh, 50.0f);
+    return mesh;
+}
+
+// Half a shell around the ball of the eye. Its edge lies in the plane y = 0.
+MeshData bossLid()
+{
+    const float r = kBossEyeRadius;
+    constexpr int kSteps = 4;
+    std::vector<glm::vec2> shell{{1.08f * r, 0.0f}, {1.21f * r, 0.0f}}; // thicker at the edge
+    for (int i = 1; i <= kSteps; ++i) {
+        const float a = static_cast<float>(i) / kSteps * glm::half_pi<float>();
+        shell.push_back(1.16f * r * glm::vec2(i == kSteps ? 0.0f : std::cos(a), std::sin(a)));
+    }
+    for (int i = kSteps; i > 0; --i) {
+        const float a = static_cast<float>(i) / kSteps * glm::half_pi<float>();
+        shell.push_back(1.08f * r * glm::vec2(i == kSteps ? 0.0f : std::cos(a), std::sin(a)));
+    }
+    shell.push_back(shell.front());
+    return lathe(shell, 20, DragonColors().skin);
+}
+
+// A thick ridge that ends in a spike. The nose is on its -X side.
+MeshData bossBrow()
+{
+    return tube({{-4.2f, 1.9f, 2.6f}, {-2.6f, 2.9f, 3.0f}, {-0.2f, 3.7f, 2.7f}, {2.6f, 4.2f, 1.2f}, {5.0f, 5.0f, -1.2f}, {7.2f, 6.6f, -3.6f}},
+                {0.0f, 1.05f, 1.45f, 1.35f, 0.85f, 0.0f}, 10, DragonColors().skinDark);
+}
+
+BossParts bossParts(const BossPose& pose)
+{
+    const glm::mat4 identity(1.0f);
+    BossParts parts;
+    parts.jaw = glm::rotate(glm::translate(identity, kBossHinge), pose.jaw, glm::vec3(1.0f, 0.0f, 0.0f));
+    for (size_t i = 0; i < 2; ++i) {
+        const glm::mat4 mirror = glm::scale(identity, glm::vec3(i == 0 ? 1.0f : -1.0f, 1.0f, 1.0f));
+        const glm::mat4 socket = mirror * facing(kBossEye, kBossEyeAxis);
+        glm::mat4 ball = glm::rotate(socket, pose.gaze[i].x, glm::vec3(0.0f, 1.0f, 0.0f));
+        ball = glm::rotate(ball, -pose.gaze[i].y, glm::vec3(1.0f, 0.0f, 0.0f));
+        parts.eyes[i] = ball;
+        parts.pupils[i] = glm::scale(ball, glm::vec3(pose.pupil, 1.0f, 1.0f));
+        // Turned around the axis of the eye, both lids and the brow lean towards the nose.
+        const glm::mat4 leaning = glm::rotate(socket, pose.frown, glm::vec3(0.0f, 0.0f, 1.0f));
+        parts.upperLids[i] = glm::rotate(leaning, -pose.upperLid, glm::vec3(1.0f, 0.0f, 0.0f));
+        parts.lowerLids[i] = glm::rotate(glm::rotate(leaning, -pose.lowerLid, glm::vec3(1.0f, 0.0f, 0.0f)), glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+        parts.brows[i] = glm::translate(leaning, glm::vec3(0.0f, pose.brow, 0.0f));
+    }
+    return parts;
+}
+
+// Sea dragon: all of its parts, with its mouth open and a grim look.
+MeshData bossHead(int level)
+{
+    BossPose pose;
+    pose.jaw = 0.42f;
+    const BossParts parts = bossParts(pose);
+    MeshData mesh = bossSkull(level);
+    mesh.append(bossJaw(level), parts.jaw);
+    MeshData side;
+    side.append(bossEye(), parts.eyes[0]);
+    side.append(bossPupil(), parts.pupils[0]);
+    side.append(bossLid(), parts.upperLids[0]);
+    side.append(bossLid(), parts.lowerLids[0]);
+    side.append(bossBrow(), parts.brows[0]);
+    appendPair(mesh, side, glm::mat4(1.0f));
     return mesh;
 }
 

@@ -99,8 +99,8 @@ private:
         float cost = 0.0f; // for the place alone, wherever the train is
     };
 
-    // An attack from a new place, in seconds from now: the boss is up, it rests with open weak spots,
-    // and it may leave again.
+    // An attack from a new place, in seconds from now: the boss is up, it opens its weak spots, and
+    // the player has had time to hit them.
     struct Visit {
         float up = 0.0f;
         float rest = 0.0f;

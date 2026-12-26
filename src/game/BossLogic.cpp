@@ -146,10 +146,11 @@ std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
 BossLogic::Visit BossLogic::visit(int phase, Attack attack, float delay)
 {
     constexpr float kFlight = 2.8f; // about; until the last bomb is down or shot
+    constexpr float kUseful = 4.5f; // of the rest; a longer view ahead finds no place that is good all the time
     const Phase& p = kPhases[phase];
     const float strike = attack == Attack::Wave ? p.telegraph + kSlamTime : p.inhale + p.spitPause * static_cast<float>(InkBombs::kSalvo) + kFlight;
     const float rest = delay + p.idle + strike;
-    return {delay, rest, rest + std::min(kLeastOpen, p.openAfterBombs)};
+    return {delay, rest, rest + kUseful};
 }
 
 // Where the gun will be during the visit if the train keeps its speed.
@@ -183,14 +184,14 @@ float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimps
         const glm::vec2 eye = flat(glimpse.gun);
         const glm::vec2 line = spot - eye;
         const float distance = std::max(glm::length(line), 1.0f);
-        cost += 0.4f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
+        cost += 0.5f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
         // Nothing up to 50 degrees to either side, half of it at 90, all from 130 degrees.
-        cost += 70.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
+        cost += 90.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
         if (glimpse.rest) {
             const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight + restingLift(glimpse.gun.y), spot.y) - glimpse.gun);
             const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
             const float below = lowestPitch(std::atan2(local.x, local.z)) - std::asin(glm::clamp(local.y, -1.0f, 1.0f));
-            cost += 120.0f * glm::smoothstep(-0.05f, 0.15f, below);
+            cost += 100.0f * glm::smoothstep(-0.05f, 0.15f, below);
         }
         for (const IslandSite& site : world.sites) {
             const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);

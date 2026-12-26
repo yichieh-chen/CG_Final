@@ -32,6 +32,7 @@ public:
         std::string detail;
         bool reward = false;
         float age = 1e3f; // seconds; it disappears after kCalloutLife
+        bool aside = false; // small, at the left, where it does not hide the boss
     };
     struct State {
         State(const SeaTrainRules& r, const PassView& v, const std::vector<Popup>& p) : rules(r), view(v), popups(p) {}

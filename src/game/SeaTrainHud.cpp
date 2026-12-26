@@ -509,7 +509,16 @@ void SeaTrainHud::drawCallout(const Canvas& c, const State& state) const
     const float middle = 0.5f * c.width;
     const float top = 0.17f * c.height;
     const float alpha = std::min((kCalloutLife - callout.age) / 0.4f, 1.0f);
-    const float size = 62.0f * easeOutBack(callout.age / 0.3f) * c.u;
+    const float grown = easeOutBack(callout.age / 0.3f);
+    if (callout.aside) {
+        const float x = 32.0f * c.u;
+        const float line = 178.0f * c.u;
+        const float size = 38.0f * grown * c.u;
+        c.text(x, line - 0.5f * size, std::max(size, 1.0f), callout.reward ? kGold : kOrange, callout.text.c_str(), Canvas::Align::Left, alpha);
+        c.text(x, line + 21.0f * c.u, 20.0f * c.u, kPaper, callout.detail.c_str(), Canvas::Align::Left, alpha);
+        return;
+    }
+    const float size = 62.0f * grown * c.u;
     c.text(middle, top + 31.0f * c.u - 0.5f * size, std::max(size, 1.0f), callout.reward ? kGold : kOrange, callout.text.c_str(), Canvas::Align::Center, alpha);
     c.text(middle, top + 68.0f * c.u, 24.0f * c.u, kPaper, callout.detail.c_str(), Canvas::Align::Center, alpha);
 }

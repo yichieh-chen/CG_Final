@@ -464,11 +464,12 @@ void SeaTrainMode::playEvents(GameContext& context)
         case Type::BonusCame:
             bonusview::appear(context, event.bonus, p);
             if (m_rules.bonusesSeen() == 1)
-                m_callout = {"BONUS!", "Shoot it before it sinks", false, 0.0f};
+                m_callout = {"BONUS!", "Shoot it before it sinks", false, 0.0f, m_boss.active()};
             break;
         case Type::BonusTaken:
             bonusview::burst(context, event.bonus, p);
             m_callout = bonusCallout(event.bonus);
+            m_callout.aside = m_boss.active();
             m_catch = {event.bonus, p, 0.0f};
             m_hitMarker = 1.0f;
             break;

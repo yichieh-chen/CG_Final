@@ -315,6 +315,11 @@ void Water::update(float dt)
         wall = Impl::Wall();
 }
 
+void Water::catchUp()
+{
+    m_impl->ripples.catchUp();
+}
+
 void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
 {
     Impl& impl = *m_impl;

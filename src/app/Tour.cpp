@@ -16,21 +16,37 @@ constexpr float kStartTime = 60.0f; // of the world, the same at every stop
 
 } // namespace
 
-Tour::Tour(tour::Targets targets) : m_targets(std::move(targets)), m_stops(tour::stops(m_targets.tricks))
+Tour::Tour(tour::Targets targets, tour::Cut cut) : m_targets(std::move(targets)), m_stops(tour::stops(m_targets.tricks, cut))
 {
 }
 
 float Tour::seconds() const
 {
-    return kStep * static_cast<float>(m_step);
+    return kStep * current().pace * static_cast<float>(m_step);
 }
 
 float Tour::length() const
 {
-    float sum = 0.0f;
-    for (const tour::Stop& stop : m_stops)
-        sum += stop.seconds;
+    return kStep * static_cast<float>(steps());
+}
+
+int Tour::steps(int first) const
+{
+    int sum = 0;
+    for (size_t i = static_cast<size_t>(first); i < m_stops.size(); ++i)
+        sum += stepsOf(m_stops[i]);
     return sum;
+}
+
+int Tour::stepsOf(const tour::Stop& stop)
+{
+    return static_cast<int>(std::lround(stop.length() / kStep));
+}
+
+int Tour::countedSteps() const
+{
+    const bool counted = running() && std::any_of(current().gauges.begin(), current().gauges.end(), [](const tour::Gauge& gauge) { return gauge.counted; });
+    return counted ? stepsOf(current()) - m_step : 0;
 }
 
 void Tour::start(int stop)
@@ -83,7 +99,7 @@ void Tour::update(float dt)
     obey(std::exchange(m_command, Command::None));
     if (!running())
         return;
-    if (!m_held && seconds() >= current().seconds) {
+    if (!m_held && m_step >= stepsOf(current())) {
         if (m_index + 1 == static_cast<int>(m_stops.size())) {
             end();
             return;
@@ -219,7 +235,7 @@ void Tour::loadTrack(const char* name)
 
 bool Tour::isDue(float at, const tour::Condition& when) const
 {
-    return at <= seconds() + 0.5f * kStep && (!when || when(m_targets));
+    return at <= seconds() + 0.5f * kStep * current().pace && (!when || when(m_targets));
 }
 
 void Tour::doCues()
@@ -287,9 +303,13 @@ void Tour::hold(bool on)
 
 void Tour::recordGauges()
 {
+    // What has been counted belongs to the last picture. At the very beginning that is one of the stop before.
+    constexpr int kOwnPicture = 3;
+    if (m_held || m_step < kOwnPicture)
+        return;
     const std::vector<tour::Gauge>& gauges = current().gauges;
-    for (size_t i = 0; i < gauges.size() && !m_held; ++i)
-        m_traces[i].push_back(gauges[i].value(m_targets));
+    for (size_t i = 0; i < gauges.size(); ++i)
+        m_traces[i].resize(static_cast<size_t>(m_step), gauges[i].value(m_targets));
 }
 
 void Tour::handleKeys()
@@ -319,6 +339,7 @@ void Tour::draw(float width, float height) const
     caption.tagAge = kStep * static_cast<float>(m_step - m_tagStep);
     caption.traces = &m_traces;
     caption.held = m_held;
+    caption.keys = m_held || (m_index == 0 && showKeys);
     caption.gunView = m_targets.chaseView;
     caption.view = m_targets.stage.shownView();
     if (current().marks)

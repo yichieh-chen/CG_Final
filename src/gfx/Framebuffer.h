@@ -17,7 +17,8 @@ public:
     Framebuffer& operator=(const Framebuffer&) = delete;
 
     void bind() const; // also sets the viewport
-    static void bindDefault(int width, int height);
+    static void bindDefault(int width, int height); // the window, or what takes its place
+    static void replaceDefault(const Framebuffer* other); // null: the window again
 
     const Texture& color(int index = 0) const { return m_colors[static_cast<size_t>(index)]; }
     const Texture& depth() const { return m_depth; }

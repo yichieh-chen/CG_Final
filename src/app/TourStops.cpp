@@ -33,9 +33,9 @@ constexpr const char* kArtistic = "ARTISTIC POINTS";
 constexpr const char* kGame = "MAKE IT A GAME";
 
 const Gauge kSpeed{"SPEED", 50.0f, [](const Targets& t) { return t.world.train.speed(); }};
-const Gauge kDrawCalls{"DRAW CALLS", 3000.0f, [](const Targets& t) { return static_cast<float>(t.stats.drawCalls); }};
-const Gauge kTriangles{"THOUSAND TRIANGLES", 2200.0f, [](const Targets& t) { return 0.001f * static_cast<float>(t.stats.triangles); }};
-const Gauge kRailSamples{"POINTS ON THE RAILS", 800.0f, [](const Targets& t) { return static_cast<float>(t.stage.railSamples()); }};
+const Gauge kDrawCalls{"DRAW CALLS", 3000.0f, [](const Targets& t) { return static_cast<float>(t.stats.drawCalls); }, true};
+const Gauge kTriangles{"THOUSAND TRIANGLES", 2200.0f, [](const Targets& t) { return 0.001f * static_cast<float>(t.stats.triangles); }, true};
+const Gauge kRailSamples{"POINTS ON THE RAILS", 800.0f, [](const Targets& t) { return static_cast<float>(t.stage.railSamples()); }, true};
 
 // Spaces in which a camera can move
 
@@ -701,10 +701,42 @@ Stop ending()
     return stop;
 }
 
+// A stop in so many real seconds: its cues, its camera and its hand are faster by the pace, and what
+// comes after the end is left out.
+Stop brief(Stop stop, float seconds, float pace = 1.0f)
+{
+    stop.pace = pace;
+    stop.seconds = seconds * pace;
+    stop.picture = std::min(stop.picture, 0.8f * stop.seconds);
+    const auto late = [&stop](const auto& item) { return item.at >= stop.seconds; };
+    stop.cues.erase(std::remove_if(stop.cues.begin(), stop.cues.end(), late), stop.cues.end());
+    stop.shots.erase(std::remove_if(stop.shots.begin(), stop.shots.end(), late), stop.shots.end());
+    return stop;
+}
+
 } // namespace
 
-std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks)
+std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
 {
+    if (cut == Cut::Short) {
+        return {
+            brief(opening(), 5.6f),
+            brief(drawnTrack(), 7.6f, 1.1f),
+            brief(curves(), 8.6f, 1.2f),
+            brief(arcLength(), 7.2f, 1.1f),
+            brief(waves(), 7.8f, 1.15f),
+            brief(mirror(), 8.4f, 1.15f),
+            brief(comic(), 8.4f, 1.15f),
+            brief(rock(), 7.6f, 1.25f),
+            brief(shaders(), 5.2f),
+            brief(lessWork(tricks), 8.6f, 1.1f),
+            brief(weather(), 8.0f),
+            brief(fight(), 7.0f),
+            brief(arms(), 6.4f),
+            brief(brokenTrack(), 7.0f),
+            brief(ending(), 6.2f),
+        };
+    }
     return {opening(), curves(), arcLength(), gravity(), drawnTrack(), waves(), mirror(), comic(), rock(), shaders(),
             lessWork(tricks), sweep(), fromRules(), subdivision(), animation(), weather(), fight(), arms(), brokenTrack(), ending()};
 }

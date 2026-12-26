@@ -60,7 +60,10 @@ public:
 
     void calm(); // no ripples and no whirlpool
 
-    void update(float dt); // fixed step; runs the ripple simulation on the GPU
+    void update(float dt); // fixed step
+    // Runs the ripple simulation on the GPU, all steps since the last picture. prepare() does it too;
+    // this is for measuring it alone.
+    void catchUp();
     // Before the main pass: ripple normals, caustics, reflection and refraction views.
     void prepare(const FrameContext& frame, const DrawSceneFn& drawScene);
     // During the main pass, after opaque objects, into the bound framebuffer.

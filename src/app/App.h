@@ -2,6 +2,7 @@
 
 #include "app/AimPointer.h"
 #include "app/Camera.h"
+#include "app/Recorder.h"
 #include "core/Picking.h"
 #include "game/GameMode.h"
 #include "game/Settings.h"
@@ -17,6 +18,7 @@
 struct GLFWcursor;
 struct GLFWmonitor;
 struct GLFWwindow;
+class Framebuffer;
 class Tour;
 
 enum class StartScreen { Title, Editor, Game };
@@ -35,12 +37,14 @@ struct AppOptions {
     std::string scoreFile; // where the best scores are kept; empty = nowhere
     std::string settingsFile; // the same for the settings
     std::optional<int> tour; // begins with this stop of the guided tour, counted from 0
+    bool shortTour = false;
+    std::optional<RecordOptions> record; // saves a video, in a window that nobody sees
 
     bool benchmark = false; // measure the performance tricks and exit
     std::string benchmarkPath = "benchmark.txt";
     int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
 
-    bool interactive() const { return screenshotPath.empty() && !benchmark; } // somebody sits in front of it
+    bool interactive() const { return screenshotPath.empty() && !benchmark && !record; } // somebody sits in front of it
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -106,14 +110,17 @@ private:
     void render();
     void renderScene(const FrameContext& frame, const WorldViewSettings& view);
     void runBenchmark();
+    void record();
     void drawUi();
     void drawOverlay();
     void drawTour();
     bool drawModeButton(const char* label) const;
+    Picture readPicture() const; // of the last frame
     void saveScreenshot() const;
     PassView currentView(float aspect) const;
     Ray mouseRay() const;
     glm::vec2 windowSize() const;
+    glm::ivec2 pictureSize() const; // in pixels
     glm::vec2 pointer() const; // in the window: the crosshair or the arrow of the desktop
 
     AppOptions m_options;
@@ -128,6 +135,7 @@ private:
     float m_uiScale = 1.0f;
     float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
     int m_windowed[4] = {}; // position and size to return to from the full screen
+    std::unique_ptr<Framebuffer> m_canvas; // takes the place of the window in a recording
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<TourStage> m_tourStage;
     std::unique_ptr<Tour> m_tour;

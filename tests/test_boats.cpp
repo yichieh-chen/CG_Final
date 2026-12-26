@@ -4,6 +4,7 @@
 #include "core/Assets.h"
 #include "game/BossLogic.h"
 #include "game/Terrain.h"
+#include "render/Showcase.h"
 #include "render/Water.h"
 #include "world/TrackMesh.h"
 #include "world/World.h"
@@ -117,6 +118,7 @@ void checkBoats(const Sea& sea, const Obstacles& obstacles, const Terrain& terra
         CHECK(nearest(obstacles.supports, boat.position) > 25.0f);
         CHECK(nearest(obstacles.boss, boat.position) > 32.0f);
         CHECK(nearest(obstacles.monsters, boat.position) > 8.0f);
+        CHECK(glm::distance(flat(Showcase::kCenter), boat.position) > 46.0f);
         for (size_t k = 0; k < i; ++k)
             CHECK(glm::distance(boats[k].position, boat.position) > 7.5f); // they pass each other side by side
         checkAfloat(sea, boat.hull, boat.position, 0.85f);

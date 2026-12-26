@@ -382,6 +382,7 @@ Stop shaders()
     Stop stop{"PIXELS, INK AND GLOW", "A monster falls apart, drops of ink melt, and the sun glows.", kShaders, 9.0f, 3.4f};
     const glm::vec3 stand = Showcase::kCenter;
     stop.track = "three_tunnels.txt";
+    stop.boats = false;
     stop.trainAt = 380.0f;
     stop.shots = {
         {0.0f, View::World, {{0.0f, stand + glm::vec3(8.0f, 6.0f, 0.0f), -14.0f, 5.0f, 34.0f}, {kLookAtSun, stand + glm::vec3(8.0f, 6.0f, 0.0f), 8.0f, 8.0f, 32.0f}}},
@@ -521,6 +522,7 @@ Stop fromRules()
 {
     Stop stop{"AN ISLAND FROM NUMBERS", "Numbers shape the island. A rule lets the palms grow.", kParametric, 9.0f, 8.4f};
     stop.track = "three_tunnels.txt";
+    stop.boats = false;
     stop.trainAt = 380.0f;
     stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(-4.0f, 5.0f, 0.0f), -10.0f, 12.0f, 66.0f}, {9.0f, kBuildingSite + glm::vec3(-4.0f, 10.0f, 0.0f), -40.0f, 9.0f, 72.0f}}}};
     stop.cues = {
@@ -553,6 +555,7 @@ Stop subdivision()
     Stop stop{"SUBDIVISION STEP BY STEP", "Each step cuts every triangle into four and rounds the shape.", kSubdivision, 7.5f, 6.0f};
     const glm::vec3 stand = Showcase::kCenter;
     stop.track = "three_tunnels.txt";
+    stop.boats = false;
     stop.trainAt = 780.0f;
     stop.shots = {{0.0f, View::World, {{0.0f, stand + glm::vec3(0.0f, 6.5f, 0.0f), 0.0f, 8.0f, 56.0f}, {2.2f, stand + glm::vec3(0.0f, 6.5f, 0.0f), 0.0f, 8.0f, 54.0f}, {4.4f, stand + glm::vec3(-18.0f, 8.5f, 0.0f), 10.0f, 7.0f, 40.0f}, {7.2f, stand + glm::vec3(18.0f, 8.5f, 0.0f), -6.0f, 7.0f, 40.0f}}}};
     stop.cues = {

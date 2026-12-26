@@ -21,6 +21,8 @@ constexpr float kCruise = 5.5f;          // units per second
 constexpr float kFlight = 12.0f;
 constexpr float kBerth = 24.0f;          // between two boats in the shelter
 constexpr float kBuoyFromTrack = 24.0f;
+constexpr glm::vec2 kStage{8.0f, 142.0f}; // where the editor shows its creatures, Showcase::kCenter
+constexpr float kFromStage = 50.0f;
 
 float wrapAngle(float a)
 {
@@ -180,6 +182,7 @@ void Boats::plotCourse(const World& world)
         keepOut(flat(p), kFromTrack, kEverywhere);
         keepOut(flat(p), kFromBattle + 1.3f * std::max(p.y - 12.0f, 0.0f), kBattleArea);
     }
+    keepOut(kStage, kFromStage, kEverywhere);
     for (size_t k = 0; k < world.sites.size(); ++k)
         for (size_t i = 0; i < kShoreRays; ++i)
             keepOut(flat(world.sites[k].position) + m_shores[k][i] * towards(bearingOf(i, kShoreRays)), kFromShore, kEverywhere);

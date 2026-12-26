@@ -196,6 +196,7 @@ void Tour::setScene(const tour::Stop& stop)
     t.post = PostSettings();
     t.view = WorldViewSettings();
     t.view.controlPoints = false;
+    t.view.boats = stop.boats;
     t.showcase = ShowcaseSettings();
     t.headlight = t.shadows = t.parallax = t.rockRelief = true;
     for (const PerformanceTrick& trick : t.tricks)

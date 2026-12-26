@@ -15,7 +15,8 @@ list(REMOVE_ITEM SEATRAIN_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 # Everything but main(), so that tests can link the same code.
 add_library(seatrain_lib STATIC ${SEATRAIN_SOURCES})
 target_include_directories(seatrain_lib PUBLIC src)
-target_compile_definitions(seatrain_lib PRIVATE SEATRAIN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# Only for the file that needs it, so that a compiler cache can share all others between working copies.
+set_source_files_properties(src/core/Assets.cpp PROPERTIES COMPILE_DEFINITIONS "SEATRAIN_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
 target_link_libraries(seatrain_lib PUBLIC glfw glad glm imgui stb miniaudio)
 if(MSVC)
     target_compile_options(seatrain_lib PUBLIC /W4 /utf-8 /permissive-)

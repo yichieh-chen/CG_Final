@@ -504,6 +504,8 @@ void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, con
 
 void Audio::play(Sound sound, float volume)
 {
+    if (muted)
+        return;
     Command command;
     command.sound = sound;
     command.volume = volume;
@@ -512,6 +514,8 @@ void Audio::play(Sound sound, float volume)
 
 void Audio::playAt(Sound sound, const glm::vec3& position, float volume)
 {
+    if (muted)
+        return;
     Command command;
     command.type = Command::Type::PlayAt;
     command.sound = sound;

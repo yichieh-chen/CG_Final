@@ -17,6 +17,7 @@
 struct GLFWcursor;
 struct GLFWmonitor;
 struct GLFWwindow;
+class Tour;
 
 enum class StartScreen { Title, Editor, Game };
 
@@ -33,6 +34,7 @@ struct AppOptions {
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
     std::string settingsFile; // the same for the settings
+    std::optional<int> tour; // begins with this stop of the guided tour, counted from 0
 
     bool benchmark = false; // measure the performance tricks and exit
     std::string benchmarkPath = "benchmark.txt";
@@ -53,6 +55,7 @@ public:
 
 private:
     struct Scene; // everything that needs the OpenGL context
+    class TourStage; // what the guided tour may do with the application
 
     void createWindow();
     void initUi();
@@ -87,6 +90,9 @@ private:
     void lookAtDeviation(); // where evenly spaced samples cut a bend short the most
     void lookAt(const glm::vec3& target, float yaw, float pitch, float distance); // from the world view, beside the panel
     void update(float dt); // called at a fixed 60 Hz
+    void simulate(float dt); // one step of the world
+    void startTour(int stop);
+    void endTour();
     void updateEditMode(float dt);
     void updatePlayMode(float dt);
     void showBombs(); // starts the show for the editor
@@ -102,6 +108,7 @@ private:
     void runBenchmark();
     void drawUi();
     void drawOverlay();
+    void drawTour();
     bool drawModeButton(const char* label) const;
     void saveScreenshot() const;
     PassView currentView(float aspect) const;
@@ -122,6 +129,10 @@ private:
     float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
     int m_windowed[4] = {}; // position and size to return to from the full screen
     std::unique_ptr<Scene> m_scene;
+    std::unique_ptr<TourStage> m_tourStage;
+    std::unique_ptr<Tour> m_tour;
+    std::optional<int> m_tourWanted; // starts with the next step, at this stop
+    bool m_titleAfterTour = false;
 
     Camera m_camera;
     Settings m_settings;

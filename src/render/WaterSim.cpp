@@ -22,14 +22,22 @@ WaterSim::WaterSim()
       m_surfaceShader("fullscreen.vert", "ripple_gradient.frag")
 {
     const GlStateScope restore;
-    const float zero[4] = {};
-    for (Framebuffer& state : m_states) {
+    for (Framebuffer& state : m_states)
         state = Framebuffer(kSize, kSize, {GL_RG32F}, 0);
-        state.bind();
-        glClearBufferfv(GL_COLOR, 0, zero);
-    }
+    calm();
     m_surface.color().bind(0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+}
+
+void WaterSim::calm()
+{
+    const GlStateScope restore;
+    const float flat[4] = {};
+    for (const Framebuffer& state : m_states) {
+        state.bind();
+        glClearBufferfv(GL_COLOR, 0, flat);
+    }
+    m_impulses.clear();
 }
 
 void WaterSim::addDrop(const glm::vec2& xz, float radius, float strength)

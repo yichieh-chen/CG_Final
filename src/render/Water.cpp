@@ -295,6 +295,12 @@ void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, flo
         m_impl->wall = {hump, forward, width, kWallHeight * strength, strength, 0.0f, reach / WaterSim::kWaveSpeed};
 }
 
+void Water::calm()
+{
+    m_impl->ripples.calm();
+    whirlpool = Whirlpool();
+}
+
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
@@ -386,6 +392,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uMood", frame.mood());
     shader.set("uRain", frame.rain);
     shader.set("uBolt", frame.bolt);
+    shader.set("uComic", frame.comic);
     shader.set("uPixelScale", frame.pixelScale());
     LightBeam::setUniforms(shader, frame);
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));

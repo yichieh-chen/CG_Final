@@ -44,6 +44,7 @@ uniform sampler2D uCaustics;
 uniform vec3 uCausticsArea; // centre x and z, half size
 
 uniform sampler2D uRockNormal;
+uniform float uRockRelief; // how strong it is, 0 = off
 
 uniform sampler2D uCaveRelief; // rgb: tangent-space normal, a: height, 1 = the surface of the mesh
 uniform float uCaveTile;       // side of the square that the texture covers
@@ -139,13 +140,12 @@ vec3 terrainAlbedo(vec3 base, vec3 p, vec3 n, float height)
 vec3 rockNormal(vec3 p, vec3 n)
 {
     const float scale = 0.16;
-    const float strength = 1.0;
     vec3 w = triplanarWeights(n);
     vec2 dx = texture(uRockNormal, p.zy * scale).xy * 2.0 - 1.0;
     vec2 dy = texture(uRockNormal, p.xz * scale + 0.37).xy * 2.0 - 1.0;
     vec2 dz = texture(uRockNormal, p.xy * scale + 0.71).xy * 2.0 - 1.0;
     vec3 bump = w.x * vec3(0.0, dx.y, dx.x) + w.y * vec3(dy.x, 0.0, dy.y) + w.z * vec3(dz.x, dz.y, 0.0);
-    return normalize(n + strength * bump);
+    return normalize(n + uRockRelief * bump);
 }
 
 struct Relief {
@@ -217,6 +217,7 @@ Relief caveRelief(vec2 uv, vec3 t, vec3 b, vec3 n, vec3 v, float dist)
 
     Relief r;
     vec3 bump = textureLod(uCaveRelief, uv / uCaveTile, lod).xyz * 2.0 - 1.0;
+    bump = mix(vec3(0.0, 0.0, 1.0), bump, uRockRelief);
     r.normal = normalize(bump.x * t + bump.y * b + bump.z * n);
 
     // The height of a stone also gives its tone, so every stone has one of its own. Three clear steps:

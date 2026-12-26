@@ -14,7 +14,7 @@ int usage(const char* program)
 {
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
-                 "       [--track FILE_IN_ASSETS_TRACKS] [--weather sunset|dusk|storm] [--title | --edit | --play]\n"
+                 "       [--track FILE_IN_ASSETS_TRACKS] [--weather sunset|dusk|storm] [--title | --edit | --play | --tour [STOP]]\n"
                  "       [--screenshot out.png [--time SECONDS]]\n"
                  "       [--benchmark [report.txt] [--frames FRAMES_PER_RUN]]\n",
                  program);
@@ -85,6 +85,10 @@ int main(int argc, char** argv)
                 return usage(argv[0]);
         } else if (arg == "--play") {
             start = StartScreen::Game;
+        } else if (arg == "--tour") {
+            options.tour = 0;
+            if (left >= 1 && argv[i + 1][0] != '-')
+                options.tour = std::atoi(argv[++i]) - 1;
         } else if (arg == "--no-ui") {
             options.showUi = false;
         } else {

@@ -47,7 +47,7 @@ public:
         bool title = false;
         bool paused = false;
     };
-    enum class Action { None, Start, Restart, Resume, Title, Settings, Leave, Quit };
+    enum class Action { None, Start, Restart, Resume, Title, Tour, Settings, Leave, Quit };
 
     static constexpr float kPopupLife = 1.2f;
     static constexpr float kCalloutLife = 2.6f;

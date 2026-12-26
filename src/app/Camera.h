@@ -8,6 +8,18 @@
 
 enum class CameraMode { Orbit, TopDown, Ride };
 
+// The numbers behind a view, for those who move the camera by themselves. Angles in radians.
+struct CameraPose {
+    glm::vec3 target{0.0f}; // orbit: what it looks at; top view: the middle
+    float yaw = 0.0f;       // orbit: 0 looks along -Z; ride view: positive looks to the left
+    float pitch = 0.0f;
+    float distance = 0.0f;  // orbit: from the target; top view: half the height of the picture
+
+    CameraPose operator+(const CameraPose& p) const { return {target + p.target, yaw + p.yaw, pitch + p.pitch, distance + p.distance}; }
+    CameraPose operator-(const CameraPose& p) const { return {target - p.target, yaw - p.yaw, pitch - p.pitch, distance - p.distance}; }
+    CameraPose operator*(float f) const { return {f * target, f * yaw, f * pitch, f * distance}; }
+};
+
 // Three views of the world. Takes input as plain deltas: pixels with +y down,
 // as the window system reports them, and wheel steps with positive = zoom in.
 // Each mode keeps its own state, so switching back restores the previous view.
@@ -30,6 +42,9 @@ public:
     // Top view that shows the rectangle lo..hi (x, z) in the part of the window right of a panel,
     // which covers this share of the width.
     void frameTop(const glm::vec2& lo, const glm::vec2& hi, float aspect, float covered);
+    // Of the current mode.
+    CameraPose pose() const;
+    void setPose(const CameraPose& pose);
 
     // Height of the ground at a point (x, z), hills and buildings included. The orbit view stays above it.
     using GroundFn = std::function<float(float, float)>;

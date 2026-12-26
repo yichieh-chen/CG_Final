@@ -36,7 +36,7 @@ void SeaTrainMode::enter(GameContext& context)
 {
     World& world = context.world;
     m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train, world.weather.mood()};
-    m_wantsToLeave = m_wantsToQuit = false;
+    m_wantsToLeave = m_wantsToQuit = m_wantsTour = false;
     showTitle(context);
 }
 
@@ -44,6 +44,26 @@ void SeaTrainMode::play(GameContext& context, Difficulty difficulty)
 {
     m_difficulty = difficulty;
     startRound(context);
+}
+
+void SeaTrainMode::playAct(GameContext& context, SeaTrainRules::Act act)
+{
+    m_boss.stop(context);
+    m_boss = BossFight();
+    m_bossHead.reset();
+    m_aim = glm::vec3(0.0f, 0.0f, 1.0f);
+    m_shots = m_step = 0;
+    m_hurtSoundIn = 0.0f;
+    m_mendStart = -1.0f;
+    const std::uint32_t round = std::exchange(m_round, 0u);
+    const Difficulty difficulty = std::exchange(m_difficulty, Difficulty::Normal);
+    startRound(context);
+    m_round = round;
+    m_difficulty = difficulty;
+    if (act == SeaTrainRules::Act::Treasure)
+        return;
+    m_rules.skipTo(act);
+    playEvents(context);
 }
 
 void SeaTrainMode::prepareTrain(World& world) const
@@ -587,6 +607,9 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
         break;
     case SeaTrainHud::Action::Quit:
         m_wantsToQuit = true;
+        break;
+    case SeaTrainHud::Action::Tour:
+        m_wantsTour = true;
         break;
     case SeaTrainHud::Action::None:
         break;

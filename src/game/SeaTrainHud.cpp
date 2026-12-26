@@ -414,7 +414,7 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
         const char* label;
         Action action;
     };
-    constexpr Entry kEntries[] = {{"EDIT TRACK (Tab)", Action::Leave}, {"SETTINGS", Action::Settings}, {"QUIT", Action::Quit}};
+    constexpr Entry kEntries[] = {{"TOUR (T)", Action::Tour}, {"EDIT TRACK (Tab)", Action::Leave}, {"SETTINGS", Action::Settings}, {"QUIT", Action::Quit}};
     float y = 436.0f * u;
     const float half = 235.0f * u;
     bool second = false;
@@ -426,6 +426,8 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
             y += 60.0f * u;
         second = !whole && !second;
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_T, false))
+        action = Action::Tour;
 
     for (size_t i = 0; i < std::size(kControls); ++i)
         c.keyLine(left + (i % 2 ? half + 14.0f * u : 0.0f), y + (24.0f + 44.0f * static_cast<float>(i / 2)) * u, 20.0f * u, kPaper, kControls[i]);

@@ -504,6 +504,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uSunDirection", frame.sunDirection);
     s.set("uTime", frame.time);
     s.set("uMood", frame.mood());
+    s.set("uComic", frame.comic);
     s.set("uPixelScale", frame.pixelScale() * view.resolution);
     LightBeam::setUniforms(s, frame);
 
@@ -525,6 +526,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         caustics->bind(kCausticsUnit);
 
     s.set("uRockNormal", kRockUnit);
+    s.set("uRockRelief", rockRelief ? 1.0f : 0.0f);
     m_rockNormal.bind(kRockUnit);
     s.set("uCaveRelief", kCaveUnit);
     s.set("uCaveTile", kCaveTile);

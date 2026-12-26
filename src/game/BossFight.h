@@ -38,6 +38,8 @@ public:
     std::optional<glm::vec3> hint() const;     // where the player should look: weak spot or the glowing point
     std::optional<glm::vec3> focus() const;    // where the view should lead: the hint or its goal, else the head
     bool capturingMouse() const;               // the player is dragging the point, so do not fire
+    const BossLogic& logic() const { return m_logic; }
+    const std::vector<Tentacle>& tentacles() const { return m_tentacles; }
 
 private:
     void growTentacles();

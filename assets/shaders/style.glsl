@@ -24,6 +24,12 @@ const vec3 SHADE_INK = vec3(0.022, 0.006, 0.055);
 // cover the same share of the picture at every resolution.
 uniform float uPixelScale = 1.0;
 
+// The comic look can be taken apart for comparison: x = flat bands, y = halftone dots, 1 = on.
+uniform vec2 uComic = vec2(1.0);
+
+// The step from one band to the next, or a soft change without bands.
+float band(float from, float to, float x) { return mix(smoothstep(from - 0.3, to + 0.3, x), smoothstep(from, to, x), uComic.x); }
+
 // Coverage of a 45 degree dot screen; amount 0 = blank, 1 = solid. The cell size counts in pixels at 720p.
 float halftone(vec2 fragCoord, float cell, float amount)
 {
@@ -59,14 +65,14 @@ vec3 styleShade(vec3 albedo, vec3 n, vec3 v, vec3 l, float shadow, vec2 fragCoor
     // The sky opposite the sun lights what looks away from it: one more band, so that the shaded
     // side keeps its form. Cast shadows on level ground stay as dark as before.
     float fill = dot(n, normalize(vec3(-l.x, 0.45, -l.z))) * 0.5 + 0.5;
-    fill = smoothstep(0.76, 0.78, fill);
+    fill = band(0.76, 0.78, fill);
     shade += fill * (albedo * byMood(vec3(0.25, 0.20, 0.28), vec3(0.12, 0.10, 0.20), vec3(0.08, 0.08, 0.14))
                      + byMood(vec3(0.016, 0.007, 0.027), vec3(0.009, 0.005, 0.022), vec3(0.006, 0.004, 0.016)));
-    vec3 color = mix(shade, lit, smoothstep(0.55, 0.57, light));
+    vec3 color = mix(shade, lit, band(0.55, 0.57, light));
     // Dots grow towards the dark side and reach a little into the lit side.
     float ink = 0.62 * (1.0 - smoothstep(0.18, 0.66, light)) * (1.0 - 0.6 * fill);
     ink = max(ink, 0.30 * (direct - shadow));
-    color = mix(color, mix(SHADE_INK, albedo * 0.18, 0.5) * byMood(1.0, 0.7, 0.45), (0.75 - 0.2 * fill) * halftone(fragCoord, 6.0, ink));
+    color = mix(color, mix(SHADE_INK, albedo * 0.18, 0.5) * byMood(1.0, 0.7, 0.45), (0.75 - 0.2 * fill) * halftone(fragCoord, 6.0, uComic.y * ink));
     // Rim of sunset on the outline facing the sun; in the storm a cold one.
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(dot(n, l), 0.0) * direct;
     color += byMood(vec3(0.55, 0.23, 0.077), vec3(0.50, 0.13, 0.085), vec3(0.15, 0.12, 0.27)) * step(0.28, rim);

@@ -8,6 +8,8 @@
 enum class DashStyle { SpeedLines = 0, RadialBlur = 1, ChromaticWarp = 2 };
 
 struct PostSettings {
+    bool bands = true;                        // flat steps of light and shade; both work while the scene is drawn
+    bool dots = true;                         // halftone in the shade
     bool outline = true;
     int outlineWidth = 2;                     // pixels in a picture 720 pixels high
     glm::vec3 outlineColor{0.05f, 0.03f, 0.08f}; // linear

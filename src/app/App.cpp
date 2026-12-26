@@ -2,6 +2,8 @@
 
 #include "app/Audio.h"
 #include "app/Benchmark.h"
+#include "app/Tour.h"
+#include "app/TourCaption.h"
 #include "app/WindowIcon.h"
 #include "core/Assets.h"
 #include "core/Models.h"
@@ -116,6 +118,59 @@ struct App::Scene {
     }
 };
 
+class App::TourStage final : public tour::Stage {
+public:
+    explicit TourStage(App& app) : m_app(app), m_scene(*app.m_scene) {}
+
+    void simulate(float dt) override { m_app.simulate(dt); }
+    void mute(bool on) override { m_scene.audio.muted = on; }
+    void tidyUp() override
+    {
+        m_scene.particles.clear();
+        m_scene.water.calm();
+        m_scene.showcase.mend();
+        m_app.m_steamTimer = 0.0f;
+    }
+    void setQuality(Quality quality) override { applyQuality(quality, m_scene.sceneRenderer, m_scene.water.settings, m_app.m_post, m_app.m_view); }
+    int railSamples() const override { return m_scene.worldRenderer.railSamples(); }
+    PassView shownView() const override
+    {
+        const glm::vec2 size = m_app.windowSize();
+        return m_app.currentView(size.x / size.y);
+    }
+
+    void playAct(SeaTrainRules::Act act) override
+    {
+        m_app.setPlaying(true);
+        GameContext context = m_app.gameContext();
+        m_scene.game.playAct(context, act);
+    }
+    const BossFight& boss() const override { return m_scene.game.boss(); }
+    void stopPlaying() override
+    {
+        m_app.setPlaying(false);
+        m_scene.audio.setMusic(Audio::Music::Calm);
+    }
+
+    void throwStone(const glm::vec3& where, float size) override
+    {
+        m_scene.water.addDrop({where.x, where.z}, 3.0f * size, -3.0f * size);
+        m_scene.particles.splash(where, 1.2f * size);
+        m_scene.audio.playAt(Sound::Splash, where);
+    }
+    void explode(const glm::vec3& where) override
+    {
+        m_scene.particles.explosion(where, 3.0f);
+        m_scene.world.flock.scare(where, 80.0f);
+        m_scene.audio.playAt(Sound::Explosion, where);
+    }
+    void shatterCreature() override { m_scene.showcase.shatter(); }
+
+private:
+    App& m_app;
+    Scene& m_scene;
+};
+
 App::App(const AppOptions& options) : m_options(options), m_settings(loadSettings(options.settingsFile))
 {
     m_camera.mode = options.camera.value_or(CameraMode::Orbit);
@@ -141,6 +196,12 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             GameContext context = gameContext();
             m_scene->game.play(context, Difficulty::Normal);
         }
+        Scene& s = *m_scene;
+        m_tourStage = std::make_unique<TourStage>(*this);
+        m_tour = std::make_unique<Tour>(tour::Targets{
+            world, m_camera, m_chaseView, s.water.settings, m_post, m_view, s.showcase.settings, s.sketch, m_headlight, s.sceneRenderer.shadows,
+            s.sceneRenderer.parallax, s.sceneRenderer.rockRelief, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage});
+        m_tourWanted = options.tour;
     } catch (...) {
         shutdown(); // the destructor does not run when a constructor throws
         throw;
@@ -199,6 +260,8 @@ void App::initUi()
 
 void App::shutdown()
 {
+    m_tour.reset();
+    m_tourStage.reset();
     m_scene.reset(); // needs the context
     if (m_uiReady) {
         if (ImGui::GetIO().BackendRendererUserData)
@@ -226,7 +289,7 @@ void App::watchWindow()
     // A window that never gets the focus, as without a window manager, cannot lose it either.
     m_hadFocus = m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
     const bool focused = !m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
-    if (m_focused && !focused && m_playing)
+    if (m_focused && !focused && m_playing && !m_tour->running())
         m_scene->game.setPaused(true);
     m_focused = focused;
     updatePointer(); // first: after a change of the window it has to wait for the next frame
@@ -314,7 +377,7 @@ GLFWmonitor* App::monitorOfWindow() const
 
 void App::updatePointer()
 {
-    const bool capture = m_playing && !m_scene->game.usesPointer() && m_focused;
+    const bool capture = m_playing && !m_tour->running() && !m_scene->game.usesPointer() && m_focused;
     if (capture && !m_captured)
         capturePointer();
     if (!capture && m_captured)
@@ -573,6 +636,10 @@ void App::handleKeys()
         m_settings.fullscreen = !m_settings.fullscreen;
         changeSettings();
     }
+    if (m_tour->running()) {
+        m_tour->handleKeys();
+        return;
+    }
     if (ImGui::GetIO().WantTextInput)
         return;
     // Reserve Tab for the next frame: Dear ImGui would move the focus into a field of the
@@ -711,8 +778,9 @@ void App::lookAtDeviation()
 void App::handleInput()
 {
     handleKeys();
+    const bool touring = m_tour->running();
     const ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantCaptureMouse) {
+    if (!io.WantCaptureMouse && (!touring || m_tour->held())) {
         const glm::vec2 delta(io.MouseDelta.x, io.MouseDelta.y);
         const glm::vec2 size = windowSize();
         const bool top = !m_playing && m_camera.mode == CameraMode::TopDown; // cannot turn, so both buttons move it
@@ -723,6 +791,8 @@ void App::handleInput()
         if (io.MouseWheel != 0.0f)
             m_camera.zoom(io.MouseWheel, 2.0f * (pointer() - 0.5f * size) / size.y);
     }
+    if (touring)
+        return;
     if (m_playing) {
         m_pending.pressed |= ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
         m_pending.released |= ImGui::IsMouseReleased(ImGuiMouseButton_Left);
@@ -733,7 +803,7 @@ void App::handleInput()
 
 GameInput App::gameInput()
 {
-    if (m_options.start == StartScreen::Game && !m_options.screenshotPath.empty())
+    if (m_tour->running() || (m_options.start == StartScreen::Game && !m_options.screenshotPath.empty()))
         return m_scene->game.autoplay();
     const ImGuiIO& io = ImGui::GetIO();
     GameInput input;
@@ -832,8 +902,39 @@ void App::updateEditing(const Ray& ray)
 
 void App::update(float dt)
 {
+    if (m_tourWanted)
+        startTour(*std::exchange(m_tourWanted, std::nullopt));
+    if (!m_tour->running()) {
+        simulate(dt);
+        return;
+    }
+    m_tour->update(dt);
+    if (!m_tour->running())
+        endTour();
+}
+
+void App::startTour(int stop)
+{
+    m_titleAfterTour = m_playing;
+    setPlaying(false);
+    m_scene->audio.setMusic(Audio::Music::Calm);
+    m_tour->start(stop);
+}
+
+// The tour itself has given everything back.
+void App::endTour()
+{
+    m_scene->audio.setMusic(Audio::Music::None);
+    if (m_titleAfterTour)
+        setPlaying(true);
+}
+
+void App::simulate(float dt)
+{
     if (m_playing && m_scene->game.wantsToQuit())
         glfwSetWindowShouldClose(m_window, GLFW_TRUE);
+    if (m_playing && m_scene->game.wantsTour())
+        m_tourWanted = 0;
     if (m_playing && m_scene->game.wantsToLeave())
         setPlaying(false);
     if (m_playing)
@@ -973,6 +1074,7 @@ FrameContext App::frameContext() const
     frame.rain = weather.rainfall();
     if (weather.beams)
         frame.beams = LightBeam::turned(m_scene->worldRenderer.lamps(), world.time);
+    frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;
 }
 
@@ -1092,6 +1194,10 @@ void App::drawUi()
 {
     if (!m_options.showUi)
         return;
+    if (m_tour->running()) {
+        drawTour();
+        return;
+    }
     Scene& s = *m_scene;
     if (m_playing) {
         const glm::vec2 size = windowSize();
@@ -1121,6 +1227,8 @@ void App::drawUi()
             lookAtShowcase();
         if (targets.lookAtDeviation)
             lookAtDeviation();
+        if (targets.startTour)
+            m_tourWanted = 0;
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);
@@ -1140,8 +1248,29 @@ void App::drawOverlay()
     } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
     TrackOverlay::drawDeviations(s.world.track, camera, size, s.worldRenderer.sampleMarks());
+    if (m_tour->running() && !s.showcase.settings.compareLevels)
+        return; // the tour has words of its own
     for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
         TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);
+}
+
+// The words of the tour in front of the overlay of the editor or the head-up display of the game.
+void App::drawTour()
+{
+    const glm::vec2 size = windowSize();
+    if (!m_playing) {
+        drawOverlay();
+    } else if (m_chaseView) {
+        // The display gets the part above the caption, with a projection that fits this part.
+        const float height = size.y - tour::captionHeight(size.x, size.y);
+        const float grow = size.y / height;
+        PassView view = currentView(size.x / size.y);
+        for (int column = 0; column < 4; ++column)
+            view.projection[column].y = grow * view.projection[column].y + (1.0f - grow) * view.projection[column].w;
+        m_scene->game.setView(view);
+        m_scene->game.drawHud(gameContext(), size.x, height);
+    }
+    m_tour->draw(size.x, size.y);
 }
 
 void App::saveScreenshot() const

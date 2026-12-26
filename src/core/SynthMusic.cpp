@@ -398,7 +398,8 @@ Music calmMusic()
         {82, 2}, {81, 1}, {79, 2}, {77, 1}, {81, 2}, {77, 1}, {72, 3}, {79, 2}, {81, 1}, {79, 2}, {76, 1}, {76, 3}, {73, 2}, {69, 1}};
     const std::vector<Note> last = {
         {69, 2}, {74, 1}, {74, 2}, {76, 1}, {77, 2}, {79, 1}, {77, 1}, {76, 1}, {74, 1}, {72, 2}, {76, 1}, {79, 2}, {76, 1}, {77, 2}, {76, 1}, {74, 3},
-        {82, 2}, {81, 1}, {77, 2}, {74, 1}, {72, 2}, {77, 1}, {81, 3}, {79, 1}, {81, 1}, {79, 1}, {76, 2}, {73, 1}, {74, 6}};
+        {82, 2}, {81, 1}, {77, 2}, {74, 1}, {72, 2}, {77, 1}, {81, 3}, {79, 1}, {81, 1}, {79, 1}, {76, 2}, {73, 1},
+        {74, 3}, {77, 1}, {76, 1}, {72, 1}}; // leads back to the first note
 
     Mixdown song(kUnit * kBar * kBars);
     Rng rng(101);
@@ -551,7 +552,7 @@ Music bossMusic()
 
     forEachNote(horns, 0, [&](const Note& n, int start) {
         const float gain = start < 4 * kBar ? 0.26f : 0.36f;
-        song.add(brass(hzOf(n.pitch), at(n.units) * 0.93f, 2700.0f), at(start), gain, 0.2f, 0.45f);
+        song.add(brass(hzOf(n.pitch), at(n.units) * 0.93f, 3600.0f), at(start), gain, 0.2f, 0.45f);
         song.add(brass(hzOf(n.pitch - 12), at(n.units) * 0.93f, 1500.0f), at(start), 0.6f * gain, -0.35f, 0.35f);
     });
 
@@ -591,9 +592,9 @@ Music bossMusic()
         if (bar % 8 == 0)
             song.add(cymbal, at(unit), 0.3f, 0.3f, 0.3f);
 
-        // Shivering strings, one stroke per sixteenth.
-        for (int pitch : voicing(chord, second ? 62 : 57)) {
-            Buffer pad = brass(hzOf(pitch), at(kBar) * 0.96f, 2200.0f);
+        // Shivering strings, one stroke per sixteenth, high above the roars and the gun.
+        for (int pitch : voicing(chord, second ? 74 : 69)) {
+            Buffer pad = brass(hzOf(pitch), at(kBar) * 0.96f, 3600.0f);
             for (std::size_t i = 0; i < pad.size(); ++i) {
                 const float stroke = timeOf(i) / kUnit;
                 pad[i] *= 1.0f - 0.55f * smooth(2.0f * std::abs(stroke - std::floor(stroke) - 0.5f));

@@ -130,8 +130,8 @@ Buffer explosion()
         const float bang = 0.7f * strike(t, 0.004f, 0.16f) * sub.sine(52.0f + 85.0f * std::exp(-t / 0.07f))
             + 2.2f * strike(t, 0.002f, 0.17f) * blast.step(x, 420.0f + 4600.0f * std::exp(-t / 0.11f), 0.7f).low
             + 0.9f * strike(t, 0.0005f, 0.012f) * crack.high(x, OnePole::coefficient(1600.0f));
-        const float tail = 1.5f * strike(t - 0.06f, 0.12f, 0.52f) * churn * roll.step(x, 210.0f + 420.0f * std::exp(-t / 0.5f), 0.8f).band
-            + 0.16f * strike(t - 0.35f, 0.35f, 0.4f) * shower.step(x, 2600.0f, 0.6f).band;
+        const float tail = 2.7f * strike(t - 0.06f, 0.12f, 0.52f) * churn * roll.step(x, 210.0f + 420.0f * std::exp(-t / 0.5f), 0.8f).band
+            + 0.26f * strike(t - 0.35f, 0.35f, 0.4f) * shower.step(x, 2600.0f, 0.6f).band;
         buffer[i] = std::tanh(1.5f * bang) + tail;
     }
     for (int i = 0; i < 30; ++i) { // debris
@@ -309,8 +309,8 @@ Buffer bossRoar()
         const float y = 1.2f * formants[0].step(x, mix(240.0f, 620.0f, open), 2.5f).band
             + 0.8f * formants[1].step(x, mix(700.0f, 1150.0f, open), 3.5f).band
             + 0.35f * formants[2].step(x, 2400.0f, 3.0f).band
-            + 0.4f * open * breath.step(noise(rng), 1700.0f, 0.7f).band + 0.2f * sub.sine(hz * 0.5f + 14.0f);
-        const float growling = mix(0.4f, 1.0f, std::exp(-std::max(t - 0.8f, 0.0f) / 0.45f)); // leaves room for the others
+            + 0.4f * open * breath.step(noise(rng), 1700.0f, 0.7f).band + 0.12f * sub.sine(hz * 0.5f + 14.0f);
+        const float growling = mix(0.35f, 1.0f, std::exp(-std::max(t - 0.75f, 0.0f) / 0.35f)); // leaves room for the others
         buffer[i] = growling * std::tanh(1.5f * y) * hold(t, 0.09f, kLength, 1.2f);
     }
     finish(buffer, 0.24f);

@@ -71,7 +71,7 @@ bool anArmReaches(const Targets& t)
 }
 
 // Z points to the middle of the world, and there is the track.
-glm::mat4 infrontOfBoss(const Targets& t)
+glm::mat4 inFrontOfBoss(const Targets& t)
 {
     const glm::vec3& home = t.stage.boss().logic().home();
     return facing(home, -home);
@@ -678,6 +678,7 @@ Stop fight()
     return stop;
 }
 
+// On this track the arms hold on to the rails while the boss spits its bombs, in front of its face.
 Stop arms()
 {
     Stop stop{"ARMS THAT REACH", "The hand goes to its goal, and every joint of the arm follows.", kAnimation, 7.0f, 1.8f};
@@ -687,7 +688,7 @@ Stop arms()
     stop.warmUp = 4.0f;
     stop.ready = [](const Targets& t) { return t.stage.boss().logic().attack() == BossLogic::Attack::Bombs && anArmReaches(t); };
     stop.warmUpLimit = 80.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, {5.0f, 10.0f, 23.0f}, -36.0f, 9.0f, 70.0f}, {4.2f, {5.0f, 10.0f, 23.0f}, -31.0f, 8.0f, 66.0f}, {7.0f, {9.0f, 9.0f, 25.0f}, -28.0f, 8.0f, 68.0f}}, infrontOfBoss}};
+    stop.shots = {{0.0f, View::World, {{0.0f, {5.0f, 10.0f, 23.0f}, -36.0f, 9.0f, 70.0f}, {4.2f, {5.0f, 10.0f, 23.0f}, -31.0f, 8.0f, 66.0f}, {7.0f, {9.0f, 9.0f, 25.0f}, -28.0f, 8.0f, 68.0f}}, inFrontOfBoss}};
     stop.cues = {{0.0f, "INVERSE KINEMATICS", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
     stop.marks = [](const Targets& t, float) {
         Marks marks;

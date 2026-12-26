@@ -668,9 +668,10 @@ bool enemiesInSight(const Targets& t)
 
 Stop fight()
 {
-    Stop stop{"DEFEND THE TRAIN", "The computer plays. It shoots monsters, flying fish and ink.", kGame, 7.0f, 3.4f};
+    Stop stop{"DEFEND THE TRAIN", "The computer plays. It shoots monsters, flying fish and ink.", kGame, 7.0f, 5.6f};
+    stop.track = "three_tunnels.txt";
     stop.act = SeaTrainRules::Act::Monsters;
-    stop.warmUp = 30.0f; // until there is a lot to do
+    stop.warmUp = 26.9f; // two monsters are close, and four seconds later a school of fish leaps where one can see it
     stop.ready = enemiesInSight;
     stop.warmUpLimit = 60.0f;
     stop.shots = {{0.0f, View::Gun}};

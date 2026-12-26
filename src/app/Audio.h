@@ -6,7 +6,7 @@
 
 enum class Sound {
     Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose,
-    Thunder, FishLeap, InkBomb, Whirlpool, PowerUp,
+    Thunder, FishLeap, InkBomb, Whirlpool, PowerUp, FanShot,
     Count
 };
 

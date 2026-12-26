@@ -82,9 +82,59 @@ Buffer whirlpool()
     return splash();
 }
 
+// A rush of air that carries a run of bells up over two octaves; the last three stay as a chord.
 Buffer powerUp()
 {
-    return pickup();
+    constexpr float kLength = 1.25f;
+    constexpr float kBetween = 0.058f;
+    constexpr float kNotes[] = {74.0f, 78.0f, 81.0f, 86.0f, 90.0f, 93.0f, 98.0f}; // D major, as pickup()
+    Buffer buffer = silence(kLength);
+    int index = 0;
+    for (const float note : kNotes) {
+        const std::size_t first = static_cast<std::size_t>(toFrames(kBetween * static_cast<float>(index)));
+        const float decay = index++ < 4 ? 0.1f : 0.34f;
+        const float hz = midiToHz(note);
+        Phase bell;
+        Phase octave;
+        Phase tremble;
+        for (std::size_t i = first; i < buffer.size(); ++i) {
+            const float t = timeOf(i - first);
+            const float shake = 1.0f - 0.35f * smooth(t / 0.2f) * (0.5f + 0.5f * tremble.sine(9.0f));
+            buffer[i] += 0.5f * shake * (strike(t, 0.002f, decay) * bell.sine(hz) + 0.4f * strike(t, 0.001f, 0.4f * decay) * octave.sine(2.0f * hz));
+        }
+    }
+    Rng rng(43);
+    Filter air;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float t = timeOf(i);
+        buffer[i] += 0.9f * hold(t, 0.25f, 0.55f, 0.25f) * air.step(noise(rng), 500.0f * std::exp2(7.5f * std::min(t, 0.55f)), 2.2f).band;
+    }
+    finish(buffer, 0.19f);
+    return buffer;
+}
+
+// Three blasts so close together that they are one, deeper than the ordinary shot, and the hum of the bullets that part.
+Buffer fanShot()
+{
+    Buffer buffer = silence(0.34f);
+    Rng rng(44);
+    Phase thump;
+    Phase hum;
+    Phase second;
+    Filter blast;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float t = timeOf(i);
+        float shot = 0.0f;
+        for (int k = 0; k < 3; ++k)
+            shot += (1.0f - 0.2f * static_cast<float>(k)) * strike(t - 0.011f * static_cast<float>(k), 0.0008f, 0.012f);
+        const float hz = 420.0f + 900.0f * std::exp(-t / 0.06f);
+        const float y = 1.1f * strike(t, 0.001f, 0.045f) * thump.sine(58.0f + 130.0f * std::exp(-t / 0.02f))
+            + 1.6f * shot * blast.step(noise(rng), 600.0f + 5200.0f * std::exp(-t / 0.02f), 0.8f).low
+            + 0.28f * strike(t, 0.004f, 0.07f) * (hum.sine(hz) + 0.7f * second.sine(1.5f * hz));
+        buffer[i] = std::tanh(1.6f * y);
+    }
+    finish(buffer, 0.18f);
+    return buffer;
 }
 
 } // namespace synth

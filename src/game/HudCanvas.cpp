@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -138,6 +139,70 @@ void Canvas::fish(const ImVec2& p, float size, ImU32 color) const
     };
     shape(3.0f * u, kPaper);
     shape(0.5f * u, color);
+}
+
+ImU32 colorOf(Picture picture)
+{
+    switch (picture) {
+    case Picture::Fish: return kTeal;
+    case Picture::Repair: return kGreen;
+    case Picture::Spread: return kBlue;
+    case Picture::Double: break;
+    }
+    return kPink;
+}
+
+void Canvas::badge(const ImVec2& p, float radius, Picture picture, ImU32 color) const
+{
+    const float r = radius;
+    list->AddCircleFilled(p, r + std::max(0.14f * r, 2.0f * u), kInk, 36);
+    list->AddCircleFilled(p, r, color ? color : colorOf(picture), 36);
+    switch (picture) {
+    case Picture::Fish:
+        fish(ImVec2(p.x + 0.12f * r, p.y + 0.08f * r), 0.56f * r, kDark);
+        break;
+    case Picture::Repair: {
+        const auto bar = [&](float x, float y, ImU32 fill) { list->AddRectFilled(ImVec2(p.x - x * r, p.y - y * r), ImVec2(p.x + x * r, p.y + y * r), fill); };
+        for (const float edge : {0.09f, 0.0f}) {
+            bar(0.62f + edge, 0.22f + edge, edge > 0.0f ? kInk : kPaper);
+            bar(0.22f + edge, 0.62f + edge, edge > 0.0f ? kInk : kPaper);
+        }
+        break;
+    }
+    case Picture::Spread:
+        for (const float turn : {-0.62f, 0.62f, 0.0f}) {
+            const glm::vec2 d(std::sin(turn), -std::cos(turn));
+            const glm::vec2 n(-d.y, d.x);
+            const auto at = [&](float along, float across) {
+                const glm::vec2 q = glm::vec2(p.x, p.y + 0.72f * r) + r * (along * d + across * n);
+                return ImVec2(q.x, q.y);
+            };
+            const auto bullet = [&](float edge, ImU32 fill) {
+                const float w = 0.17f + edge;
+                const ImVec2 outline[] = {at(0.3f - edge, -w), at(0.98f, -w), at(1.24f, -0.6f * w), at(1.42f + 1.4f * edge, 0.0f), at(1.24f, 0.6f * w), at(0.98f, w), at(0.3f - edge, w)};
+                list->AddConvexPolyFilled(outline, static_cast<int>(std::size(outline)), fill);
+            };
+            bullet(0.08f, kInk);
+            bullet(0.0f, kPaper);
+        }
+        break;
+    case Picture::Double:
+        text(p.x, p.y - 0.64f * r, 1.24f * r, kPaper, "x2", Align::Center);
+        break;
+    }
+}
+
+void Canvas::timeRing(const ImVec2& p, float radius, float share, ImU32 color) const
+{
+    constexpr float kTop = -1.5707963f;
+    constexpr float kTurn = 6.2831853f;
+    const float width = 6.0f * u;
+    list->AddCircle(p, radius, kInk, 40, width + 5.0f * u);
+    list->AddCircle(p, radius, kDark, 40, width);
+    if (share <= 0.01f)
+        return;
+    list->PathArcTo(p, radius, kTop + (1.0f - std::min(share, 1.0f)) * kTurn, kTop + kTurn, 40);
+    list->PathStroke(color, ImDrawFlags_None, width);
 }
 
 namespace {

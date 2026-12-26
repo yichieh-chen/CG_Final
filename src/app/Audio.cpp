@@ -49,6 +49,7 @@ constexpr SoundTraits kTraits[] = {
     {synth::inkBomb, 4, 1.5f, 0.08f, 100.0f},
     {synth::whirlpool, 2, 3.0f, 0.03f, 100.0f},
     {synth::powerUp, 2, 4.0f, 0.0f, 120.0f},
+    {synth::fanShot, 5, 1.0f, 0.05f, 60.0f},
 };
 static_assert(sizeof(kTraits) / sizeof(kTraits[0]) == kSoundCount, "one entry per sound");
 constexpr float kTrainReach = 45.0f;

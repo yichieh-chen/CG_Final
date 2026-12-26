@@ -15,6 +15,9 @@ constexpr ImU32 kOrange = IM_COL32(255, 122, 48, 255);
 constexpr ImU32 kRed = IM_COL32(236, 48, 62, 255);
 constexpr ImU32 kViolet = IM_COL32(196, 92, 240, 255);
 constexpr ImU32 kTeal = IM_COL32(60, 214, 204, 255);
+constexpr ImU32 kGreen = IM_COL32(58, 214, 88, 255);
+constexpr ImU32 kBlue = IM_COL32(74, 146, 255, 255);
+constexpr ImU32 kPink = IM_COL32(255, 92, 168, 255);
 constexpr ImU32 kDark = IM_COL32(46, 26, 58, 235);
 constexpr float kSlant = 0.2f; // everything leans like lettering in a comic
 
@@ -26,6 +29,9 @@ struct ScreenPoint {
     bool visible = false;   // in front of the camera and inside the picture
     glm::vec2 direction{0.0f}; // from the middle, y down, for arrows
 };
+
+enum class Picture { Fish, Repair, Spread, Double };
+ImU32 colorOf(Picture picture);
 
 // Draw list plus sizes; u is one pixel of a 720 pixel high window.
 struct Canvas {
@@ -53,6 +59,10 @@ struct Canvas {
     void arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color) const;
     // A flying fish from the side; size is half its length.
     void fish(const ImVec2& p, float size, ImU32 color) const;
+    // A round plate with a picture, in its colour unless another one is given.
+    void badge(const ImVec2& p, float radius, Picture picture, ImU32 color = 0) const;
+    // What is left of something, 0..1: a ring that opens clockwise from the top.
+    void timeRing(const ImVec2& p, float radius, float share, ImU32 color) const;
     // Lettering with pictures: [SHIFT] is that key, [MOUSE] the mouse and its left button, [DRAG] the mouse moved
     // with the button down. With a time they show how to press them. y is the middle of the line. Returns the width.
     float keyLine(float x, float y, float size, ImU32 color, const char* line, float time = 0.0f) const;

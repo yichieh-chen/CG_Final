@@ -17,6 +17,7 @@ constexpr float kReloadTime = 1.0f / 12.0f;
 constexpr float kSpread = 0.009f; // radians, about
 constexpr float kShellLife = 3.0f;
 constexpr float kShellRadius = 1.0f;
+constexpr float kThreatReach = 7.0f; // around something that the boss has thrown
 constexpr float kBossDamage = 0.25f; // of one bullet
 constexpr float kTreasureRadius = 5.0f;
 constexpr float kFarAim = 320.0f;
@@ -32,6 +33,12 @@ constexpr float kLeaveTime = 1.4f;
 constexpr float kMonsterStay = 16.0f;
 constexpr float kLoseSight = 185.0f;
 constexpr float kInkGravity = 16.0f;
+
+constexpr float kFirstBonus = 9.0f; // seconds after the start of the first act
+constexpr float kBossBonus = 14.0f; // and of the last one
+constexpr float kNextBossBonus = 26.0f;
+constexpr int kBossBonuses = 3;
+constexpr int kGoodReach = 5; // seconds during which the gun can point at a good place for one
 
 constexpr float kInkDamage = 0.08f; // shares of the train's health on Normal
 constexpr float kBombDamage = 0.1f;
@@ -95,17 +102,22 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_ink.clear();
     m_threats.clear();
     m_schools.clear();
+    m_schoolPlace.reset();
+    m_bonuses.start(m_rng.next());
+    m_shots.clear();
     m_events.clear();
     m_outcome = Outcome::Lost;
     m_roundTime = m_endingIn = 0.0f;
     m_health = m_energy = 1.0f;
     m_dashing = false;
     m_reload = 0.0f;
-    m_score = m_combo = m_shotsFired = m_shotsHit = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
+    m_score = m_combo = m_shotsHit = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
+    m_bonusesTaken = m_bonusesSeen = 0;
     m_comboLeft = 0.0f;
     m_nextId = m_seaTreasuresAdded = 0;
     m_nextSeaTreasure = 0.0f;
     m_nextRailTreasure = 2.5f;
+    m_nextBonusTry = 0.0f;
     m_schoolSide = m_rng.uniform() < 0.5f ? -1.0f : 1.0f;
 
     world.train.cruiseSpeed = kCruiseSpeed;
@@ -145,6 +157,7 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
     updateMonsters(world, water, dt);
     updateFish(world, water, dt);
     updateInk(dt);
+    updateBonuses(world, water, boss, dt);
     updateAct(world, boss, dt);
 }
 
@@ -194,6 +207,8 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
         if (!treasure.onRails)
             consider(treasure.position + glm::vec3(0.0f, 2.0f, 0.0f), 1.5f * kTreasureRadius);
     }
+    for (const Bonuses::Item& bonus : m_bonuses.items())
+        consider(bonus.center(), 1.2f * Bonuses::kRadius);
     for (const Monster& monster : m_monsters) {
         if (monster.alive())
             consider(monster.center(), 1.15f * kMonsterRadius);
@@ -250,9 +265,14 @@ void SeaTrainRules::updateGun(const World& world, const GameInput& input, const 
     m_reload += kReloadTime; // keeps the rate exact although steps do not divide it evenly
     const glm::vec3 scatter(m_rng.range(-1.0f, 1.0f), m_rng.range(-1.0f, 1.0f), m_rng.range(-1.0f, 1.0f));
     const glm::vec3 direction = glm::normalize(m_turret.direction(car) + kSpread * scatter);
-    m_shells.push_back({{muzzle, ballistics::kShellSpeed * direction, ballistics::kShellGravity}, 0.0f});
+    const glm::vec3 side = glm::normalize(glm::cross(direction, glm::vec3(0.0f, 1.0f, 0.0f))); // it never points straight up
+    const bool fan = spreadShot();
+    for (const float turn : {0.0f, -kFan, kFan}) {
+        if (fan || turn == 0.0f)
+            m_shells.push_back({{{muzzle, ballistics::kShellSpeed * glm::normalize(direction + turn * side), ballistics::kShellGravity}, 0.0f}, m_shots.size(), fan});
+    }
+    m_shots.push_back(false);
     m_turret.kick();
-    ++m_shotsFired;
     m_events.push_back({Event::Type::Shot, muzzle, direction});
 }
 
@@ -274,7 +294,7 @@ bool SeaTrainRules::canPointAt(const glm::vec3& target) const
 
 void SeaTrainRules::updateShells(const BossLink& boss, float dt)
 {
-    eraseIf(m_shells, [&](Projectile& shell) {
+    eraseIf(m_shells, [&](Shell& shell) {
         const glm::vec3 before = shell.motion.position;
         const glm::vec3 velocity = shell.motion.velocity;
         shell.motion.advance(dt);
@@ -284,20 +304,32 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
         for (size_t i = 0; i < m_ink.size(); ++i) {
             const glm::vec3 ink = m_ink[i].motion.position;
             if (segmentDistance(ink, before, now) < kInkHitRadius) {
-                ++m_shotsHit;
+                countHit(shell);
                 award(Event::Type::InkShot, ink, 75);
                 m_ink.erase(m_ink.begin() + static_cast<std::ptrdiff_t>(i));
                 return true;
             }
         }
         if (shootFish(before, now)) {
-            ++m_shotsHit;
+            countHit(shell);
             return true;
         }
+        // A fan is for many small targets: a large one feels only the first of its bullets.
+        const bool first = !m_shots[shell.shot];
         for (Monster& monster : m_monsters) {
             if (monster.alive() && segmentDistance(monster.center(), before, now) < kMonsterRadius) {
-                ++m_shotsHit;
-                hitMonster(monster, velocity);
+                if (first)
+                    hitMonster(monster, velocity);
+                else
+                    m_events.push_back({Event::Type::ShellExploded, before});
+                countHit(shell);
+                return true;
+            }
+        }
+        for (size_t i = 0; i < m_bonuses.items().size(); ++i) {
+            if (segmentDistance(m_bonuses.items()[i].center(), before, now) < Bonuses::kRadius) {
+                countHit(shell);
+                takeBonus(i);
                 return true;
             }
         }
@@ -305,16 +337,20 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
             const Treasure& treasure = m_treasures[i];
             const glm::vec3 center = treasure.position + glm::vec3(0.0f, 2.0f, 0.0f);
             if (!treasure.onRails && segmentDistance(center, before, now) < kTreasureRadius) {
-                ++m_shotsHit;
+                countHit(shell);
                 ++m_treasuresTaken;
                 award(Event::Type::TreasureTaken, center, 100);
                 m_treasures.erase(m_treasures.begin() + static_cast<std::ptrdiff_t>(i));
                 return true;
             }
         }
-        if (const int points = boss.hit ? boss.hit(now, kShellRadius, kBossDamage) : 0) {
-            ++m_shotsHit;
-            award(Event::Type::BossHit, now, points);
+        if (const int points = boss.hit ? boss.hit(now, kShellRadius, first ? kBossDamage : 0.0f) : 0) {
+            const bool small = std::any_of(m_threats.begin(), m_threats.end(), [&](const ballistics::Motion& threat) {
+                return glm::distance(threat.position, now) < kThreatReach;
+            });
+            if (first || small)
+                award(Event::Type::BossHit, now, points);
+            countHit(shell);
             return true;
         }
         if (now.y < kWaterLevel) {
@@ -328,6 +364,12 @@ void SeaTrainRules::updateShells(const BossLink& boss, float dt)
         }
         return shell.age > kShellLife;
     });
+}
+
+void SeaTrainRules::countHit(const Shell& shell)
+{
+    m_shotsHit += m_shots[shell.shot] ? 0 : 1;
+    m_shots[shell.shot] = true;
 }
 
 void SeaTrainRules::hitMonster(Monster& monster, const glm::vec3& shellVelocity)
@@ -368,12 +410,12 @@ bool SeaTrainRules::shootFish(const glm::vec3& from, const glm::vec3& to)
 
 // A place in open water beside the track ahead, which the gun can see from the
 // track and which is far enough out to be reached from a high stretch.
-std::optional<glm::vec3> SeaTrainRules::findSeaSpot(const World& world, float nearest, float farthest)
+std::optional<glm::vec3> SeaTrainRules::findSeaSpot(const World& world, float nearest, float farthest, float farthestAhead)
 {
     constexpr int kTries = 24;
     constexpr float kTrackClearance = 14.0f;
     const Track& track = world.track;
-    const float ahead = std::min(140.0f, 0.4f * track.length());
+    const float ahead = std::min(farthestAhead, 0.4f * track.length());
     for (int attempt = 0; attempt < kTries; ++attempt) {
         const Frame frame = track.frameAt(gunPosition(world.train) + m_rng.range(0.45f, 1.0f) * ahead);
         const glm::vec2 side(frame.tangent.z, -frame.tangent.x);
@@ -393,6 +435,8 @@ std::optional<glm::vec3> SeaTrainRules::findSeaSpot(const World& world, float ne
             open = open && glm::distance(other.position, spot) > 30.0f;
         for (const Treasure& other : m_treasures)
             open = open && glm::distance(other.position, spot) > 16.0f;
+        for (const Bonuses::Item& other : m_bonuses.items())
+            open = open && glm::distance(other.position, spot) > 25.0f;
         for (float s = 0.0f; open && s < track.length(); s += 5.0f) {
             const glm::vec3 p = track.frameAt(s).position;
             open = p.y > 22.0f || glm::distance(glm::vec2(p.x, p.z), flat) > kTrackClearance;
@@ -466,7 +510,10 @@ void SeaTrainRules::updateWaves(const World& world, float dt)
     if (m_act != Act::Monsters || ending())
         return;
     const auto alive = std::count_if(m_monsters.begin(), m_monsters.end(), [](const Monster& m) { return m.alive(); });
+    const bool rested = m_waves.resting();
     const Waves::Call call = m_waves.step(dt, static_cast<int>(alive), static_cast<int>(m_schools.size()));
+    if (m_waves.resting() && !rested)
+        m_bonuses.callIn(0.0f);
     if (call == Waves::Call::Monster && !addMonster(world))
         m_waves.postpone(call);
     if (call == Waves::Call::School) {
@@ -541,7 +588,7 @@ void SeaTrainRules::updateMonsters(const World& world, const WaterSettings& wate
             monster.dissolve = std::min(monster.timer / kDissolveTime, 1.0f);
             if (monster.timer < kDissolveTime)
                 return false;
-            if (!ending()) {
+            if (!ending() && !(m_bonuses.due() && leaveBonus(world, monster.position, kGoodReach))) {
                 Treasure drop;
                 drop.id = m_nextId++;
                 drop.position = monster.position;
@@ -601,6 +648,8 @@ void SeaTrainRules::updateFish(const World& world, const WaterSettings& water, f
                 school.remove(i, false);
             }
         }
+        if (school.over() && school.shot() == FishSchool::kFish)
+            m_schoolPlace = school.stage();
         return school.over();
     });
 }
@@ -623,6 +672,79 @@ void SeaTrainRules::updateInk(float dt)
     });
 }
 
+// For how many of the coming seconds the gun can reach a place, if the train keeps its speed. None when that begins
+// too late: the player should see at once what has come.
+int SeaTrainRules::secondsInReach(const World& world, const glm::vec3& target) const
+{
+    constexpr int kSeconds = 10;
+    constexpr int kSoon = 3;
+    constexpr float kFarthest = 170.0f;
+    int count = 0;
+    for (int i = 0; i < kSeconds; ++i) {
+        Train train = world.train;
+        train.nudge(world.track, (static_cast<float>(i) + 0.5f) * train.speed());
+        const glm::mat4 car = train.carPose(world.track, train.carCount() - 1).body;
+        const glm::vec3 gun = Turret::pivot(car);
+        const bool clear = Turret::clearsRoof(car, glm::normalize(target - gun)) && m_terrain.clearLine(gun, target);
+        count += clear && glm::distance(gun, target) < kFarthest ? 1 : 0;
+        if (i + 1 == kSoon && count == 0)
+            return 0;
+    }
+    return count;
+}
+
+bool SeaTrainRules::leaveBonus(const World& world, const glm::vec3& position, int seconds)
+{
+    Bonuses::Item place;
+    place.position = position;
+    if (secondsInReach(world, place.center()) < seconds)
+        return false;
+    const Bonuses::Kind kind = m_bonuses.add(m_nextId++, position, m_health).kind;
+    ++m_bonusesSeen;
+    m_events.push_back({Event::Type::BonusCame, position, glm::vec3(0.0f), 0, kind});
+    if (m_act == Act::Boss && --m_bossBonuses > 0)
+        m_bonuses.callIn(kNextBossBonus);
+    return true;
+}
+
+void SeaTrainRules::takeBonus(size_t index)
+{
+    const Bonuses::Item bonus = m_bonuses.items()[index];
+    m_bonuses.take(index);
+    ++m_bonusesTaken;
+    if (bonus.kind == Bonuses::Kind::Repair)
+        m_health = std::min(m_health + Bonuses::kRepair, 1.0f);
+    award(Event::Type::BonusTaken, bonus.center(), 100);
+    m_events.back().bonus = bonus.kind;
+}
+
+void SeaTrainRules::updateBonuses(const World& world, const WaterSettings& water, const BossLink& boss, float dt)
+{
+    constexpr float kLeaveBehind = 2.0f; // so long a beaten enemy may leave one behind, then one comes by itself
+    constexpr float kFromBoss = 45.0f;
+    m_bonuses.step(dt);
+    eraseIf(m_bonuses.items(), [&](Bonuses::Item& bonus) {
+        bonus.position.y = sineWaveHeight(water, {bonus.position.x, bonus.position.z}, world.time) - 0.4f;
+        if (bonus.left() <= 0.0f)
+            m_events.push_back({Event::Type::BonusGone, bonus.position, glm::vec3(0.0f), 0, bonus.kind});
+        return bonus.left() <= 0.0f;
+    });
+
+    m_nextBonusTry -= dt;
+    const bool quiet = !ending() && m_threats.empty() && world.gapBegin == world.gapEnd;
+    if (!quiet || !m_bonuses.due() || m_nextBonusTry > 0.0f)
+        return;
+    m_nextBonusTry = 0.25f;
+    if (m_schoolPlace && leaveBonus(world, *std::exchange(m_schoolPlace, std::nullopt), kGoodReach))
+        return;
+    const float searching = m_bonuses.waited() - kLeaveBehind;
+    if (searching < 0.0f)
+        return;
+    const auto spot = findSeaSpot(world, 28.0f, 55.0f, 190.0f);
+    if (spot && !(boss.center && glm::distance(glm::vec2(boss.center->x, boss.center->z), glm::vec2(spot->x, spot->z)) < kFromBoss))
+        leaveBonus(world, *spot, std::max(kGoodReach - static_cast<int>(searching), 2));
+}
+
 void SeaTrainRules::updateAct(const World& world, const BossLink& boss, float dt)
 {
     if (ending()) {
@@ -634,6 +756,7 @@ void SeaTrainRules::updateAct(const World& world, const BossLink& boss, float dt
             m_ink.clear();
             m_shells.clear();
             m_treasures.clear();
+            m_bonuses.items().clear();
             beginAct(Act::Results);
             m_events.push_back({Event::Type::RoundEnded});
         }
@@ -668,8 +791,14 @@ void SeaTrainRules::beginAct(Act act)
 {
     m_act = act;
     m_actTime = 0.0f;
+    if (act == Act::Treasure)
+        m_bonuses.callIn(kFirstBonus);
     if (act == Act::Monsters)
         m_waves.start();
+    if (act == Act::Boss) {
+        m_bonuses.callIn(kBossBonus);
+        m_bossBonuses = kBossBonuses;
+    }
     m_events.push_back({Event::Type::ActStarted});
 }
 
@@ -708,7 +837,7 @@ void SeaTrainRules::award(Event::Type type, const glm::vec3& position, int point
 {
     ++m_combo;
     m_comboLeft = kComboTime;
-    const int total = points * multiplier();
+    const int total = points * multiplier() * (doubleScore() ? 2 : 1);
     m_score += total;
     m_events.push_back({type, position, direction, total});
 }
@@ -734,20 +863,11 @@ float SeaTrainRules::comboTime() const
 
 float SeaTrainRules::accuracy() const
 {
-    return m_shotsFired > 0 ? static_cast<float>(m_shotsHit) / static_cast<float>(m_shotsFired) : 0.0f;
+    return m_shots.empty() ? 0.0f : static_cast<float>(m_shotsHit) / static_cast<float>(m_shots.size());
 }
 
 int SeaTrainRules::seaTreasuresLeft() const
 {
     const auto floating = std::count_if(m_treasures.begin(), m_treasures.end(), [](const Treasure& t) { return !t.onRails; });
     return kSeaTreasures - m_seaTreasuresAdded + static_cast<int>(floating);
-}
-
-char SeaTrainRules::rank() const
-{
-    if (m_outcome == Outcome::Lost)
-        return m_score > 6000 ? 'C' : 'D';
-    if (m_score > 30000 && m_outcome == Outcome::Won)
-        return 'S';
-    return m_score > 17000 ? 'A' : m_score > 8000 ? 'B' : 'C';
 }

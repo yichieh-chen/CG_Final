@@ -28,6 +28,7 @@ Buffer fishLeap();  // out of the water
 Buffer inkBomb();   // spat out by the boss
 Buffer whirlpool(); // it opens
 Buffer powerUp();   // a bonus is collected
+Buffer fanShot();   // one round of the machine gun with the spread shot
 
 // Seamless loops: waves and wind, and rain on the sea.
 Buffer sea();

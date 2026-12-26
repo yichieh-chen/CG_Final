@@ -53,6 +53,8 @@ std::vector<ImVec2> importantPoints(const Canvas& c, const SeaTrainHud::State& s
         if (!treasure.onRails) // the train collects those by itself
             add(treasure.position);
     }
+    for (const Bonuses::Item& bonus : state.rules.bonuses().items())
+        add(bonus.center());
     for (const SeaTrainRules::Monster& monster : state.rules.monsters())
         add(monster.center());
     for (const SeaTrainRules::Projectile& ink : state.rules.ink())

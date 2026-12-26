@@ -108,6 +108,7 @@ WorldRenderer::WorldRenderer(const World& world)
     model(ModelId::RepairKit) = Mesh(models::repairKit());
     model(ModelId::SpreadShot) = Mesh(models::spreadShot());
     model(ModelId::DoubleScore) = Mesh(models::doubleScore());
+    model(ModelId::BonusRing) = Mesh(models::bonusRing());
     model(ModelId::Bullet) = Mesh(models::bullet());
     model(ModelId::TurretBase) = Mesh(models::turretBase());
     model(ModelId::TurretBarrel) = Mesh(models::turretBarrel());

@@ -33,6 +33,7 @@ const models::BossPose kAsleep = look(0.0f, kLidsShut, kLidsShut, 0.25f, -0.5f, 
 const models::BossPose kGrim = look(0.10f, 0.36f, -0.80f, 0.42f, -0.2f, 1.0f);
 const models::BossPose kThreat = look(0.20f, 0.62f, -0.90f, 0.55f, -0.1f, 0.7f);
 const models::BossPose kRoar = look(0.62f, 1.00f, -1.00f, 0.50f, 0.3f, 0.6f);
+const models::BossPose kSpit = look(0.58f, 0.45f, -0.60f, 0.60f, -0.4f, 0.5f);
 const models::BossPose kBite = look(0.0f, 0.28f, -0.55f, 0.60f, -0.5f, 0.7f);
 const models::BossPose kDazed = look(0.50f, 1.25f, -1.10f, -0.25f, 1.0f, 2.6f);
 const models::BossPose kFading = look(0.45f, -0.05f, -0.30f, -0.45f, 0.4f, 1.8f);
@@ -44,8 +45,11 @@ const models::BossPose& mood(const BossLogic& boss)
     case State::Inactive: return kAsleep;
     case State::Rising: return progress < 0.3f ? kAsleep : kThreat;
     case State::Diving: return progress < 0.5f ? kBite : kAsleep;
-    case State::Telegraph: return kThreat;
-    case State::Slam: return progress < 0.6f ? kRoar : kBite; // snaps shut with the blow
+    case State::Telegraph: return boss.attack() == BossLogic::Attack::Bombs ? kSpit : kThreat; // the mouth fills with ink
+    case State::Strike:
+        if (boss.attack() == BossLogic::Attack::Bombs)
+            return kSpit;
+        return progress < 0.6f ? kRoar : kBite; // snaps shut with the blow
     case State::Recover: return boss.weakSpotsOpen() ? kDazed : kGrim;
     case State::Dying: return progress < 0.3f ? kDazed : kFading;
     case State::Idle: break;
@@ -88,7 +92,7 @@ void BossFace::update(const BossLogic& boss, const BossLogic::Events& events, co
     m_time += dt;
     m_flinchIn -= dt;
     m_flinch = std::max(m_flinch - dt / kFlinchTime, 0.0f);
-    m_roar = events.roar ? kRoarTime : std::max(m_roar - dt, 0.0f);
+    m_roar = events.newPhase ? 1.5f * kRoarTime : events.roar ? kRoarTime : std::max(m_roar - dt, 0.0f);
     m_dazed = approach(m_dazed, boss.weakSpotsOpen() ? 1.0f : 0.0f, 5.0f * dt);
     m_anger = approach(m_anger, static_cast<float>(boss.phase()), 1.5f * dt);
 
@@ -98,6 +102,8 @@ void BossFace::update(const BossLogic& boss, const BossLogic::Events& events, co
         wanted.jaw += 0.05f * std::sin(43.0f * m_time);
     else if (boss.state() == State::Idle || boss.weakSpotsOpen()) // it breathes
         wanted.jaw += 0.07f * std::sin(2.2f * m_time);
+    else if (boss.state() == State::Strike && boss.attack() == BossLogic::Attack::Bombs) // it chews between two bombs
+        wanted.jaw -= 0.38f * (1.0f - boss.recoil());
     if (!boss.weakSpotsOpen() && boss.state() != State::Dying) {
         wanted.frown += 0.09f * m_anger;
         wanted.upperLid -= 0.03f * m_anger;

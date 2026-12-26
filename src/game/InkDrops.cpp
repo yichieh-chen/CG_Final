@@ -63,4 +63,82 @@ void addBossPool(std::vector<Metaball>& balls, const glm::vec3& neck, float stre
     }
 }
 
+namespace {
+
+void addBomb(std::vector<Metaball>& balls, const InkBombs::Bomb& bomb)
+{
+    struct Tail { float delay; float radius; };
+    constexpr Tail kTail[] = {{0.055f, 1.45f}, {0.105f, 0.95f}, {0.150f, 0.62f}, {0.200f, 0.40f}};
+    const float beat = 11.0f * bomb.age + bomb.target.x;
+    balls.push_back({bomb.motion.position, InkBombs::kRadius * (1.0f + 0.06f * std::sin(beat) + 0.25f * bomb.flash)});
+    const glm::vec3 side = glm::normalize(glm::cross(bomb.motion.velocity, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f, 0.0f, 0.0f));
+    for (const Tail& tail : kTail) {
+        if (tail.delay < bomb.age)
+            balls.push_back({bomb.motion.at(-tail.delay) + 2.2f * tail.delay * std::sin(beat - 40.0f * tail.delay) * side, tail.radius});
+    }
+}
+
+// Evenly around a sphere.
+glm::vec3 spiralPoint(int i, int count)
+{
+    const float y = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
+    const float a = 2.39996f * static_cast<float>(i);
+    const float r = std::sqrt(1.0f - y * y);
+    return {r * std::cos(a), y, r * std::sin(a)};
+}
+
+void addBurst(std::vector<Metaball>& balls, const InkBombs::Remains& burst)
+{
+    constexpr int kDrops = 9;
+    const float left = 1.0f - burst.age / InkBombs::kBurstTime;
+    for (int i = 0; i < kDrops; ++i) {
+        const float speed = 9.0f + 1.6f * static_cast<float>(i * 5 % kDrops);
+        const glm::vec3 velocity = burst.velocity + speed * spiralPoint(i, kDrops);
+        const glm::vec3 fallen(0.0f, 13.0f * burst.age * burst.age, 0.0f);
+        balls.push_back({burst.position + velocity * burst.age - fallen, (0.75f + 0.12f * static_cast<float>(i % 4)) * std::sqrt(left)});
+    }
+}
+
+// Spreads over the water and sinks into it.
+void addStain(std::vector<Metaball>& balls, const InkBombs::Remains& stain)
+{
+    constexpr int kBlobs = 8;
+    const float t = stain.age / InkBombs::kStainTime;
+    const float spread = 5.2f * std::sqrt(t);
+    for (int i = 0; i < kBlobs; ++i) {
+        const float a = 2.39996f * static_cast<float>(i) + 0.5f * stain.age;
+        const float r = spread * std::sqrt((static_cast<float>(i) + 0.3f) / static_cast<float>(kBlobs));
+        const float bob = 0.35f * std::sin(5.0f * stain.age + 1.9f * static_cast<float>(i));
+        balls.push_back({stain.position + glm::vec3(r * std::cos(a), bob - 0.4f - 1.6f * t * t, r * std::sin(a)), 1.7f * (1.0f - 0.45f * t)});
+    }
+}
+
+} // namespace
+
+void addBombs(std::vector<Metaball>& balls, const InkBombs& bombs)
+{
+    for (const InkBombs::Bomb& bomb : bombs.flying())
+        addBomb(balls, bomb);
+    for (const InkBombs::Remains& remains : bombs.remains()) {
+        if (remains.stain)
+            addStain(balls, remains);
+        else
+            addBurst(balls, remains);
+    }
+}
+
+void addMouthful(std::vector<Metaball>& balls, const glm::mat4& mouth, float full, float time)
+{
+    constexpr int kBubbles = 5;
+    if (full <= 0.0f)
+        return;
+    balls.push_back({glm::vec3(mouth[3]), 3.0f * full});
+    for (int i = 0; i < kBubbles; ++i) {
+        const float a = 1.2566f * static_cast<float>(i) + 5.0f * time;
+        const float beat = std::sin(9.0f * time + 2.0f * static_cast<float>(i));
+        const glm::vec3 local(2.6f * std::cos(a), 0.9f * std::sin(a) + 0.5f * beat, 1.8f + 1.3f * beat);
+        balls.push_back({glm::vec3(mouth * glm::vec4(full * local, 1.0f)), (1.0f + 0.3f * beat) * full});
+    }
+}
+
 } // namespace ink

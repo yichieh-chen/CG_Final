@@ -227,14 +227,18 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
             c.list->AddCircleFilled(dot, 4.6f * c.u, i * state.rules.settings().monsterHealth < 3 * monster.health ? kRed : kDark, 16);
         }
     }
-    for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {
-        const ScreenPoint p = c.project(ink.motion.position);
+    const auto ringAround = [&](const glm::vec3& position) {
+        const ScreenPoint p = c.project(position);
         if (!p.visible)
-            continue;
+            return;
         const float radius = (19.0f + 4.0f * pulse) * c.u;
         c.list->AddCircle(p.position, radius, kInk, 28, 6.5f * c.u);
         c.list->AddCircle(p.position, radius, kRed, 28, 3.0f * c.u);
-    }
+    };
+    for (const SeaTrainRules::Projectile& ink : state.rules.ink())
+        ringAround(ink.motion.position);
+    for (const ballistics::Motion& threat : state.rules.threats())
+        ringAround(threat.position);
     if (state.bossHint) {
         const ScreenPoint p = c.project(*state.bossHint);
         if (p.visible) {

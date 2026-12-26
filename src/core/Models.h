@@ -181,6 +181,7 @@ struct BossParts { // transforms in the coordinates of the head; the second eye 
     std::array<glm::mat4, 2> eyes, pupils, upperLids, lowerLids, brows;
 };
 BossParts bossParts(const BossPose& pose);
+MeshData targetRing();                             // where a bomb will land: radius 1, lies in the plane y = 0
 MeshData treasure();                               // stands on y = 0
 MeshData buoy();                                   // waterline at y = 0
 MeshData sailboat();                               // waterline at y = 0

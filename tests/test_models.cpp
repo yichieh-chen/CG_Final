@@ -118,6 +118,7 @@ void testAllModels()
         {"bossPupil", models::bossPupil, 200},
         {"bossLid", models::bossLid, 500},
         {"bossBrow", models::bossBrow, 200},
+        {"targetRing", models::targetRing, 600},
         {"lighthouse", [] { return models::lighthouse({}); }, 3000},
         {"short lighthouse", [] { return models::lighthouse({12.0f, 2.5f, 3}); }, 3000},
     };

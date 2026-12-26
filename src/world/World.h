@@ -21,7 +21,7 @@ struct IslandSite {
 // Meshes that gameplay may place without knowing about rendering.
 enum class ModelId {
     SeaMonster, FlyingFish, FlyingFishWing,
-    BossHead, BossJaw, BossEye, BossPupil, BossLid, BossBrow,
+    BossHead, BossJaw, BossEye, BossPupil, BossLid, BossBrow, TargetRing,
     Treasure, RepairKit, SpreadShot, DoubleScore, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker,
     Buoy, Sailboat,
     Count

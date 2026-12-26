@@ -3,6 +3,7 @@
 #include "core/Picking.h"
 #include "core/Rng.h"
 #include "game/GameMode.h"
+#include "game/InkBombs.h"
 #include "world/World.h"
 
 #include <optional>
@@ -12,7 +13,9 @@
 // mends the track, and reports what happened so that BossFight can turn it into effects.
 class BossLogic {
 public:
-    enum class State { Inactive, Rising, Idle, Telegraph, Slam, Recover, Diving, Dying };
+    enum class State { Inactive, Rising, Idle, Telegraph, Strike, Recover, Diving, Dying };
+    // The first phase only knows the wave; the second begins with the bombs.
+    enum class Attack { Wave, Bombs };
 
     static constexpr float kGapLength = 24.0f;
     static constexpr float kFairSeconds = 8.0f; // the train never needs less time to reach a new gap
@@ -20,6 +23,7 @@ public:
     struct Events {
         bool roar = false;
         bool dived = false;         // it swims to a place with a better view of the train
+        bool newPhase = false;      // it has lost a third of its health and flies into a rage
         bool slam = false;          // the wave starts; see wave()
         bool trackBroken = false;
         bool trackRepaired = false; // by the player
@@ -27,6 +31,7 @@ public:
         bool trainFell = false;     // fallPosition() tells where
         bool died = false;
         bool finished = false;      // the fight is over; nothing more will happen
+        std::vector<InkBombs::Event> bombs;
     };
 
     struct Wave {
@@ -37,7 +42,7 @@ public:
         float reach = 0.0f; // distance from the origin to the point it will break
     };
 
-    enum class Hit { Miss, Body, WeakSpot };
+    enum class Hit { Miss, Body, WeakSpot, Bomb, BombBurst };
 
     void start(World& world, float health = 24.0f); // health: damage on the weak spots
     void stop(World& world); // gives back the track that existed at start()
@@ -45,9 +50,12 @@ public:
     Hit hit(const glm::vec3& position, float radius, float damage);
 
     State state() const { return m_state; }
+    Attack attack() const { return m_attack; } // the one that it announces, carries out or rests from
     float stateTime() const { return m_stateTime; }
     float stateProgress() const; // 0..1 for the states with a fixed length
     int phase() const { return m_phase; } // 0..2
+    bool raging() const { return m_rage > 0.0f; } // the moment that begins a new phase
+    float recoil() const { return m_recoil; }     // 1 while it spits a bomb
     float healthFraction() const;
 
     const glm::vec3& home() const { return m_home; }
@@ -58,6 +66,7 @@ public:
     std::optional<glm::vec3> focus() const; // where the view should lead: the same, its goal, or else the head
 
     const Wave& wave() const { return m_wave; }
+    const InkBombs& bombs() const { return m_bombs; }
     bool trackBroken() const { return m_break.active; }
     const glm::vec3& brokenPoint() const { return m_break.point; }
     const glm::vec3& repairTarget() const { return m_break.original.position; }
@@ -106,6 +115,11 @@ private:
     void surface(const World& world, const Spot& spot, float riseTime);
 
     void enterState(State state);
+    float telegraphTime() const;
+    float strikeTime() const;
+    Attack nextAttack() const;
+    void announce(const World& world);
+    void beginRest(float open);
     void moveHead(const World& world, float swell, float dt);
     void launchWave(const World& world);
     int choosePoint(const World& world, float trainPosition, bool onCrest) const;
@@ -118,8 +132,11 @@ private:
 
     State m_state = State::Inactive;
     float m_stateTime = 0.0f;
+    Attack m_attack = Attack::Wave;
     int m_phase = 0;
     int m_attacks = 0; // in this phase
+    bool m_phaseLost = false; // the next one begins with the next step
+    float m_rage = 0.0f;      // seconds left
     float m_fullHealth = 1.0f;
     float m_health = 0.0f;
     float m_openLeft = 0.0f;
@@ -143,10 +160,15 @@ private:
     CurveType m_savedType = CurveType::BSpline;
 
     Wave m_wave;
+    InkBombs m_bombs;
+    int m_spat = 0; // bombs of this salvo
+    float m_recoil = 0.0f;
     int m_target = 0;
     int m_lastTarget = -1;
     Break m_break;
     float m_trainPosition = 0.0f; // at the end of the last step
+    float m_covered = 0.0f;       // in this step, also when it is held back
+    float m_trainSpeed = 0.0f;    // what it really covers per second
     float m_slowFor = 0.0f;
     bool m_braking = false;
     glm::vec3 m_fallPosition{0.0f};

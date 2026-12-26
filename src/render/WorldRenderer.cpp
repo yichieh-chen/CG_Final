@@ -116,6 +116,7 @@ WorldRenderer::WorldRenderer(const World& world)
     model(ModelId::BossPupil) = Mesh(models::bossPupil());
     model(ModelId::BossLid) = Mesh(models::bossLid());
     model(ModelId::BossBrow) = Mesh(models::bossBrow());
+    model(ModelId::TargetRing) = Mesh(models::targetRing());
 
     buildSites(world);
 }

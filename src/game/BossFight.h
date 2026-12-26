@@ -9,6 +9,8 @@
 #include <optional>
 #include <vector>
 
+struct WaterSettings;
+
 // The final act: a giant creature rises, raises waves that break the track,
 // and the player reconnects it by dragging a glowing control point.
 // SeaTrainMode owns one, calls it once per step while it is active, and does
@@ -23,12 +25,15 @@ public:
         bool trainFell = false;     // the train ran into the gap; the boss puts it back before the gap
         bool trackRepaired = false; // by the player, this step
         bool defeated = false;      // the dissolve animation has finished
+        std::vector<glm::vec3> bombHits; // where bombs hit the train
     };
     // Appends its props and dynamic meshes to context.world; the caller clears those lists first.
     StepResult update(GameContext& context, const GameInput& input, float dt);
 
-    // Tests a bullet; returns true when it hit and was used up.
-    bool hit(GameContext& context, const glm::vec3& position, float radius, float damage);
+    // Tests a bullet. Returns the points that it is worth, or 0 when it missed everything.
+    int hit(GameContext& context, const glm::vec3& position, float radius, float damage);
+    void addInk(std::vector<Metaball>& ink, float time) const;
+    const std::vector<InkBombs::Bomb>& bombs() const { return m_logic.bombs().flying(); }
 
     float healthFraction() const;              // 0..1
     bool trackBroken() const;
@@ -39,6 +44,7 @@ public:
 private:
     void growTentacles();
     void playEvents(GameContext& context, const BossLogic::Events& events);
+    void playBombs(GameContext& context, const std::vector<InkBombs::Event>& events);
     void emitWave(GameContext& context);
     void emitUpheaval(GameContext& context, float dt);
     void aimTentacles(const World& world);
@@ -47,6 +53,7 @@ private:
     void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
     void addHead(World& world);
     void addRepairMarkers(World& world);
+    void addTargetRings(World& world, const WaterSettings& water);
 
     BossLogic m_logic;
     BossFace m_face;

@@ -14,7 +14,7 @@ namespace {
 
 struct PhaseTiming {
     float idle;
-    float telegraph;
+    float telegraph; // of the wave
     float open;     // how long the weak spots stay open
     float reaction; // time that a train at its current speed gets before a new gap
 };
@@ -25,6 +25,9 @@ constexpr float kRiseTime = 4.5f;
 constexpr float kDiveTime = 1.6f;
 constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
+constexpr float kInhaleTime = 1.2f; // its mouth fills with ink
+constexpr float kSpitPause = 0.27f; // between two bombs
+constexpr float kRageTime = 1.8f;
 constexpr float kShortestStay = 10.0f; // seconds between coming up and diving again
 constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
@@ -268,6 +271,7 @@ void BossLogic::stop(World& world)
         world.train.nudge(world.track, 0.0f); // back into the range of the new length
     }
     m_wave.running = false;
+    m_bombs.clear();
     m_dragging = m_hovering = m_holdUntilRelease = m_braking = false;
     m_state = State::Inactive;
 }
@@ -278,6 +282,16 @@ void BossLogic::enterState(State state)
     m_stateTime = 0.0f;
 }
 
+float BossLogic::telegraphTime() const
+{
+    return m_attack == Attack::Wave ? kPhases[m_phase].telegraph : kInhaleTime;
+}
+
+float BossLogic::strikeTime() const
+{
+    return m_attack == Attack::Wave ? kSlamTime : kSpitPause * static_cast<float>(InkBombs::kSalvo);
+}
+
 float BossLogic::stateProgress() const
 {
     float length = 1.0f;
@@ -285,8 +299,8 @@ float BossLogic::stateProgress() const
     case State::Rising: length = m_riseTime; break;
     case State::Diving: length = kDiveTime; break;
     case State::Idle: length = kPhases[m_phase].idle; break;
-    case State::Telegraph: length = kPhases[m_phase].telegraph; break;
-    case State::Slam: length = kSlamTime; break;
+    case State::Telegraph: length = telegraphTime(); break;
+    case State::Strike: length = strikeTime(); break;
     case State::Dying: length = kDyingTime; break;
     default: break;
     }
@@ -350,17 +364,31 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     float roll = 0.03f * std::sin(0.7f * world.time);
     float rate = 3.0f;
     switch (m_state) {
+    case State::Idle:
+        if (raging()) {
+            lift = 5.0f;
+            pitch = -0.20f;
+            roll = 0.05f * std::sin(31.0f * world.time);
+        }
+        break;
     case State::Telegraph: // rears up and trembles
         lift = 4.5f;
-        reach = -5.0f;
-        pitch = -0.26f;
+        reach = m_attack == Attack::Bombs ? -9.0f : -5.0f;
+        pitch = m_attack == Attack::Bombs ? -0.40f : -0.26f;
         roll = 0.035f * std::sin(38.0f * world.time) * stateProgress();
         break;
-    case State::Slam: // throws its whole weight at the train
-        lift = -10.0f;
-        reach = 9.0f;
-        pitch = 0.42f;
-        rate = 9.0f;
+    case State::Strike:
+        if (m_attack == Attack::Bombs) { // jerks forward with every bomb
+            lift = 2.0f;
+            reach = -4.0f + 10.0f * m_recoil;
+            pitch = -0.26f + 0.34f * m_recoil;
+            rate = 14.0f;
+        } else { // throws its whole weight at the train
+            lift = -10.0f;
+            reach = 9.0f;
+            pitch = 0.42f;
+            rate = 9.0f;
+        }
         break;
     case State::Recover:
         if (weakSpotsOpen()) { // dazed: leans out towards the train and sways
@@ -384,9 +412,9 @@ void BossLogic::moveHead(const World& world, float swell, float dt)
     m_pitch += (pitch - m_pitch) * blend;
     m_roll += (roll - m_roll) * std::min(3.0f * blend, 1.0f);
 
-    if (m_state == State::Slam || m_state == State::Dying)
+    if (m_state == State::Dying || (m_state == State::Strike && m_attack == Attack::Wave))
         return;
-    const glm::vec3 look = m_state == State::Telegraph ? world.track.points()[static_cast<size_t>(m_target)].position : train;
+    const glm::vec3 look = m_state == State::Telegraph && m_attack == Attack::Wave ? world.track.points()[static_cast<size_t>(m_target)].position : train;
     const float wanted = std::atan2(look.x - m_home.x, look.z - m_home.z);
     const float turn = wrap(wanted - m_yaw + 0.5f * kTwoPi, kTwoPi) - 0.5f * kTwoPi;
     constexpr float kTurnRate = 0.9f;
@@ -565,11 +593,11 @@ void BossLogic::slowTrain(World& world, float dt)
     m_braking = false;
     const float length = world.track.length();
     if (m_slowFor > 0.0f) {
-        const float moved = wrap(world.train.position() - m_trainPosition, length);
         const float left = wrap(world.gapBegin - kNose - m_trainPosition, length);
         const float allowed = left * std::min(dt / m_slowFor, 1.0f);
-        if (moved < 0.5f * length && moved > allowed) {
-            world.train.nudge(world.track, allowed - moved);
+        if (m_covered < 0.5f * length && m_covered > allowed) {
+            world.train.nudge(world.track, allowed - m_covered);
+            m_covered = allowed;
             m_braking = world.train.speed() > 1.0f;
         }
         m_slowFor -= dt;
@@ -582,14 +610,42 @@ bool BossLogic::trainInGap(const World& world) const
     return wrap(world.train.position() + kNose - world.gapBegin, length) < wrap(world.gapEnd - world.gapBegin, length);
 }
 
+BossLogic::Attack BossLogic::nextAttack() const
+{
+    return m_phase > 0 && m_attacks % 2 == 0 ? Attack::Bombs : Attack::Wave;
+}
+
+void BossLogic::announce(const World& world)
+{
+    m_attack = nextAttack();
+    m_spat = 0;
+    if (m_attack == Attack::Wave) {
+        const float expected = telegraphTime() + kSlamTime + 0.7f * kMaxWaveTime;
+        m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
+    }
+    enterState(State::Telegraph);
+}
+
+// After an attack it is worn out, and its weak spots stay open for a while.
+void BossLogic::beginRest(float open)
+{
+    ++m_attacks;
+    m_moved = false;
+    m_openLeft = open;
+    enterState(State::Recover);
+}
+
 BossLogic::Events BossLogic::update(World& world, const GameInput& input, float swell, float dt)
 {
     Events events;
     if (m_state == State::Inactive)
         return events;
+    m_covered = wrap(world.train.position() - m_trainPosition, world.track.length());
     m_stateTime += dt;
     m_stay += dt;
     m_openLeft = std::max(m_openLeft - dt, 0.0f);
+    m_rage = std::max(m_rage - dt, 0.0f);
+    m_recoil = std::max(m_recoil - 5.0f * dt, 0.0f);
     if (!input.fire)
         m_holdUntilRelease = false;
 
@@ -599,8 +655,18 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
             events.trackHealed = true;
         }
         m_wave.running = false;
+        m_bombs.burstAll();
         enterState(State::Dying);
         events.died = true;
+    }
+    if (m_phaseLost && (m_state == State::Idle || m_state == State::Recover)) {
+        m_phaseLost = false;
+        ++m_phase;
+        m_attacks = 0;
+        m_openLeft = 0.0f;
+        m_rage = kRageTime;
+        events.newPhase = events.roar = true;
+        enterState(State::Idle);
     }
 
     switch (m_state) {
@@ -612,16 +678,14 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Idle:
-        if (m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
+        if (raging() || m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
             break;
         if (timeToMove(world, dt)) {
             dive();
             events.dived = true;
         } else if (!m_break.active && !m_wave.running) {
-            const float expected = kPhases[m_phase].telegraph + kSlamTime + 0.7f * kMaxWaveTime;
-            m_target = choosePoint(world, world.train.position() + expected * world.train.speed(), false);
             events.roar = true;
-            enterState(State::Telegraph);
+            announce(world);
         }
         break;
     case State::Diving:
@@ -629,17 +693,20 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
             surface(world, bestSpot(world, m_spots, kSurfaceTime), kSurfaceTime);
         break;
     case State::Telegraph:
-        if (m_stateTime >= kPhases[m_phase].telegraph)
-            enterState(State::Slam);
+        if (m_stateTime >= telegraphTime())
+            enterState(State::Strike);
         break;
-    case State::Slam:
-        if (m_stateTime >= kSlamTime) {
-            launchWave(world);
-            ++m_attacks;
-            m_moved = false;
-            m_openLeft = kPhases[m_phase].open;
-            events.slam = true;
-            enterState(State::Recover);
+    case State::Strike:
+        if (m_attack == Attack::Bombs && m_spat < InkBombs::kSalvo && m_stateTime >= kSpitPause * static_cast<float>(m_spat)) {
+            m_bombs.spit(world, glm::vec3(headTransform() * glm::vec4(kMouth, 1.0f)), m_spat++, m_trainSpeed);
+            m_recoil = 1.0f;
+        }
+        if (m_stateTime >= strikeTime()) {
+            if (m_attack == Attack::Wave) {
+                launchWave(world);
+                events.slam = true;
+            }
+            beginRest(kPhases[m_phase].open);
         }
         break;
     case State::Recover:
@@ -693,7 +760,9 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
             events.trainFell = true;
         }
     }
+    m_trainSpeed += (m_covered / dt - m_trainSpeed) * (1.0f - std::exp(-6.0f * dt));
     m_trainPosition = world.train.position();
+    events.bombs = m_bombs.update(world, dt);
     moveHead(world, swell, dt);
     return events;
 }
@@ -702,6 +771,9 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
 {
     if (m_state == State::Inactive || m_state == State::Dying || m_health <= 0.0f)
         return Hit::Miss;
+    const InkBombs::Hit bomb = m_bombs.hit(position, radius);
+    if (bomb != InkBombs::Hit::Miss)
+        return bomb == InkBombs::Hit::Burst ? Hit::BombBurst : Hit::Bomb;
     const glm::vec3 p(glm::inverse(headTransform()) * glm::vec4(position, 1.0f));
     const glm::vec3 mirrored(std::abs(p.x), p.y, p.z);
     const bool onWeakSpot = glm::distance(mirrored, kEye) < 3.8f + radius || glm::distance(p, kMouth) < 6.5f + radius;
@@ -712,6 +784,9 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
         return Hit::Miss;
 
     const bool weak = onWeakSpot && weakSpotsOpen();
+    const Hit result = weak ? Hit::WeakSpot : Hit::Body;
+    if (m_phaseLost) // the next phase has to show itself first
+        return result;
     m_health -= damage * (weak ? 1.0f : kBodyShare);
     // Each phase shows at least one attack before it can end.
     const float phaseEnd = m_fullHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
@@ -720,11 +795,9 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
             m_health = std::max(phaseEnd, 0.01f * m_fullHealth);
         } else if (m_phase + 1 < kPhaseCount) {
             m_health = phaseEnd;
-            ++m_phase;
-            m_attacks = 0;
-            m_openLeft = 0.0f;
+            m_phaseLost = true;
         }
     }
     m_health = std::max(m_health, 0.0f);
-    return weak ? Hit::WeakSpot : Hit::Body;
+    return result;
 }

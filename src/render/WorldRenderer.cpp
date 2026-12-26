@@ -575,13 +575,16 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
         item.dissolve = prop.dissolve;
         item.rage = prop.model >= ModelId::BossHead && prop.model <= ModelId::BossBrow ? world.bossRage : 0.0f;
+        item.creature = prop.model >= ModelId::SeaMonster && prop.model <= ModelId::BossBrow;
         item.castShadow = !prop.emissive;
     }
     m_dynamic.clear();
     m_dynamic.reserve(world.dynamicMeshes.size()); // items keep pointers into it
     for (const MeshData& data : world.dynamicMeshes) {
         m_dynamic.emplace_back(data);
-        add(m_dynamic.back(), identity, Material::Plain).rage = world.bossRage;
+        RenderItem& item = add(m_dynamic.back(), identity, Material::Plain);
+        item.rage = world.bossRage;
+        item.creature = true;
     }
     if (!world.ink.empty()) {
         m_ink = Mesh(m_inkSurface.polygonise(world.ink, kInkCell, kInkColor));

@@ -20,6 +20,7 @@ struct RenderItem {
     bool reflected = true;       // off: marks for the person at the screen
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
     float rage = 0.0f;           // 0..2: what is blue turns violet, then red
+    bool creature = false;       // gets a line of light along its edges after sunset
     bool seeThrough = false;     // opens around FrameContext::aim
     bool wireframe = false;      // edges only, a little in front of the surface
 };

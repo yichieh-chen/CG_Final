@@ -60,6 +60,7 @@ uniform sampler2D uHeadlightCookie; // 0.5 on the outline of the sign, more outs
 uniform mat4 uHeadlightShadowMatrix; // may be a few frames old
 uniform sampler2DShadow uHeadlightShadow;
 
+uniform bool uCreature;
 uniform float uDissolve;
 uniform vec3 uDissolveGlow;
 uniform vec3 uAim; // see aimOpening()
@@ -391,6 +392,12 @@ void main()
             headlightReach = relief.headlight;
         }
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
+        if (uCreature) {
+            // Many of them are as violet as the sea after sunset: light along their edges sets them apart from it.
+            // Not on flat tops, which a low camera sees at the same angle as an edge.
+            float edge = step(0.14, rimOf(n, v)) * smoothstep(-0.45, -0.25, n.y) * (1.0 - smoothstep(0.45, 0.65, n.y));
+            color += edge * (1.0 - uMood.z) * byMood(vec3(0.0), vec3(0.46, 0.22, 0.40), vec3(0.32, 0.20, 0.52));
+        }
         if (uMaterial == MATERIAL_METAL) {
             // Where the surface turns within a few pixels, as on far rails, highlights would be a row of sparks.
             float calm = 1.0 - smoothstep(0.3, 0.8, length(fwidth(n)));

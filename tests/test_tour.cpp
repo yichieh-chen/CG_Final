@@ -289,6 +289,11 @@ void testWholeTour(tour::Cut cut)
             jumped.run(61);
             CHECK(describe(jumped) == describe(watched));
         }
+        const Weather::Strike& strike = watched.world.weather.strike();
+        for (const tour::Cue& cue : watched.tour.stops()[static_cast<size_t>(stop)].cues) {
+            if (cue.tag == "LIGHTNING") // the thunder follows after 3.1 seconds, unless another strike takes its place
+                CHECK(strike.number == 1 && strike.age > 3.1f);
+        }
     }
     CHECK(steps == static_cast<int>(std::lround(watched.tour.length() / kDt)));
     watched.tour.update(kDt);

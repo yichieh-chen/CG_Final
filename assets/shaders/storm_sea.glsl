@@ -6,15 +6,16 @@ uniform vec4 uBolt;  // where it hits the sea, and how high above it begins
 
 // In every cell of a grid one drop falls after another, each at another place. Two thin circles
 // grow around it and vanish. 0..1 = how much of the pixel a line covers.
-float rainRings(vec2 xz)
+float rainRings(vec2 xz, float distanceToEye)
 {
     const float CELL = 5.0; // world units
     const float RATE = 1.3; // drops per second
+    const float REACH = 130.0;
     vec2 p = xz / CELL;
     vec2 dx = dFdx(p);
     vec2 dy = dFdy(p);
     float pixel = length(abs(dx) + abs(dy));
-    if (uRain == 0.0 || pixel > 0.1) // too small to be seen
+    if (uRain == 0.0 || distanceToEye > REACH || pixel > 0.1) // too small to be seen
         return 0.0;
 
     vec2 cell = floor(p);
@@ -27,7 +28,8 @@ float rainRings(vec2 xz)
     // Pixels count across the line, so that it is equally thin all around at a flat angle.
     vec2 across = fromDrop / max(d, 1e-4);
     float line = 1.0 - smoothstep(0.6, 1.6, nearest / max(abs(dot(across, dx)) + abs(dot(across, dy)), 1e-5));
-    return uRain * line * max(1.0 - age, 0.0) * smoothstep(0.1, 0.04, pixel);
+    float far = max(smoothstep(0.4 * REACH, REACH, distanceToEye), smoothstep(0.04, 0.1, pixel));
+    return uRain * line * max(1.0 - age, 0.0) * (1.0 - far);
 }
 
 // Broken by the waves: 1 where the reflected ray passes close to the bolt.

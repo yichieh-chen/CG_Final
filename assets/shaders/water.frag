@@ -186,7 +186,7 @@ void main()
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
         crest = max(crest, swellCrest(swell));
         vec3 foam = FOAM_COLOR;
-        color = mix(color, foam, max(0.85 * max(shore, crest), rainRings(vWorld.xz)));
+        color = mix(color, foam, max(0.85 * max(shore, crest), rainRings(vWorld.xz, distanceToEye)));
         color = whirlpoolColor(color, vWorld.xz);
     }
 

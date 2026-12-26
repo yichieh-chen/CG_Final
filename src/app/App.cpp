@@ -792,7 +792,7 @@ void App::updateAudio()
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
     if (s.storm.thunder())
-        s.audio.playAt(Sound::Thunder, *s.storm.thunder());
+        s.audio.playAt(Sound::Thunder, *s.storm.thunder(), 1.4f); // its rolling has to pass the music
 }
 
 FrameContext App::frameContext() const

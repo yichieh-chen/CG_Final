@@ -32,8 +32,14 @@ void Terrain::follow(const Track& track)
         return;
     m_trackRevision = track.revision();
     const TrackSamples samples(track);
+    m_trackLength = track.length();
+    m_tunnels.clear();
     for (Island& island : m_islands) {
         island.works.emplace(samples, island.natural, island.origin);
+        for (const Earthworks::Tunnel& tunnel : island.works->tunnels()) {
+            const float begin = static_cast<float>(tunnel.first) * samples.spacing;
+            m_tunnels.push_back({begin, begin + static_cast<float>(tunnel.count - 1) * samples.spacing});
+        }
         const bool stands = island.lighthouse > 0.0f && island.works->leavesLighthouse(island.lighthouse);
         island.towerTop = stands ? island.origin.y + island.natural.height(0.0f, 0.0f) + island.lighthouse : kFloor;
     }
@@ -71,4 +77,18 @@ bool Terrain::clearLine(const glm::vec3& from, const glm::vec3& to) const
             return false;
     }
     return true;
+}
+
+float Terrain::inTunnel(float s, float before, float after, float ramp) const
+{
+    float most = 0.0f;
+    for (const Tunnel& tunnel : m_tunnels) {
+        const float middle = 0.5f * (tunnel.begin - before + tunnel.end + after);
+        const float half = tunnel.end + after - middle;
+        if (half + ramp > 0.25f * m_trackLength) // a tiny loop leaves no room to go in and out
+            continue;
+        const float outside = std::abs(std::remainder(s - middle, m_trackLength)) - half;
+        most = std::max(most, 1.0f - glm::smoothstep(0.0f, ramp, outside));
+    }
+    return most;
 }

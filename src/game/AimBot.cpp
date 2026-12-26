@@ -11,7 +11,8 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
     // Lower is more urgent. Turning the gun costs time, so prefer what is near the barrel.
     float best = std::numeric_limits<float>::max();
     const glm::vec3 forward(rules.gunCar()[2]);
-    glm::vec3 target = gun + 200.0f * glm::vec3(forward.x, -0.1f, forward.z); // nothing to do: look ahead
+    // Nothing to shoot at: it keeps an eye on the boss or looks ahead.
+    glm::vec3 target = boss ? *boss : gun + 200.0f * glm::vec3(forward.x, -0.1f, forward.z);
     bool found = false;
     const auto consider = [&](const glm::vec3& point, float urgency) {
         const glm::vec3 d = point - gun;

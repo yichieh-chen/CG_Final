@@ -60,7 +60,7 @@ public:
     // How much that wall lifts something afloat: its shape without the small peaks of the crest.
     float bigWaveHeight(const glm::vec2& xz) const;
 
-    void calm(); // no ripples, no wavefront and no whirlpool
+    void calm(); // no ripples, no wall of water and no whirlpool
 
     void update(float dt); // fixed step
     // Runs the ripple simulation on the GPU, all steps since the last picture. prepare() does it too;

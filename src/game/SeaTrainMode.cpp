@@ -97,6 +97,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     world.train.place(world.track, nearest - 70.0f);
     context.post.dashStrength = 0.0f;
     context.particles.clear();
+    context.water.calm();
     context.audio.setMusic(Audio::Music::Calm);
 }
 
@@ -116,6 +117,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
     m_hints.startRound();
     context.particles.clear();
+    context.water.calm(); // the wave of the last round
     playEvents(context);
     world.props.clear();
     world.dynamicMeshes.clear();
@@ -141,6 +143,7 @@ void SeaTrainMode::leave(GameContext& context)
     }
     context.post.dashStrength = 0.0f;
     context.particles.clear();
+    context.water.calm();
     context.audio.setMusic(Audio::Music::None);
     m_title = m_paused = m_settingsOpen = false;
 }
@@ -222,7 +225,8 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
 
     const float dash = m_rules.dashing() ? 1.0f : 0.0f;
     context.post.dashStrength += (dash - context.post.dashStrength) * std::min(6.0f * dt, 1.0f);
-    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt, m_boss.focus());
+    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt, m_boss.focus(),
+                    ChaseCamera::passage(world, m_rules.terrain()));
 }
 
 void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, float dt)
@@ -231,6 +235,8 @@ void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, floa
         m_boss.stop(context);
         return;
     }
+    if (m_rules.ending()) // it does not vanish in front of the player when the results come
+        m_boss.retreat();
     const BossFight::StepResult result = m_boss.update(context, input, dt);
     const glm::vec3 engine = m_rules.cars().front().center;
     if (result.trainFell) {

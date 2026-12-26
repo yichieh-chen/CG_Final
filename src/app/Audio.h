@@ -7,8 +7,12 @@
 enum class Sound {
     Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose,
     Thunder, FishLeap, InkBomb, Whirlpool, PowerUp, FanShot,
+    WeakHit, // rings when the weak spot of the boss is hit
     Count
 };
+
+// Sounds that belong together. The balance between them is in app/SoundTable.
+enum class SoundGroup { Music, Ambience, Train, Gun, Creatures, Interface, Count };
 
 // Synthesised sounds and music; needs no audio files. When the machine has no
 // audio device every call is silently ignored, so callers never have to check.
@@ -28,9 +32,12 @@ public:
     Audio(const Audio&) = delete;
     Audio& operator=(const Audio&) = delete;
 
-    float masterVolume = 0.8f;
-    float musicVolume = 0.5f;
-    float effectsVolume = 1.0f; // everything but the music
+    static constexpr float kMasterVolume = 0.8f; // where the sliders are when nobody has touched them
+    static constexpr float kMusicVolume = 0.5f;
+    static constexpr float kEffectsVolume = 1.0f;
+    float masterVolume = kMasterVolume;
+    float musicVolume = kMusicVolume;
+    float effectsVolume = kEffectsVolume; // everything but the music
     bool muted = false; // drops new sounds, for time that is skipped
 
     void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
@@ -43,11 +50,13 @@ public:
     void setRain(float level);                                         // 0..1
     void setWhirlpool(float level);                                    // 0..1
     enum class Music { None, Calm, Battle, Boss };
-    void setMusic(Music music);                                        // crossfades
+    void setMusic(Music music);                                        // changes on the next beat
+    void setPaused(bool paused);                                       // the world waits in silence, the music goes on quietly
 
     bool available() const;            // effects are loaded and there is an output
     void waitUntilLoaded();            // blocks until the worker has finished
     int activeVoices() const;          // one-shot sounds that are audible now
+    float groupShare(SoundGroup group) const; // 1, or less while the group gives way to a louder one
     void render(float* stereo, int frames); // Offline only: interleaved, 48 kHz
 
 private:

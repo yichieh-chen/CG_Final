@@ -139,17 +139,18 @@ Buffer brass(float hz, float length, float brightness)
     Buffer buffer = silence(length + kRelease);
     Phase a;
     Phase b;
-    Phase vibrato;
     b.value = 0.61f;
     OnePole first;
     OnePole second;
     float cutoff = 0.0f;
+    float pitch = hz;
     for (std::size_t i = 0; i < buffer.size(); ++i) {
         const float t = timeOf(i);
         const float env = hold(t, 0.045f, length + kRelease, kRelease + 0.05f);
-        if (i % 32 == 0)
+        if (i % 32 == 0) { // slow enough to be followed in steps
             cutoff = OnePole::coefficient(hz + env * brightness * (0.65f + 0.35f * std::exp(-t / 0.15f)));
-        const float pitch = hz * (1.0f + 0.004f * smooth((t - 0.25f) / 0.3f) * vibrato.sine(5.2f));
+            pitch = hz * (1.0f + 0.004f * smooth((t - 0.25f) / 0.3f) * std::sin(2.0f * kPi * 5.2f * t)); // vibrato
+        }
         const float x = 0.6f * (sawTable().at(a.step(pitch * 0.9985f)) + sawTable().at(b.step(pitch * 1.0015f)));
         buffer[i] = 1.5f * env * second.low(first.low(x, cutoff), cutoff);
     }
@@ -333,9 +334,11 @@ private:
     Buffer m_send;
 };
 
-Music pack(const Buffer& stereo)
+Music pack(const Buffer& stereo, float beatSeconds)
 {
     Music music;
+    music.beat = toFrames(beatSeconds);
+    music.loudness = lufs(stereo, 2, 60.0f);
     music.samples.reserve(stereo.size());
     for (float x : stereo)
         music.samples.push_back(static_cast<std::int16_t>(std::lround(x * 32767.0f)));
@@ -395,7 +398,8 @@ Music calmMusic()
         {82, 2}, {81, 1}, {79, 2}, {77, 1}, {81, 2}, {77, 1}, {72, 3}, {79, 2}, {81, 1}, {79, 2}, {76, 1}, {76, 3}, {73, 2}, {69, 1}};
     const std::vector<Note> last = {
         {69, 2}, {74, 1}, {74, 2}, {76, 1}, {77, 2}, {79, 1}, {77, 1}, {76, 1}, {74, 1}, {72, 2}, {76, 1}, {79, 2}, {76, 1}, {77, 2}, {76, 1}, {74, 3},
-        {82, 2}, {81, 1}, {77, 2}, {74, 1}, {72, 2}, {77, 1}, {81, 3}, {79, 1}, {81, 1}, {79, 1}, {76, 2}, {73, 1}, {74, 6}};
+        {82, 2}, {81, 1}, {77, 2}, {74, 1}, {72, 2}, {77, 1}, {81, 3}, {79, 1}, {81, 1}, {79, 1}, {76, 2}, {73, 1},
+        {74, 3}, {77, 1}, {76, 1}, {72, 1}}; // leads back to the first note
 
     Mixdown song(kUnit * kBar * kBars);
     Rng rng(101);
@@ -438,7 +442,7 @@ Music calmMusic()
         if (half % 2 == 0 || lifted)
             song.add(frame, at(unit), half % 2 == 0 ? 0.42f : 0.22f, -0.1f, 0.2f);
     }
-    return pack(song.render(1.5f, 0.13f));
+    return pack(song.render(1.5f, 0.13f), 3.0f * kUnit);
 }
 
 // 4/4 at 150, 24 bars. The bass gallops like wheels over rail joints.
@@ -527,7 +531,7 @@ Music battleMusic()
             }
         }
     }
-    return pack(song.render(0.9f, 0.15f));
+    return pack(song.render(0.9f, 0.15f), 4.0f * kUnit);
 }
 
 // 4/4 at 100, 16 bars over a grinding figure around low D and E flat.
@@ -548,7 +552,7 @@ Music bossMusic()
 
     forEachNote(horns, 0, [&](const Note& n, int start) {
         const float gain = start < 4 * kBar ? 0.26f : 0.36f;
-        song.add(brass(hzOf(n.pitch), at(n.units) * 0.93f, 2700.0f), at(start), gain, 0.2f, 0.45f);
+        song.add(brass(hzOf(n.pitch), at(n.units) * 0.93f, 3600.0f), at(start), gain, 0.2f, 0.45f);
         song.add(brass(hzOf(n.pitch - 12), at(n.units) * 0.93f, 1500.0f), at(start), 0.6f * gain, -0.35f, 0.35f);
     });
 
@@ -588,9 +592,9 @@ Music bossMusic()
         if (bar % 8 == 0)
             song.add(cymbal, at(unit), 0.3f, 0.3f, 0.3f);
 
-        // Shivering strings, one stroke per sixteenth.
-        for (int pitch : voicing(chord, second ? 62 : 57)) {
-            Buffer pad = brass(hzOf(pitch), at(kBar) * 0.96f, 2200.0f);
+        // Shivering strings, one stroke per sixteenth, high above the roars and the gun.
+        for (int pitch : voicing(chord, second ? 74 : 69)) {
+            Buffer pad = brass(hzOf(pitch), at(kBar) * 0.96f, 3600.0f);
             for (std::size_t i = 0; i < pad.size(); ++i) {
                 const float stroke = timeOf(i) / kUnit;
                 pad[i] *= 1.0f - 0.55f * smooth(2.0f * std::abs(stroke - std::floor(stroke) - 0.5f));
@@ -598,7 +602,7 @@ Music bossMusic()
             song.add(pad, at(unit), 0.12f, pitch % 2 == 0 ? 0.75f : -0.75f, 0.45f);
         }
     }
-    return pack(song.render(1.9f, 0.16f));
+    return pack(song.render(1.9f, 0.16f), 4.0f * kUnit);
 }
 
 namespace {

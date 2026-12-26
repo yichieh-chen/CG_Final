@@ -53,7 +53,8 @@ struct Phase { // 0..1
     float step(float hz)
     {
         value += hz / kRate;
-        value -= std::floor(value);
+        if (value >= 1.0f || value < 0.0f)
+            value -= std::floor(value);
         return value;
     }
     float sine(float hz) { return std::sin(2.0f * kPi * step(hz)); }

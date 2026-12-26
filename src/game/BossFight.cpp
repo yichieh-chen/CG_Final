@@ -595,6 +595,7 @@ int BossFight::hit(GameContext& context, const glm::vec3& position, float radius
     const glm::vec3 outward = glm::normalize(position - m_logic.home() - glm::vec3(0.0f, 15.0f, 0.0f) + glm::vec3(0.0f, 0.01f, 0.0f));
     if (result == BossLogic::Hit::WeakSpot) {
         m_flash = std::max(m_flash, 0.6f);
+        context.audio.playAt(Sound::WeakHit, position);
         context.particles.shatter(position, 2.0f, 9, kFin * 1.5f);
         context.particles.sparks(position, outward, 5);
     } else {

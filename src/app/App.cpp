@@ -1263,9 +1263,11 @@ void App::updateAudio()
     const PassView view = currentView(size.x / size.y);
     const glm::mat3 toWorld = glm::transpose(glm::mat3(view.view));
     s.audio.setListener(view.eye, -toWorld[2], toWorld[1]);
-    const bool moving = s.world.train.running && !(m_playing && s.game.paused());
+    const bool paused = m_playing && s.game.paused();
+    s.audio.setPaused(paused);
+    const bool moving = s.world.train.running && !paused;
     s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
-    const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
+    const float height = glm::clamp(1.0f - view.eye.y / 220.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
     const Whirlpool& whirlpool = s.water.whirlpool;

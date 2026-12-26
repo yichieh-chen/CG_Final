@@ -285,7 +285,7 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
 
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
     tunnels.clear();
-    unsigned seed = 11u; // no two portals look the same
+    unsigned seed = 11u + 101u * static_cast<unsigned>(site); // no two portals look the same
     for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
         MeshData rock;
         for (const Earthworks::Portal& portal : tunnel.portals) {

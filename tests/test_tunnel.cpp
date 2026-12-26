@@ -72,6 +72,7 @@ constexpr float kRoomBottom = -0.7f;
 constexpr float kRoomTop = 9.3f;
 constexpr float kRoomHalf = 4.2f;
 constexpr float kRoomInTunnel = 3.1f;
+constexpr unsigned kRockShapes = 8; // tried at every portal
 
 int trianglesInRoom(const MeshData& mesh, const glm::vec3& origin, const TrackSamples& samples, const std::vector<size_t>& which, float half)
 {
@@ -219,10 +220,12 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
         MeshData built = models::whaleBones(shape, works.ribs(tunnel));
         for (const Earthworks::Portal& portal : tunnel.portals) {
             const auto around = [&](float x, float z) { return works.groundAround(portal, x, z); };
-            MeshData rock;
-            rock.append(models::tunnelPortal(shape, portal.roll, around, 11u), portal.matrix());
-            report.rocksInRoom += trianglesInRoom(rock, site.origin, samples, nearby, kRoomInTunnel);
-            built.append(rock);
+            for (unsigned seed = 1; seed <= kRockShapes; ++seed) {
+                MeshData rock;
+                rock.append(models::tunnelPortal(shape, portal.roll, around, 17u * seed), portal.matrix());
+                report.rocksInRoom += trianglesInRoom(rock, site.origin, samples, nearby, kRoomInTunnel);
+                built.append(rock);
+            }
         }
         built.append(models::tunnelLining(shape, sections));
         built.append(models::tunnelFloor(shape, sections));

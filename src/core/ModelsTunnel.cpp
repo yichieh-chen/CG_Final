@@ -135,7 +135,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
             float depth = ring.depth;
             if (ring.front) {
                 const glm::vec2 sample = p + 7.0f * static_cast<float>(r);
-                depth += 0.75f * noise(p, 0.45f, 0) + 0.35f * noise(p, 1.3f, 1);
+                // Smoother around the opening, where the train passes close by.
+                depth += std::min(0.4f + 2.0f * ring.part, 1.0f) * (0.75f * noise(p, 0.45f, 0) + 0.35f * noise(p, 1.3f, 1));
                 const float room = ring.part < 1.0f ? 0.5f : 0.4f; // never into the opening, and never below the ground behind
                 p += way * room * (0.5f + 0.5f * noise(sample, 0.9f, 2));
                 if (ring.part > 0.0f && ring.part < 1.0f)
@@ -151,8 +152,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
             const float x = edge.x + 0.6f * noise(sample, 0.8f, 9), z = -length * rows[r].back;
             const float hill = ground(x, z);
             const float rise = r + 1 < rows.size() && isWhole(x, hill) ? rows[r].rise * height + 0.3f * noise(sample, 0.9f, 10) : -1.0f;
-            // Where the edge is under the ground, all of it is.
-            grid[rings.size() + r].push_back({x, std::min(hill + rise, edge.y - 1.5f * z), z});
+            // It runs into a cliff behind it but does not climb it.
+            grid[rings.size() + r].push_back({x, std::min(hill + rise, edge.y - 0.25f * z), z});
         }
     }
 
@@ -172,8 +173,9 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
     addPolygon(mesh, {{sill[0], 0.6f}, {sill[1], 0.6f}, {sill[1], kBack}, {sill[0], kBack}}, kDarkStone);
     creaseNormals(mesh, 22.0f);
 
-    // Loose stones, where the hill is flat enough for them and out of the way of the camera over the track. They are
-    // made only once, because a portal is built again for every step in which a control point is dragged.
+    // Loose stones beside the rock, where the hill is flat enough for them. Not in the middle and not on a terrace
+    // above it, where they would hide the train from the camera. Their shapes are made only once, because a portal
+    // is built again for every step in which a control point is dragged.
     static const std::array<MeshData, 4> stones = {rock({1.0f, 0.35f, 1}), rock({1.0f, 0.35f, 2}), rock({1.0f, 0.35f, 3}), rock({1.0f, 0.35f, 4})};
     constexpr int kTries = 14;
     Rng rng(seed);
@@ -182,7 +184,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
         const float x = (i % 2 == 0 ? 1.0f : -1.0f) * rng.range(3.6f, 13.0f);
         const float y = ground(x, z);
         const glm::vec2 slope(ground(x + 1.0f, z) - y, ground(x, z - 1.0f) - y);
-        if (glm::length(slope) < 0.5f && isWhole(x, y))
+        const float above = y - shape.wallTop(x);
+        if (glm::length(slope) < 0.5f && above > -1.0f && above < 2.0f)
             mesh.append(stones[static_cast<size_t>(i) % stones.size()], glm::scale(place({x, y + 0.2f * size, z}, {0.0f, turn, 0.0f}), glm::vec3(size)));
     }
     return mesh;

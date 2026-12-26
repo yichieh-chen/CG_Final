@@ -66,7 +66,7 @@ public:
     struct Event {
         enum class Type {
             ActStarted, Shot, ShellSplash, ShellExploded, TreasureTaken, MonsterRose, MonsterHit, MonsterBeaten,
-            InkThrown, InkShot, InkSplash, TrainHit, FishLeapt, FishDived, FishShot, FishHitTrain, SchoolBeaten,
+            InkThrown, InkShot, InkSplash, TrainHit, SchoolCame, FishLeapt, FishDived, FishShot, FishHitTrain, SchoolBeaten,
             Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
         };
         Type type;

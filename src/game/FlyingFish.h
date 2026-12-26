@@ -55,6 +55,7 @@ public:
     const std::vector<Splash>& splashes() const { return m_splashes; } // of the last step
     int shot() const { return m_shot; }
     bool over() const;                                   // none is left
+    bool coming() const { return m_row > 0; }            // they have found a place for their first leaps
     bool attacking() const { return m_row > m_rows; }    // the next leap or the present one goes at the train
     float leapIn() const { return m_rowBegins - m_age; } // seconds until the next row; negative during it
     glm::vec3 stage() const;                             // the middle of that row

@@ -88,6 +88,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_rules.start(world, ++m_round, m_difficulty);
     m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
     m_popups.clear();
+    m_callout = {};
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
@@ -179,6 +180,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
         p.age += dt;
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const SeaTrainHud::Popup& p) { return p.age >= SeaTrainHud::kPopupLife; }), m_popups.end());
 
+    m_callout.age += dt;
     playEvents(context);
     emitTrails(context);
     addProps(world);
@@ -248,7 +250,7 @@ void SeaTrainMode::playEvents(GameContext& context)
 
     for (const SeaTrainRules::Event& event : m_rules.takeEvents()) {
         const glm::vec3& p = event.position;
-        if (event.points > 0)
+        if (event.points > 0 && event.type != Type::SchoolBeaten)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
         if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
             || event.type == Type::FishShot || event.type == Type::TrainHit)
@@ -344,6 +346,9 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_damageFlash = 1.0f;
             audio.playAt(Sound::Explosion, p);
             break;
+        case Type::SchoolCame:
+            m_callout = {"FLYING FISH!", "One bullet each. Shoot all six for a bonus!", false, 0.0f};
+            break;
         case Type::FishLeapt:
             fishview::leap(context, p, event.direction);
             break;
@@ -362,6 +367,7 @@ void SeaTrainMode::playEvents(GameContext& context)
             audio.playAt(Sound::Explosion, p, 0.6f);
             break;
         case Type::SchoolBeaten:
+            m_callout = {"WHOLE SCHOOL!", "+" + std::to_string(event.points), true, 0.0f};
             audio.play(Sound::PowerUp);
             break;
         case Type::Dash:
@@ -502,6 +508,7 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
     state.hitMarker = m_hitMarker;
     state.damageFlash = m_damageFlash;
     state.time = m_time;
+    state.callout = &m_callout;
     state.best = &m_best;
     state.newBest = m_newBest;
     state.title = m_title;

@@ -2,8 +2,7 @@
 
 namespace {
 
-constexpr float kRest = 2.2f;
-constexpr float kLongestWave = 16.0f; // then the next one begins although enemies are left
+constexpr float kLongestWave = 14.0f; // then the next one begins although enemies are left
 constexpr float kBetween = 1.6f;      // two enemies of a wave
 constexpr float kFishAfter = 4.0f;    // the monsters of the same wave
 
@@ -17,7 +16,7 @@ void Waves::start()
 void Waves::begin(std::size_t wave)
 {
     m_wave = wave;
-    m_time = -kRest;
+    m_time = over() ? 0.0f : -kWaves[wave].rest;
     m_nextIn = 0.0f;
     m_monsters = over() ? 0 : kWaves[wave].monsters;
     m_schools = over() ? 0 : kWaves[wave].schools;

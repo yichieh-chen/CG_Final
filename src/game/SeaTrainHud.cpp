@@ -166,6 +166,21 @@ struct SeaTrainHud::Canvas {
         shape(1.5f * size, kInk, -0.08f * size * d);
         shape(size, color, glm::vec2(0.0f));
     }
+
+    // A flying fish from the side; size is half its length.
+    void fish(const ImVec2& p, float size, ImU32 color) const
+    {
+        const auto shape = [&](float grow, ImU32 fill) {
+            const auto at = [&](float x, float y) { return ImVec2(p.x + size * x, p.y + size * y); };
+            list->AddEllipseFilled(p, ImVec2(size * 0.95f + grow, size * 0.36f + grow), fill, 0.0f, 20);
+            list->AddTriangleFilled(at(-0.55f, 0.0f), at(-1.35f, -0.6f), at(-1.35f, 0.6f), fill);
+            list->AddTriangle(at(-0.55f, 0.0f), at(-1.35f, -0.6f), at(-1.35f, 0.6f), fill, 2.0f * grow);
+            list->AddTriangleFilled(at(0.25f, -0.15f), at(-0.85f, -1.05f), at(-0.35f, -0.1f), fill);
+            list->AddTriangle(at(0.25f, -0.15f), at(-0.85f, -1.05f), at(-0.35f, -0.1f), fill, 2.0f * grow);
+        };
+        shape(3.0f * u, kPaper);
+        shape(0.5f * u, color);
+    }
 };
 
 SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty, float width, float height)
@@ -195,6 +210,7 @@ SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty
     if (state.paused)
         return drawPause(c);
     drawBanner(c, state);
+    drawCallout(c, state);
     if (!state.rules.ending())
         drawCrosshair(c, state);
     return Action::None;
@@ -227,13 +243,22 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
             c.list->AddCircleFilled(dot, 4.6f * c.u, i * state.rules.settings().monsterHealth < 3 * monster.health ? kRed : kDark, 16);
         }
     }
-    for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {
-        const ScreenPoint p = c.project(ink.motion.position);
+    // What is about to hit the train.
+    const auto ringAround = [&](const glm::vec3& position) {
+        const ScreenPoint p = c.project(position);
         if (!p.visible)
-            continue;
+            return;
         const float radius = (19.0f + 4.0f * pulse) * c.u;
         c.list->AddCircle(p.position, radius, kInk, 28, 6.5f * c.u);
         c.list->AddCircle(p.position, radius, kRed, 28, 3.0f * c.u);
+    };
+    for (const SeaTrainRules::Projectile& ink : state.rules.ink())
+        ringAround(ink.motion.position);
+    for (const FishSchool& school : state.rules.schools()) {
+        for (const FishSchool::Fish& fish : school.fish()) {
+            if (fish.state == FishSchool::Fish::State::Attacking)
+                ringAround(fish.motion.position);
+        }
     }
     if (state.bossHint) {
         const ScreenPoint p = c.project(*state.bossHint);
@@ -344,6 +369,14 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
             std::snprintf(buffer, sizeof(buffer), "MONSTERS BEATEN  %d", rules.monstersBeaten());
         c.text(middle, 18.0f * u, 28.0f * u, kPaper, buffer, Canvas::Align::Center);
     }
+    float y = 72.0f * u;
+    for (const FishSchool& school : rules.schools()) {
+        if (!school.coming())
+            continue;
+        for (int i = 0; i < FishSchool::kFish; ++i)
+            c.fish(ImVec2(middle + (static_cast<float>(i) - 0.5f * static_cast<float>(FishSchool::kFish - 1)) * 40.0f * u, y), 13.0f * u, i < school.shot() ? kDark : kTeal);
+        y += 34.0f * u;
+    }
 
     if (rules.roundTime() < 14.0f) {
         const float alpha = std::min(14.0f - rules.roundTime(), 1.0f);
@@ -392,6 +425,19 @@ void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
     std::snprintf(title, sizeof(title), "ACT %d   %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
     c.text(middle + offset, y + 10.0f * u, 54.0f * u, kPaper, title, Canvas::Align::Center, alpha);
     c.text(middle + offset, y + 69.0f * u, 24.0f * u, kPaper, actAdvice(rules).c_str(), Canvas::Align::Center, alpha);
+}
+
+void SeaTrainHud::drawCallout(const Canvas& c, const State& state) const
+{
+    if (!state.callout || state.callout->age >= kCalloutLife || state.rules.ending())
+        return;
+    const Callout& callout = *state.callout;
+    const float middle = 0.5f * c.width;
+    const float top = 0.17f * c.height;
+    const float alpha = std::min((kCalloutLife - callout.age) / 0.4f, 1.0f);
+    const float size = 62.0f * easeOutBack(callout.age / 0.3f) * c.u;
+    c.text(middle, top + 31.0f * c.u - 0.5f * size, std::max(size, 1.0f), callout.reward ? kGold : kOrange, callout.text.c_str(), Canvas::Align::Center, alpha);
+    c.text(middle, top + 68.0f * c.u, 24.0f * c.u, kPaper, callout.detail.c_str(), Canvas::Align::Center, alpha);
 }
 
 void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const
@@ -548,7 +594,7 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
     const float left = x + 74.0f * u;
     const float right = x + 420.0f * u;
     const auto line = [&](int index, const char* label, const char* value) {
-        const float dy = y + (84.0f + 50.0f * static_cast<float>(index)) * u;
+        const float dy = y + (80.0f + 48.0f * static_cast<float>(index)) * u;
         const float shift = -kSlant * (dy - y - 0.5f * h);
         const float alpha = glm::clamp((t - 0.2f * static_cast<float>(index)) * 4.0f, 0.0f, 1.0f);
         c.text(left + shift, dy, 26.0f * u, kOrange, label, Canvas::Align::Left, alpha);
@@ -563,9 +609,11 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
     line(2, "TREASURE", buffer);
     std::snprintf(buffer, sizeof(buffer), "%d / %d", rules.monstersBeaten(), SeaTrainRules::kMonsters);
     line(3, "MONSTERS", buffer);
+    std::snprintf(buffer, sizeof(buffer), "%d / %d", rules.fishShot(), SeaTrainRules::kFish);
+    line(4, "FLYING FISH", buffer);
     const int best = state.best ? state.best->of(rules.difficulty()) : 0;
     const std::string label = state.newBest ? "NEW BEST!" : std::string("BEST ON ") + rules.settings().name;
-    line(4, label.c_str(), best > 0 ? std::to_string(best).c_str() : "NONE");
+    line(5, label.c_str(), best > 0 ? std::to_string(best).c_str() : "NONE");
 
     // The rank lands like a stamp.
     if (t > 1.2f) {

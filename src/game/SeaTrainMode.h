@@ -72,6 +72,7 @@ private:
     std::optional<glm::vec3> m_bossHead; // middle of its head while it is there
 
     std::vector<SeaTrainHud::Popup> m_popups;
+    SeaTrainHud::Callout m_callout;
     float m_hitMarker = 0.0f;
     float m_damageFlash = 0.0f;
     float m_time = 0.0f;

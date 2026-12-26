@@ -8,13 +8,14 @@
 class Waves {
 public:
     struct Wave {
+        float rest;  // seconds before it
         int monsters;
         int atOnce;  // so many of them fight at the same time
-        int schools; // of flying fish
+        int schools; // of flying fish, which need some time to come
     };
-    static constexpr std::array<Wave, 4> kWaves{{{3, 2, 0}, {3, 3, 0}, {0, 0, 1}, {4, 3, 1}}};
-    static constexpr int kMonsters = kWaves[0].monsters + kWaves[1].monsters + kWaves[2].monsters + kWaves[3].monsters;
-    static constexpr int kSchools = kWaves[0].schools + kWaves[1].schools + kWaves[2].schools + kWaves[3].schools;
+    static constexpr std::array<Wave, 3> kWaves{{{2.2f, 4, 2, 0}, {0.8f, 0, 0, 1}, {2.2f, 3, 3, 1}}};
+    static constexpr int kMonsters = kWaves[0].monsters + kWaves[1].monsters + kWaves[2].monsters;
+    static constexpr int kSchools = kWaves[0].schools + kWaves[1].schools + kWaves[2].schools;
 
     enum class Call { Nothing, Monster, School };
 

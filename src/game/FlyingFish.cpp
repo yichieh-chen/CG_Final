@@ -182,33 +182,29 @@ void FishSchool::leaveWater(Fish& fish, size_t index, const World& world)
 FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain)
 {
     constexpr size_t kMoments = 8;
-    constexpr size_t kTries = 60;       // for each moment
+    constexpr size_t kTries = 40;       // for each moment
     constexpr float kLater = 0.45f;     // from one moment to the next
     constexpr float kFastest = 55.0f;
     constexpr float kOutOfSight = 1.5f; // cost of something that the gun cannot reach
-    constexpr float kNever = 1000.0f;
-    constexpr float kReach = 2.0f;
-    const bool hidden = this->hidden();
-    const float dive = hidden ? 0.0f : std::max(m_rowBegins + kLeapTime - m_age, 0.0f); // the leader's
+    constexpr float kReach = 2.0f;      // the gun cannot point steeply down
+    const bool deep = hidden();
+    const float dive = deep ? 0.0f : std::max(m_rowBegins + kLeapTime - m_age, 0.0f); // the leader's
+    const float shortest = deep ? kApproachTime : kSwimTime;
     const float along = static_cast<float>(m_row) / static_cast<float>(std::max(m_rows - 1, 1));
-    const float near = m_row == m_rows ? kAttackRow : glm::mix(kFirstRow, kLastRow, along);
+    const float nearest = m_row == m_rows ? kAttackRow : glm::mix(kFirstRow, kLastRow, along);
 
-    struct Moment {
-        std::array<Glimpse, 3> gun; // near the beginning, in the middle and near the end of the row
-        float height = 0.0f;        // of the leaps
-    };
-    std::array<Moment, kMoments> moments;
+    // A row that begins at moment m is seen at m, m + 2 and m + 4: near its beginning, its middle and its end.
+    std::array<Glimpse, kMoments + 4> guns;
+    for (size_t i = 0; i < guns.size(); ++i)
+        guns[i] = gunIn(world, dive + shortest + 0.3f + kLater * static_cast<float>(i));
+
     std::vector<std::pair<Plan, size_t>> tries;
     tries.reserve(kMoments * kTries);
     for (size_t m = 0; m < kMoments; ++m) {
+        const Glimpse& gun = guns[m + 2];
         const float later = kLater * static_cast<float>(m);
-        const float swim = (hidden ? kApproachTime : kSwimTime) + later;
-        const float in = dive + swim;
-        moments[m].gun = {{gunIn(world, in + 0.3f), gunIn(world, in + 1.2f), gunIn(world, in + 2.1f)}};
-        const Glimpse& gun = moments[m].gun[1];
-        moments[m].height = leapHeight(gun.gun.y);
-        const float wanted = std::max(near, kReach * (gun.gun.y - 4.0f)); // the gun cannot point steeply down
         const float ahead = std::atan2(gun.car[2].x, gun.car[2].z);
+        const float wanted = std::max(nearest, kReach * (gun.gun.y - 4.0f));
         for (size_t i = 0; i < kTries; ++i) {
             const float side = m_rng.uniform() < 0.5f ? -1.0f : 1.0f;
             const float angle = m_rng.range(0.3f, 1.8f);
@@ -216,16 +212,17 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
             const glm::vec2 sight = heading(ahead + side * angle);
             const glm::vec2 direction = heading(ahead + m_rng.range(-0.9f, 0.9f));
             Plan plan;
-            plan.in = in;
-            plan.way.to = flat(gun.gun) + distance * sight - kToMiddle * direction;
-            plan.way.arrive = kLeapSpeed * direction;
-            plan.way.from = hidden ? plan.way.to - 0.8f * swim * plan.way.arrive + 25.0f * sight : m_way.to + kLeapTime * m_way.arrive;
-            plan.way.leave = hidden ? plan.way.arrive : m_way.arrive;
-            plan.way.time = swim;
+            plan.in = dive + shortest + later;
+            Way& way = plan.way;
+            way.time = shortest + later;
+            way.to = flat(gun.gun) + distance * sight - kToMiddle * direction;
+            way.arrive = kLeapSpeed * direction;
+            way.from = deep ? way.to - 0.8f * way.time * way.arrive + 25.0f * sight : m_way.to + kLeapTime * m_way.arrive;
+            way.leave = deep ? way.arrive : m_way.arrive;
             const float lengthwise = glm::dot(direction, sight); // a leap is seen best from the side
-            const float speed = glm::distance(plan.way.from, plan.way.to) / swim;
+            const float speed = glm::distance(way.from, way.to) / way.time;
             plan.cost = std::abs(distance - wanted) / 8.0f + 4.0f * std::max(angle - 1.35f, 0.0f) + 5.0f * lengthwise * lengthwise
-                + std::max(speed - 30.0f, 0.0f) / 5.0f + 1.2f * later + (hidden && side != m_side ? 2.5f : 0.0f);
+                + std::max(speed - 30.0f, 0.0f) / 5.0f + 1.8f * later + (deep && side != m_side ? 2.5f : 0.0f);
             if (speed < kFastest)
                 tries.emplace_back(plan, m);
         }
@@ -233,7 +230,7 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
     std::sort(tries.begin(), tries.end(), [](const auto& a, const auto& b) { return a.first.cost < b.first.cost; });
 
     Plan best;
-    best.cost = kNever;
+    best.cost = 1000.0f;
     for (const auto& [attempt, m] : tries) {
         if (attempt.cost >= best.cost)
             break;
@@ -247,10 +244,11 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
         if (!open)
             continue;
         Plan plan = attempt;
+        const float height = leapHeight(guns[m + 2].gun.y);
         for (const float share : {0.35f, 0.7f}) {
-            const glm::vec3 target = level(way.to + kToMiddle * direction, share * moments[m].height);
-            for (const Glimpse& glimpse : moments[m].gun)
-                plan.cost += glimpse.sees(target, terrain) ? 0.0f : kOutOfSight;
+            const glm::vec3 target = level(way.to + kToMiddle * direction, share * height);
+            for (const size_t i : {m, m + 2, m + 4})
+                plan.cost += guns[i].sees(target, terrain) ? 0.0f : kOutOfSight;
         }
         if (plan.cost < best.cost)
             best = plan;
@@ -260,7 +258,7 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
 
 void FishSchool::planRow(const World& world, const Terrain& terrain)
 {
-    constexpr float kGood = 3.0f;       // cost of a place that they take at once
+    constexpr float kGood = 5.0f;       // cost of a place that they take at once
     constexpr float kImpatience = 2.5f; // more per second
     const Plan plan = findPlan(world, terrain);
     if (plan.cost > kGood + kImpatience * (m_age - m_lookingSince)) {

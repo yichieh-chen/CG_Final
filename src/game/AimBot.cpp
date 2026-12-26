@@ -29,7 +29,7 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
     }
     for (const FishSchool& school : rules.schools()) {
         for (const FishSchool::Fish& fish : school.fish()) {
-            if (fish.inAir())
+            if (fish.inAir() && fish.timer > 0.5f) // a person waits until they hang in the air
                 consider(fish.motion.position, -1.0f);
         }
     }

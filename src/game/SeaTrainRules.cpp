@@ -29,7 +29,7 @@ constexpr float kRiseDepth = 18.0f;
 constexpr float kTelegraphTime = 1.0f;
 constexpr float kDissolveTime = 1.2f;
 constexpr float kLeaveTime = 1.4f;
-constexpr float kMonsterStay = 24.0f;
+constexpr float kMonsterStay = 16.0f;
 constexpr float kLoseSight = 185.0f;
 constexpr float kInkGravity = 16.0f;
 
@@ -578,7 +578,10 @@ void SeaTrainRules::updateFish(const World& world, const WaterSettings& water, f
 {
     constexpr float kBodyRadius = 1.5f;
     eraseIf(m_schools, [&](FishSchool& school) {
+        const bool there = school.coming();
         school.step(world, water, m_terrain, dt);
+        if (school.coming() && !there)
+            m_events.push_back({Event::Type::SchoolCame, school.stage()});
         for (const FishSchool::Splash& splash : school.splashes())
             m_events.push_back({splash.leaving ? Event::Type::FishLeapt : Event::Type::FishDived, splash.motion.position, splash.motion.velocity});
         for (size_t i = 0; i < school.fish().size(); ++i) {

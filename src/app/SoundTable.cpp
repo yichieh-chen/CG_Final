@@ -19,7 +19,7 @@ constexpr SoundTraits kSounds[] = {
     {synth::trackRepair, G::Interface, -11.0f, 2, 4.0f, 0.0f, 0.0f, 120.0f},
     {synth::win, G::Interface, -13.0f, 1, 20.0f, 0.0f, 0.0f, 100.0f},
     {synth::lose, G::Interface, -13.0f, 1, 20.0f, 0.0f, 0.0f, 100.0f},
-    {synth::thunder, G::Ambience, -6.0f, 2, 4.0f, 0.15f, 1.0f, 200.0f},
+    {synth::thunder, G::Ambience, -5.0f, 2, 4.0f, 0.15f, 1.0f, 200.0f},
     {synth::fishLeap, G::Creatures, -13.0f, 4, 0.8f, 0.10f, 1.0f, 60.0f},
     {synth::inkBomb, G::Creatures, -10.5f, 4, 1.5f, 0.08f, 1.0f, 100.0f},
     {synth::whirlpool, G::Creatures, -11.5f, 2, 3.0f, 0.03f, 0.0f, 100.0f},
@@ -31,8 +31,8 @@ static_assert(sizeof(kSounds) / sizeof(kSounds[0]) == kSoundCount, "one entry pe
 constexpr GroupTraits kGroups[] = {
     //                    gives way to: Music Ambience Train  Gun  Creatures Interface
     {0, 0.4f, 0.04f, {0.0f, 0.0f, 0.0f, 4.0f, 8.0f, 5.0f}}, // Music
-    {2, 0.3f, 1.0f, {5.0f, 0.0f, 0.0f, 7.0f, 9.0f, 6.0f}},  // Ambience
-    {2, 0.0f, 1.0f, {5.0f, 0.0f, 0.0f, 7.0f, 9.0f, 6.0f}},  // Train
+    {2, 0.3f, 1.0f, {6.0f, 0.0f, 0.0f, 8.0f, 10.0f, 7.0f}}, // Ambience
+    {2, 0.0f, 1.0f, {6.0f, 0.0f, 0.0f, 8.0f, 10.0f, 7.0f}}, // Train
     {10, 1.0f, 0.1f, {0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 0.0f}}, // Gun
     {10, 1.0f, 0.2f, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}, // Creatures
     {6, 1.0f, 0.1f, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},  // Interface

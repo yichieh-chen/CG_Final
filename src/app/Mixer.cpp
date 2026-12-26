@@ -194,7 +194,7 @@ void Mixer::mixTrain()
 void Mixer::mixLoop(Loop& loop)
 {
     const float target = std::clamp(loop.level.load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float end = loop.gain + 0.01f * (target - loop.gain);
+    const float end = std::abs(target - loop.gain) < 1e-4f ? target : loop.gain + 0.01f * (target - loop.gain);
     const std::size_t size = loop.buffer.size();
     Ramp ramp(bus(SoundGroup::Ambience).data(), loop.gain, loop.gain, end, end);
     for (int i = 0; i < kBlock; ++i) {
@@ -267,7 +267,7 @@ void Mixer::balance()
             sum += x * x;
         const float size = slider(g) * std::sqrt(sum / static_cast<float>(kBlock));
         const float loud = std::min(size / soundtable::of(static_cast<SoundGroup>(g)).loudAt, 1.0f);
-        m_loud[g] += (loud > m_loud[g] ? attack : release) * (loud - m_loud[g]);
+        m_loud[g] = std::abs(loud - m_loud[g]) < 1e-4f ? loud : m_loud[g] + (loud > m_loud[g] ? attack : release) * (loud - m_loud[g]);
     }
 
     m_block.fill(0.0f);

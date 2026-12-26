@@ -1040,7 +1040,7 @@ void App::updateAudio()
     s.audio.setPaused(paused);
     const bool moving = s.world.train.running && !paused;
     s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
-    const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
+    const float height = glm::clamp(1.0f - view.eye.y / 220.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
     if (s.storm.thunder())

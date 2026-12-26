@@ -139,17 +139,18 @@ Buffer brass(float hz, float length, float brightness)
     Buffer buffer = silence(length + kRelease);
     Phase a;
     Phase b;
-    Phase vibrato;
     b.value = 0.61f;
     OnePole first;
     OnePole second;
     float cutoff = 0.0f;
+    float pitch = hz;
     for (std::size_t i = 0; i < buffer.size(); ++i) {
         const float t = timeOf(i);
         const float env = hold(t, 0.045f, length + kRelease, kRelease + 0.05f);
-        if (i % 32 == 0)
+        if (i % 32 == 0) { // slow enough to be followed in steps
             cutoff = OnePole::coefficient(hz + env * brightness * (0.65f + 0.35f * std::exp(-t / 0.15f)));
-        const float pitch = hz * (1.0f + 0.004f * smooth((t - 0.25f) / 0.3f) * vibrato.sine(5.2f));
+            pitch = hz * (1.0f + 0.004f * smooth((t - 0.25f) / 0.3f) * std::sin(2.0f * kPi * 5.2f * t)); // vibrato
+        }
         const float x = 0.6f * (sawTable().at(a.step(pitch * 0.9985f)) + sawTable().at(b.step(pitch * 1.0015f)));
         buffer[i] = 1.5f * env * second.low(first.low(x, cutoff), cutoff);
     }

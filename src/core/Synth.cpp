@@ -416,6 +416,8 @@ void TrainSound::render(float* mono, int frames)
     const float ease = OnePole::coefficient(2.0f);
     for (int i = 0; i < frames; ++i) {
         m_speed += ease * (m_targetSpeed - m_speed);
+        if (std::abs(m_targetSpeed - m_speed) < 1e-3f)
+            m_speed = m_targetSpeed; // numbers near zero are slow to compute with
         const float effort = std::min(m_speed / 20.0f, 1.0f);
         if (m_speed > kIdleSpeed) {
             m_chuffPhase += chuffsPerSecond(m_speed) / kRate;

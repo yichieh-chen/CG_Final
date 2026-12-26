@@ -228,6 +228,22 @@ void testLimiter()
     CHECK(closeTo(measure(quiet).peak, 0.5f, 0.01f));
 }
 
+// The meter against the reference tone of the standard, and against a sound that is only loud for a moment.
+void testLoudness()
+{
+    synth::Buffer x;
+    for (int i = 0; i < 2 * synth::kSampleRate; ++i) {
+        const float y = 0.1f * std::sin(2.0f * 3.14159265f * 997.0f * static_cast<float>(i % synth::kSampleRate) / kRate);
+        x.push_back(y);
+        x.push_back(y);
+    }
+    CHECK(std::abs(synth::lufs(x, 2, 60.0f) + 20.0f) < 0.1f); // both channels at -20 dBFS
+    CHECK(std::abs(synth::lufs(x, 1) + 20.0f + 3.01f) < 3.5f);
+    std::fill(x.begin() + 19200, x.end(), 0.0f); // 0.2 s remain of 2 s
+    CHECK(std::abs(synth::lufs(x, 2, 0.1f) + 20.0f) < 0.3f);
+    CHECK(std::abs(synth::lufs(x, 2, 60.0f) + 30.0f) < 0.3f);
+}
+
 std::vector<float> pull(Audio& audio, float seconds)
 {
     std::vector<float> x(static_cast<std::size_t>(seconds * kRate) * 2);
@@ -235,15 +251,34 @@ std::vector<float> pull(Audio& audio, float seconds)
     return x;
 }
 
+float decibels(float ratio) { return 20.0f * std::log10(ratio); }
+
+// The same mixer for all tests, because loading takes a second; every test begins in silence.
+Audio& silentMixer()
+{
+    static Audio audio(Audio::Output::Offline);
+    audio.waitUntilLoaded();
+    audio.masterVolume = Audio::kMasterVolume;
+    audio.musicVolume = Audio::kMusicVolume;
+    audio.effectsVolume = Audio::kEffectsVolume;
+    audio.setPaused(false);
+    audio.setListener({0, 0, 0}, {0, 0, -1}, {0, 1, 0});
+    audio.setTrain({0, 0, 0}, 0.0f);
+    audio.setSea(0.0f);
+    audio.setRain(0.0f);
+    audio.setMusic(Audio::Music::None);
+    pull(audio, 10.0f);
+    CHECK(audio.activeVoices() == 0);
+    return audio;
+}
+
 void testMixer()
 {
-    Audio audio(Audio::Output::Offline);
-    audio.waitUntilLoaded();
+    Audio& audio = silentMixer();
     CHECK(audio.available());
     CHECK(measure(pull(audio, 0.5f)).peak == 0.0f);
 
     // Left, right, and quieter with distance.
-    audio.setListener({0, 0, 0}, {0, 0, -1}, {0, 1, 0});
     const auto shot = [&](const glm::vec3& position) {
         audio.playAt(Sound::BossRoar, position);
         const std::vector<float> x = pull(audio, 4.0f);
@@ -266,17 +301,14 @@ void testMixer()
             audio.playAt(static_cast<Sound>(k), {10.0f * static_cast<float>(k), 0, -20});
         audio.setTrain({0, 0, 0}, 60.0f);
         audio.setSea(1.0f);
+        audio.setRain(1.0f);
         audio.setMusic(Audio::Music::Battle);
         peak = std::max(peak, measure(pull(audio, 1.0f / 60.0f)).peak);
         CHECK(audio.activeVoices() <= 40);
     }
     CHECK(peak > 0.5f && peak <= synth::Limiter::kCeiling + 1e-3f);
 
-    audio.setTrain({0, 0, 0}, 0.0f);
-    audio.setSea(0.0f);
-    audio.setMusic(Audio::Music::None);
-    pull(audio, 12.0f);
-    CHECK(audio.activeVoices() == 0);
+    silentMixer();
     CHECK(measure(pull(audio, 1.0f)).peak < 0.001f);
 
     // Stealing fades out: a smooth sound cut short leaves no step.
@@ -290,19 +322,198 @@ void testMixer()
     whistles(6);
     pull(audio, 3.0f);
 
-    // The music keeps its level through a crossfade.
-    audio.setMusic(Audio::Music::Calm);
-    pull(audio, 3.0f);
-    audio.setMusic(Audio::Music::Boss);
-    for (int i = 0; i < 8; ++i)
-        CHECK(measure(pull(audio, 0.5f)).rms > 0.02f);
-
-    // Muting works, and bad input does not get through.
-    audio.masterVolume = 0.0f;
+    // Bad input does not get through.
     audio.setSea(1.0f);
     audio.setListener({0, 0, 0}, {0, 1, 0}, {0, 1, 0});
-    pull(audio, 0.1f);
+    CHECK(std::isfinite(measure(pull(audio, 0.5f)).rms));
+}
+
+// Loudness of what the mixer makes of one request, in LUFS.
+template <class Request>
+float loudnessOf(Request request, float seconds, float window)
+{
+    Audio& audio = silentMixer();
+    request(audio);
+    return synth::lufs(pull(audio, seconds), 2, window);
+}
+
+// What the player must hear is louder than what fills the room, and nothing is far from the others.
+void testBalance()
+{
+    const auto effect = [](Sound sound) {
+        return loudnessOf([sound](Audio& audio) { audio.playAt(sound, {0, 0, -20}); }, 1.5f, 0.1f);
+    };
+    const auto tracks = [](Audio::Music music) {
+        return loudnessOf([music](Audio& audio) { audio.setMusic(music); }, 30.0f, 60.0f);
+    };
+    for (Audio::Music music : {Audio::Music::Calm, Audio::Music::Battle, Audio::Music::Boss}) {
+        const float level = tracks(music);
+        CHECK(level > -22.0f && level < -17.0f);
+    }
+    for (int k = 0; k < static_cast<int>(Sound::Count); ++k) {
+        const float level = effect(static_cast<Sound>(k));
+        CHECK(level > -19.0f && level < -6.5f);
+    }
+    const float gun = effect(Sound::Gunshot);
+    CHECK(gun > -14.5f);
+    for (Sound warning : {Sound::BossRoar, Sound::InkBomb, Sound::Whirlpool, Sound::TrackBreak, Sound::Explosion})
+        CHECK(effect(warning) > gun - 1.5f);
+
+    // The room, as it is under the music.
+    const float sea = loudnessOf([](Audio& audio) { audio.setSea(1.0f); audio.setMusic(Audio::Music::None); }, 14.0f, 60.0f);
+    const float rain = loudnessOf([](Audio& audio) { audio.setRain(1.0f); }, 14.0f, 60.0f);
+    const float wheels = loudnessOf([](Audio& audio) { audio.setTrain({0, 0, -20}, 24.0f); }, 10.0f, 60.0f);
+    CHECK(sea > -23.0f && sea < -16.0f);
+    CHECK(rain > -24.0f && rain < -17.0f);
+    CHECK(wheels > -24.0f && wheels < -17.0f);
+}
+
+// The music makes room for a bang at once and comes back smoothly.
+void testDucking()
+{
+    Audio& audio = silentMixer();
+    audio.setMusic(Audio::Music::Battle);
+    audio.setSea(1.0f);
+    pull(audio, 3.0f);
+    CHECK(audio.groupShare(SoundGroup::Music) == 1.0f);
+    const float room = audio.groupShare(SoundGroup::Ambience); // the sea always gives way to the music
+    CHECK(room < 0.7f);
+
+    audio.playAt(Sound::Explosion, {0, 0, -20});
+    pull(audio, 0.04f);
+    CHECK(audio.groupShare(SoundGroup::Music) < 0.75f && audio.groupShare(SoundGroup::Ambience) < 0.85f * room);
+    CHECK(audio.groupShare(SoundGroup::Gun) == 1.0f);
+    pull(audio, 4.0f);
+    CHECK(audio.groupShare(SoundGroup::Music) > 0.97f && audio.groupShare(SoundGroup::Ambience) > 0.97f * room);
+
+    // Under steady fire the music stays down instead of jumping up between two shots.
+    float lowest = 1.0f;
+    float highest = 0.0f;
+    float before = 1.0f;
+    for (int step = 0; step < 180; ++step) {
+        if (step % 5 == 0)
+            audio.playAt(Sound::Gunshot, {0, 0, -20}, 0.7f);
+        pull(audio, 1.0f / 60.0f);
+        const float share = audio.groupShare(SoundGroup::Music);
+        if (step > 60) {
+            lowest = std::min(lowest, share);
+            highest = std::max(highest, share);
+            CHECK(std::abs(decibels(share / before)) < 0.6f);
+        }
+        before = share;
+    }
+    CHECK(lowest > 0.5f && highest < 0.85f && decibels(highest / lowest) < 1.0f);
+}
+
+// Many equal sounds at the same time are louder than one, but not by much.
+void testCrowds()
+{
+    const auto bangs = [](int count) {
+        return loudnessOf([count](Audio& audio) {
+            for (int i = 0; i < count; ++i)
+                audio.playAt(Sound::Splash, {0, 0, -20});
+        }, 1.5f, 0.1f);
+    };
+    const float one = bangs(1);
+    CHECK(bangs(2) < one + 5.0f);
+    CHECK(bangs(30) < one + 8.0f);
+}
+
+// A pause silences the world and leaves a little music; afterwards every sound goes on where it was.
+void testPause()
+{
+    Audio& audio = silentMixer();
+    audio.playAt(Sound::BossRoar, {0, 0, -20});
+    pull(audio, 0.5f);
+    audio.setPaused(true);
+    pull(audio, 0.2f);
+    CHECK(measure(pull(audio, 5.0f)).peak < 1e-4f);
+    CHECK(audio.activeVoices() == 1);
+    audio.play(Sound::Gunshot); // the settings page lets the player hear the volume
+    CHECK(measure(pull(audio, 0.3f)).peak > 0.1f);
+    audio.setPaused(false);
+    CHECK(measure(pull(audio, 1.0f)).peak > 0.05f);
+    pull(audio, 2.0f);
+    CHECK(audio.activeVoices() == 0);
+
+    audio.setMusic(Audio::Music::Boss);
+    pull(audio, 1.0f);
+    const float playing = synth::lufs(pull(audio, 4.0f), 2, 60.0f);
+    audio.setPaused(true);
+    pull(audio, 0.3f);
+    const float quiet = synth::lufs(pull(audio, 4.0f), 2, 60.0f);
+    CHECK(quiet < playing - 5.0f && quiet > playing - 12.0f);
+
+    // The sliders act at once, also in a pause, each on its own groups.
+    audio.setSea(1.0f);
+    pull(audio, 2.0f);
+    audio.musicVolume = 0.0f;
+    audio.setSea(1.0f);
+    pull(audio, 0.05f);
+    const float sea = measure(pull(audio, 0.5f)).rms;
+    CHECK(sea > 0.002f && sea < 0.03f);
+    audio.effectsVolume = 0.0f;
+    audio.setSea(1.0f);
+    pull(audio, 0.05f);
     CHECK(measure(pull(audio, 0.5f)).peak == 0.0f);
+    audio.effectsVolume = audio.musicVolume = 1.0f;
+    audio.masterVolume = 0.0f;
+    audio.setSea(1.0f);
+    pull(audio, 0.05f);
+    CHECK(measure(pull(audio, 0.5f)).peak == 0.0f);
+}
+
+// A new section begins with its first beat, exactly on a beat of the old one, and the level never drops.
+void testSections()
+{
+    struct Section {
+        Audio::Music name;
+        synth::Music music;
+        float beat; // seconds
+    };
+    const Section sections[] = {{Audio::Music::Calm, synth::calmMusic(), 0.75f}, {Audio::Music::Battle, synth::battleMusic(), 0.4f}, {Audio::Music::Boss, synth::bossMusic(), 0.6f}};
+    for (const Section& section : sections)
+        CHECK(closeTo(static_cast<float>(section.music.beat), section.beat * kRate, 1e-4f));
+    for (int k = 0; k < 3; ++k) {
+        const Section& from = sections[k];
+        const Section& to = sections[(k + 1) % 3];
+        Audio& audio = silentMixer();
+        constexpr float kPlayed = 4.23f; // not on a beat
+        audio.setMusic(from.name);
+        pull(audio, kPlayed);
+        audio.setMusic(to.name);
+        const std::vector<float> x = pull(audio, 3.0f);
+        for (std::size_t start = 0; start + 24000 < x.size(); start += 24000) // a quarter of a second each
+            CHECK(measure(std::vector<float>(x.begin() + static_cast<std::ptrdiff_t>(start), x.begin() + static_cast<std::ptrdiff_t>(start + 24000))).rms > 0.02f);
+
+        // Where does the beginning of the new track fit best?
+        constexpr int kLength = 14400;
+        int best = 0;
+        double strongest = 0.0;
+        for (int at = 0; at < synth::kSampleRate; at += 8) {
+            double match = 0.0;
+            for (int i = 0; i < kLength; i += 3)
+                match += static_cast<double>(x[static_cast<std::size_t>(2 * (at + i))]) * to.music.samples[static_cast<std::size_t>(2 * i)];
+            if (match > strongest) {
+                strongest = match;
+                best = at;
+            }
+        }
+        const float since = kPlayed + static_cast<float>(best) / kRate; // of the old track
+        const float off = since / from.beat - std::round(since / from.beat);
+        CHECK(std::abs(off * from.beat) < 0.006f);
+        CHECK(static_cast<float>(best) / kRate <= from.beat + 0.006f);
+    }
+
+    // After a fanfare the music comes back by itself.
+    Audio& audio = silentMixer();
+    audio.setMusic(Audio::Music::Boss);
+    pull(audio, 2.0f);
+    audio.setMusic(Audio::Music::Calm);
+    audio.play(Sound::Win);
+    pull(audio, 4.5f);
+    CHECK(measure(pull(audio, 0.7f)).rms > 0.01f);
+    CHECK(measure(pull(audio, 3.0f)).rms > 0.03f);
 }
 
 void testDevices()
@@ -345,7 +556,13 @@ int main()
     testThunder();
     testTrain();
     testLimiter();
+    testLoudness();
     testMixer();
+    testBalance();
+    testDucking();
+    testCrowds();
+    testPause();
+    testSections();
     testDevices();
     return 0;
 }

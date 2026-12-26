@@ -30,9 +30,12 @@ public:
     Audio(const Audio&) = delete;
     Audio& operator=(const Audio&) = delete;
 
-    float masterVolume = 0.8f;
-    float musicVolume = 0.5f;
-    float effectsVolume = 1.0f; // everything but the music
+    static constexpr float kMasterVolume = 0.8f; // where the sliders are when nobody has touched them
+    static constexpr float kMusicVolume = 0.5f;
+    static constexpr float kEffectsVolume = 1.0f;
+    float masterVolume = kMasterVolume;
+    float musicVolume = kMusicVolume;
+    float effectsVolume = kEffectsVolume; // everything but the music
     bool muted = false; // drops new sounds, for time that is skipped
 
     void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);

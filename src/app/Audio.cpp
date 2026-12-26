@@ -94,6 +94,18 @@ struct Audio::Impl {
     {
         if (output != Output::Offline && !openDevice())
             return;
+        std::thread title([this] { compose(0); }); // heard first
+        makeEffects();
+        if (output == Output::Offline || (!quit && ma_device_start(&device) == MA_SUCCESS)) {
+            ready.store(true, std::memory_order_release);
+            for (std::size_t k = 1; k < kTrackCount && !quit; ++k)
+                compose(k);
+        }
+        title.join();
+    }
+
+    void makeEffects()
+    {
         for (std::size_t i = 0; i < kSoundCount; ++i) {
             const soundtable::SoundTraits& traits = soundtable::of(static_cast<Sound>(i));
             mixer.sounds[i] = traits.make();
@@ -103,17 +115,15 @@ struct Audio::Impl {
         setLevel(mixer.sea.buffer, soundtable::kSeaLevel);
         mixer.rain.buffer = synth::rain();
         setLevel(mixer.rain.buffer, soundtable::kRainLevel);
-        if (output != Output::Offline && (quit || ma_device_start(&device) != MA_SUCCESS))
-            return;
-        ready.store(true, std::memory_order_release);
+    }
 
-        synth::Music (*const compose[])() = {synth::calmMusic, synth::battleMusic, synth::bossMusic};
-        for (std::size_t k = 0; k < kTrackCount && !quit; ++k) {
-            Mixer::Track& track = mixer.tracks[k];
-            track.music = compose[k]();
-            track.gain = fromDecibels(soundtable::kMusicLevels[k] - track.music.loudness);
-            track.ready.store(true, std::memory_order_release);
-        }
+    void compose(std::size_t k)
+    {
+        synth::Music (*const kPieces[kTrackCount])() = {synth::calmMusic, synth::battleMusic, synth::bossMusic};
+        Mixer::Track& track = mixer.tracks[k];
+        track.music = kPieces[k]();
+        track.gain = fromDecibels(soundtable::kMusicLevels[k] - track.music.loudness);
+        track.ready.store(true, std::memory_order_release);
     }
 
     void setVolumes(const Audio& audio)

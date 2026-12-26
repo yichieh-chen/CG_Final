@@ -157,7 +157,7 @@ void testCourse()
     std::vector<int> phases;
     State last = State::Inactive;
     float telegraph = 0.0f;
-    int spat = 0;
+    int spat = 0; // in salvos; a few more fly at a train that the whirlpool holds
     for (int step = 0; step < 60 * 200 && boss.state() != State::Dying; ++step) {
         world.time += kDt;
         world.train.update(world.track, kDt);
@@ -166,8 +166,8 @@ void testCourse()
         for (const InkBombs::Event& event : events.bombs) {
             if (event.type != Type::Spat)
                 continue;
-            ++spat;
-            CHECK(boss.state() == State::Strike && boss.attack() == Attack::Bombs);
+            spat += boss.attack() == Attack::Bombs;
+            CHECK(boss.state() == State::Strike && (boss.attack() == Attack::Bombs || boss.vortex().heldFor() > 0.0f));
             CHECK(glm::distance(event.position, boss.mouth()) < 6.0f);
         }
         if (boss.weakSpotsOpen())

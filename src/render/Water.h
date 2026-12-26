@@ -35,9 +35,14 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
 // A vortex in the surface; there is at most one.
 struct Whirlpool {
     glm::vec2 center{0.0f};
-    float radius = 20.0f;
-    float strength = 0.0f; // 0 = none, 1 = fully open
+    float radius = 17.0f;
+    float strength = 0.0f; // 0 = none, 1 = fully open; in between it is smaller and less deep
     float turn = 0.0f;     // radians that it has turned so far
+    float glow = 0.0f;     // light of its heart on the water around it, 0..1
+
+    float rim() const { return radius * (0.45f + 0.55f * strength); }
+    // What it adds to the surface, shared with the GPU like the swell.
+    float height(const glm::vec2& xz) const;
 };
 
 class Water {

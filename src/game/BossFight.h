@@ -23,6 +23,8 @@ public:
     struct StepResult {
         bool trainFell = false;     // the train ran into the gap; the boss puts it back before the gap
         bool trackRepaired = false; // by the player, this step
+        bool newPhase = false;      // it has become angrier
+        bool tornLoose = false;     // the train, from the whirlpool
         bool defeated = false;      // the dissolve animation has finished
         std::vector<glm::vec3> bombHits; // where bombs hit the train
     };
@@ -47,6 +49,7 @@ private:
     void playEvents(GameContext& context, const BossLogic::Events& events);
     void emitWave(GameContext& context);
     void emitUpheaval(GameContext& context, float dt);
+    void enrage(GameContext& context);
     void aimTentacles(const World& world);
     void moveTentacles(GameContext& context, float dt);
     // Lets a front arm rear up over its place on the rails, come down on it and let go.

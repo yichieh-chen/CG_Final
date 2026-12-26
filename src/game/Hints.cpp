@@ -23,7 +23,7 @@ const Hints::Lesson& Hints::lesson(Kind kind)
 {
     static constexpr Lesson kLessons[] = {
         {"[DRAG] DRAG THE GLOWING POINT BACK", Ring::Point, 40.0f},
-        {"[MOUSE] SHOOT ITS HEART OR [SHIFT] DASH", Ring::None, 15.0f},
+        {"[MOUSE] SHOOT ITS HEART OR [SHIFT] DASH", Ring::Heart, 15.0f},
         {"[MOUSE] SHOOT THE BOMBS", Ring::Danger, 15.0f},
         {"[MOUSE] SHOOT WHILE ITS EYES GLOW", Ring::WeakSpot, 20.0f},
         {"[MOUSE] SHOOT THE FLYING INK", Ring::Danger, 15.0f},

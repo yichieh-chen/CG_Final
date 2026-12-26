@@ -12,6 +12,7 @@ uniform mat4 uView;
 uniform mat4 uProjection;
 uniform vec4 uClipPlane;
 uniform bool uSway; // the wind moves this model
+uniform float uRage; // of the boss, 0..2
 
 out vec3 vWorldPosition;
 out vec3 vSway;          // as far as it has moved this point
@@ -38,7 +39,9 @@ void main()
         vLocalNormal = transpose(vLocalToWorld) * normal;
     }
     vWorldPosition = world.xyz;
-    vColor = vec4(aColor, 1.0) * aTint;
+    // Its blue skin turns violet and then red; the other colours stay.
+    vec3 rage = mix(min(uRage, 1.0) * vec3(0.50, -0.42, 0.25), vec3(1.45, -0.52, -0.85), max(uRage - 1.0, 0.0));
+    vColor = vec4(aColor + max(aColor.b - aColor.r, 0.0) * rage, 1.0) * aTint;
     vUv = aUv;
     vFacing = sign(determinant(mat3(uView)) * determinant(vLocalToWorld));
     gl_ClipDistance[0] = dot(uClipPlane, world);

@@ -149,6 +149,9 @@ Round play(const std::string& track, Difficulty difficulty, std::uint32_t seed, 
             };
             for (const InkBombs::Bomb& bomb : boss.bombs().flying())
                 link.threats.push_back(bomb.motion);
+            if (boss.vortex().beating())
+                link.heart = boss.vortex().heart();
+            link.heldFor = boss.vortex().heldFor();
             link.holdFire = boss.capturingMouse();
             link.dying = boss.healthFraction() <= 0.0f;
             link.weak = !boss.trackBroken() && boss.hint();

@@ -4,6 +4,7 @@
 #include "game/BombView.h"
 #include "game/InkDrops.h"
 #include "game/Turret.h"
+#include "game/VortexView.h"
 #include "render/ParticleSystem.h"
 #include "render/Water.h"
 #include "render/WaterSim.h"
@@ -36,8 +37,7 @@ const glm::vec4 kPointGlow(3.4f, 1.9f, 0.25f, 1.0f);
 const glm::vec4 kTargetGlow(0.25f, 1.9f, 1.7f, 1.0f);
 const glm::vec4 kWeakGlow(3.2f, 0.75f, 0.12f, 1.0f);
 constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
-// The skin and the eyes in the three phases.
-const std::array<glm::vec3, 3> kSkinTint{{{1.0f, 1.0f, 1.0f}, {1.25f, 0.76f, 0.92f}, {1.6f, 0.48f, 0.74f}}};
+// The eyes in the three phases. World::bossRage colours the skin.
 const std::array<glm::vec3, 3> kEyeTint{{{1.0f, 1.0f, 1.0f}, {1.15f, 0.62f, 0.50f}, {1.35f, 0.30f, 0.30f}}};
 
 glm::vec2 flat(const glm::vec3& v)
@@ -117,11 +117,15 @@ void BossFight::stop(GameContext& context)
         return;
     m_logic.stop(context.world);
     m_tentacles.clear();
+    vortexview::clear(context);
     World& world = context.world;
     world.dynamicMeshes.clear();
-    world.props.erase(std::remove_if(world.props.begin(), world.props.end(),
-                                     [](const Prop& p) { return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || p.model == ModelId::Marker; }),
-                      world.props.end());
+    world.bossRage = 0.0f;
+    const auto mine = [](const Prop& p) {
+        return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || (p.model >= ModelId::VortexHeart && p.model <= ModelId::Lifebuoy)
+            || p.model == ModelId::Marker;
+    };
+    world.props.erase(std::remove_if(world.props.begin(), world.props.end(), mine), world.props.end());
 }
 
 BossFight::StepResult BossFight::update(GameContext& context, const GameInput& input, float dt)
@@ -136,6 +140,8 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
     StepResult result;
     result.trainFell = events.trainFell;
     result.trackRepaired = events.trackRepaired;
+    result.newPhase = events.newPhase;
+    result.tornLoose = events.whirlpool.torn;
     result.defeated = events.finished;
     for (const InkBombs::Event& bomb : events.bombs) {
         if (bomb.type == InkBombs::Event::Type::HitTrain)
@@ -151,8 +157,10 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
 
     m_flash = std::max(m_flash - 5.0f * dt, 0.0f);
     m_hurtSoundIn -= dt;
-    m_face.update(m_logic, events, Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body), dt);
+    const glm::vec3 gun = Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body);
+    m_face.update(m_logic, events, gun, dt);
     m_eyesOpen = m_face.eyesOpen();
+    world.bossRage = m_face.anger();
     moveTentacles(context, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
@@ -164,6 +172,7 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
     }
     bombview::emitTrails(context, m_logic.bombs(), dt);
+    vortexview::show(context, m_logic.vortex(), gun, dt);
     addHead(world);
     bombview::addTargetRings(context, m_logic.bombs());
     if (m_logic.trackBroken())
@@ -180,6 +189,8 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
 
     if (events.roar)
         audio.playAt(Sound::BossRoar, home);
+    if (events.newPhase)
+        enrage(context);
     if (events.dived)
         audio.playAt(Sound::Splash, home, 1.5f);
     if (events.slam || events.trackBroken)
@@ -230,7 +241,27 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
     }
     if (events.died)
         audio.playAt(Sound::MonsterDown, home, 1.5f);
+    if (m_logic.state() == State::Telegraph && m_logic.stateTime() == 0.0f && m_logic.attack() == BossLogic::Attack::Whirlpool)
+        audio.playAt(Sound::Whirlpool, onWater(m_logic.vortex().place().center));
     bombview::playEvents(context, events.bombs);
+    vortexview::playEvents(context, m_logic.vortex(), events.whirlpool);
+}
+
+// A new phase: the sea jumps up around it, and sparks fly off the skin while that changes its colour.
+void BossFight::enrage(GameContext& context)
+{
+    const glm::vec3& home = m_logic.home();
+    m_flash = 1.0f;
+    context.world.flock.scare(home, 90.0f);
+    ringOfDrops(context.water, home, 20.0f, 16, 6.0f, 2.5f);
+    constexpr int kSpouts = 14;
+    for (int i = 0; i < kSpouts; ++i) {
+        const float a = kTwoPi * static_cast<float>(i) / kSpouts;
+        context.particles.splash(home + 21.0f * glm::vec3(std::sin(a), 0.0f, std::cos(a)), 3.0f);
+    }
+    const glm::mat4 head = m_logic.headTransform();
+    for (const glm::vec3& p : {glm::vec3(0.0f, 33.0f, -2.0f), glm::vec3(9.0f, 24.0f, 6.0f), glm::vec3(-9.0f, 24.0f, 6.0f)})
+        context.particles.shatter(transformed(head, p), 6.0f, 34, kFin * 2.0f);
 }
 
 // Foam where the sea is stirred up; pixels that break off while the boss dissolves.
@@ -399,7 +430,8 @@ void BossFight::moveTentacles(GameContext& context, float dt)
 {
     const State state = m_logic.state();
     const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
-    if (state == State::Telegraph || state == State::Strike)
+    const bool whirlpool = m_logic.attack() == BossLogic::Attack::Whirlpool;
+    if (state == State::Telegraph || (state == State::Strike && !whirlpool))
         context.world.weather.holdLightning(0.3f); // the arms and the mouth must be seen
     if (state != State::Telegraph)
         m_aimed = false;
@@ -408,7 +440,6 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         aimTentacles(context.world);
     }
     const glm::vec2 toTarget = m_logic.wave().direction;
-    const glm::vec3 skin(heated(kSkinTint, m_face.anger()));
     for (size_t i = 0; i < m_tentacles.size(); ++i) {
         const bool front = i < kFrontTentacles;
         float direction = m_logic.yaw() + kTentacleSpread[i];
@@ -455,13 +486,16 @@ void BossFight::moveTentacles(GameContext& context, float dt)
             break;
         default: break;
         }
+        if (whirlpool && (state == State::Telegraph || state == State::Strike)) { // the arms stir the sea
+            const float turn = 2.6f * m_logic.stateTime() + 1.1f * static_cast<float>(i);
+            direction += 0.4f * std::sin(turn);
+            pose = {1.0f, 0.45f + 0.22f * std::cos(turn), 0.95f, 0.8f, 0.15f};
+            rate = 4.5f;
+        }
         if (front)
             updateStrike(context, i, dt, pose, direction, rate);
         m_tentacles[i].update(pose, direction, rate, dt);
-        MeshData mesh = m_tentacles[i].mesh();
-        for (Vertex& v : mesh.vertices)
-            v.color *= skin;
-        context.world.dynamicMeshes.push_back(std::move(mesh));
+        context.world.dynamicMeshes.push_back(m_tentacles[i].mesh());
     }
 }
 
@@ -469,7 +503,7 @@ void BossFight::addHead(World& world)
 {
     const glm::mat4 head = m_logic.headTransform();
     const float dissolve = m_logic.state() == State::Dying ? glm::smoothstep(0.08f, 0.85f, m_logic.stateProgress()) : 0.0f;
-    const glm::vec4 skin = heated(kSkinTint, m_face.anger()) * glm::vec4(glm::vec3(1.0f + 2.5f * m_flash), 1.0f);
+    const glm::vec4 skin(glm::vec3(1.0f + 2.5f * m_flash), 1.0f);
     const models::BossParts parts = models::bossParts(m_face.pose());
     add(world, ModelId::BossHead, head, skin, false, dissolve);
     add(world, ModelId::BossJaw, head * parts.jaw, skin, false, dissolve);
@@ -547,6 +581,12 @@ int BossFight::hit(GameContext& context, const glm::vec3& position, float radius
         context.particles.explosion(position, 2.3f);
         context.audio.playAt(Sound::Explosion, position, 0.6f);
         return 100;
+    case BossLogic::Hit::Heart:
+        vortexview::hurt(context, position);
+        return 10;
+    case BossLogic::Hit::HeartBurst:
+        vortexview::burst(context, m_logic.vortex());
+        return 500;
     case BossLogic::Hit::Body:
     case BossLogic::Hit::WeakSpot:
         break;

@@ -11,6 +11,7 @@
 #include "game/InkDrops.h"
 #include "game/SeaTrainMode.h"
 #include "game/Terrain.h"
+#include "game/VortexView.h"
 #include "gfx/Framebuffer.h"
 #include "render/GpuTimer.h"
 #include "render/LightBeam.h"
@@ -105,6 +106,7 @@ struct App::Scene {
     InkBombs shownBombs;
     int bombsToShow = 0;
     float nextBombIn = 0.0f;
+    Vortex shownVortex;
     GpuTimer gpuTimer;
     DynamicResolution resolution;
 
@@ -133,6 +135,7 @@ public:
         m_scene.particles.clear();
         m_scene.water.calm();
         m_scene.showcase.mend();
+        m_app.stopWhirlpoolShow();
         m_app.m_steamTimer = 0.0f;
     }
     void setQuality(Quality quality) override { m_app.m_quality = quality; }
@@ -749,6 +752,7 @@ void App::setPlaying(bool playing)
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
+        stopWhirlpoolShow();
         m_editCamera = m_camera;
         m_chaseView = !m_options.camera;
         m_scene->game.enter(context);
@@ -1146,6 +1150,7 @@ void App::updateEditMode(float dt)
     m_scene->particles.update(dt);
     m_scene->showcase.update(dt, m_scene->particles);
     updateBombShow(dt);
+    updateWhirlpoolShow(dt);
     emitSteam(dt);
 }
 
@@ -1153,7 +1158,9 @@ void App::updateBoats(float dt)
 {
     Scene& s = *m_scene;
     s.world.boats.update(s.world, [&s](const glm::vec2& p) { return s.terrain.height(p.x, p.y); },
-                         [&s](const glm::vec2& p) { return sineWaveHeight(s.water.settings, p, s.world.time) + s.water.bigWaveHeight(p); }, dt);
+                         [&s](const glm::vec2& p) {
+                             return sineWaveHeight(s.water.settings, p, s.world.time) + s.water.bigWaveHeight(p) + s.water.whirlpool.height(p);
+                         }, dt);
 }
 
 void App::updatePlayMode(float dt)
@@ -1208,6 +1215,34 @@ void App::updateBombShow(float dt)
     ink::addBombs(s.world.ink, s.shownBombs);
 }
 
+// The attack of the last phase, on open water and without a train to hold.
+void App::showWhirlpool()
+{
+    m_scene->showcase.settings.visible = false; // it would stand in the middle
+    m_scene->shownVortex.stir({{Showcase::kCenter.x, Showcase::kCenter.z}, 5.0f}, 1);
+    lookAt(Showcase::kCenter, 0.12f, 0.45f, 58.0f);
+}
+
+void App::stopWhirlpoolShow()
+{
+    GameContext context = gameContext();
+    m_scene->shownVortex = {};
+    vortexview::clear(context);
+}
+
+void App::updateWhirlpoolShow(float dt)
+{
+    constexpr float kBurstAfter = 7.0f; // as if somebody had shot at the heart
+    Vortex& vortex = m_scene->shownVortex;
+    if (!vortex.there())
+        return;
+    GameContext context = gameContext();
+    vortexview::playEvents(context, vortex, vortex.advance(dt));
+    if (vortex.age() > kBurstAfter && vortex.hit(vortex.heart(), 0.0f) == Vortex::Hit::Burst)
+        vortexview::burst(context, vortex);
+    vortexview::show(context, vortex, m_camera.view(1.0f).eye, dt);
+}
+
 void App::emitSteam(float dt)
 {
     const World& world = m_scene->world;
@@ -1233,6 +1268,9 @@ void App::updateAudio()
     const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
     s.audio.setRain(height * s.world.weather.rainfall());
+    const Whirlpool& whirlpool = s.water.whirlpool;
+    const float away = glm::distance(view.eye, glm::vec3(whirlpool.center.x, 0.0f, whirlpool.center.y));
+    s.audio.setWhirlpool(m_playing && s.game.paused() ? 0.0f : whirlpool.strength * std::min(100.0f / (away + 1.0f), 1.0f));
     if (s.storm.thunder())
         s.audio.playAt(Sound::Thunder, *s.storm.thunder(), 1.4f); // its rolling has to pass the music
 }
@@ -1433,6 +1471,8 @@ void App::drawUi()
             frameTrack();
         if (targets.showBombs)
             showBombs();
+        if (targets.showWhirlpool)
+            showWhirlpool();
         if (targets.lookAtShowcase)
             lookAtShowcase();
         if (targets.lookAtDeviation)

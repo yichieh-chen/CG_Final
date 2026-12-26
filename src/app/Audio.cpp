@@ -143,6 +143,7 @@ public:
     std::array<synth::Buffer, kSoundCount> sounds;
     Loop sea;
     Loop rain;
+    Loop whirl;
     std::array<synth::Music, kTrackCount> tracks;
     synth::TrainSound train;
     std::array<std::atomic<bool>, kTrackCount> trackReady{};
@@ -351,6 +352,7 @@ private:
         mixTrain();
         mixLoop(sea);
         mixLoop(rain);
+        mixLoop(whirl);
         scaleBlock(m_effects, effectsVolume);
         mixMusic();
         scaleBlock(m_master, masterVolume);
@@ -453,6 +455,7 @@ struct Audio::Impl {
             mixer.sounds[i] = kTraits[i].make();
         mixer.sea.buffer = synth::sea();
         mixer.rain.buffer = synth::rain();
+        mixer.whirl.buffer = synth::whirl();
         if (output != Output::Offline && (quit || ma_device_start(&device) != MA_SUCCESS))
             return;
         ready.store(true, std::memory_order_release);
@@ -543,6 +546,11 @@ void Audio::setSea(float level)
 void Audio::setRain(float level)
 {
     m_impl->mixer.rain.level.store(level, std::memory_order_relaxed);
+}
+
+void Audio::setWhirlpool(float level)
+{
+    m_impl->mixer.whirl.level.store(level, std::memory_order_relaxed);
 }
 
 void Audio::setMusic(Music music)

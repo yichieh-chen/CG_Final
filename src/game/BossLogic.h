@@ -4,6 +4,7 @@
 #include "core/Rng.h"
 #include "game/GameMode.h"
 #include "game/InkBombs.h"
+#include "game/Vortex.h"
 #include "world/World.h"
 
 #include <optional>
@@ -14,7 +15,7 @@
 class BossLogic {
 public:
     enum class State { Inactive, Rising, Idle, Telegraph, Strike, Recover, Diving, Dying };
-    enum class Attack { Wave, Bombs }; // in the first phase only the wave
+    enum class Attack { Wave, Bombs, Whirlpool }; // each phase brings a new one
 
     static constexpr float kGapLength = 24.0f;
     static constexpr float kFairSeconds = 8.0f; // the train never needs less time to reach a new gap
@@ -31,6 +32,7 @@ public:
         bool died = false;
         bool finished = false;      // the fight is over; nothing more will happen
         std::vector<InkBombs::Event> bombs;
+        Vortex::Events whirlpool;
     };
 
     struct Wave {
@@ -41,7 +43,7 @@ public:
         float reach = 0.0f; // distance from the origin to the point it will break
     };
 
-    enum class Hit { Miss, Body, WeakSpot, Bomb, BombBurst };
+    enum class Hit { Miss, Body, WeakSpot, Bomb, BombBurst, Heart, HeartBurst };
 
     void start(World& world, float health = 24.0f); // health: damage on the weak spots
     void stop(World& world); // gives back the track that existed at start()
@@ -68,6 +70,7 @@ public:
 
     const Wave& wave() const { return m_wave; }
     const InkBombs& bombs() const { return m_bombs; }
+    const Vortex& vortex() const { return m_vortex; }
     bool trackBroken() const { return m_break.active; }
     const glm::vec3& brokenPoint() const { return m_break.point; }
     const glm::vec3& repairTarget() const { return m_break.original.position; }
@@ -106,6 +109,7 @@ private:
         float up = 0.0f;
         float rest = 0.0f;
         float end = 0.0f;
+        float held = 0.0f; // just before the rest a whirlpool holds the train for so long
     };
 
     struct Glimpse {
@@ -130,8 +134,11 @@ private:
     void enterState(State state);
     float telegraphTime() const;
     float strikeTime() const;
-    Attack nextAttack() const;
+    Attack nextAttack() const { return m_next; }
+    void planNext();
+    bool canAttack(const World& world, float dt); // the next attack has a place; otherwise it plans another one in the end
     void announce(const World& world);
+    void holdTrain(const World& world); // while the whirlpool is there
     void beginRest(float open);
     void moveHead(const World& world, float swell, float dt);
     void launchWave(const World& world);
@@ -146,6 +153,8 @@ private:
     State m_state = State::Inactive;
     float m_stateTime = 0.0f;
     Attack m_attack = Attack::Wave;
+    Attack m_before = Attack::Wave; // the attack before that one
+    Attack m_next = Attack::Wave;
     int m_phase = 0;
     int m_attacks = 0; // in this phase
     bool m_phaseLost = false; // the next one begins with the next step
@@ -177,6 +186,11 @@ private:
     Wave m_wave;
     InkBombs m_bombs;
     float m_recoil = 0.0f;
+    Vortex m_vortex;
+    std::optional<Vortex::Place> m_vortexPlace; // for the next one
+    float m_searchFor = 0.0f; // seconds that it has looked for one
+    float m_searchIn = 0.0f;
+    int m_thrown = 0; // bombs at the train that the whirlpool holds
     int m_target = 0;
     int m_lastTarget = -1;
     Break m_break;

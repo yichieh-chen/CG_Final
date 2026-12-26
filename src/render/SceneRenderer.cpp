@@ -569,6 +569,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
         }
         s.set("uMaterial", static_cast<int>(item.material));
         s.set("uDissolve", item.dissolve);
+        s.set("uRage", item.rage);
         s.set("uSway", item.sways ? 1 : 0);
         s.set("uCrown", item.crown);
         s.set("uAim", item.seeThrough && mainView ? frame.aim : glm::vec3(0.0f));

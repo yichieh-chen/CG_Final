@@ -4,14 +4,27 @@ namespace synth {
 namespace {
 
 // A drop closes a bubble of air in the water, which rings higher and higher while it gets smaller.
+// What does not fit at the end continues at the start, as in a loop.
 void addBubble(Buffer& buffer, float start, float hz, float length, float gain)
 {
     const std::size_t first = static_cast<std::size_t>(toFrames(start));
-    const std::size_t end = std::min(buffer.size(), first + static_cast<std::size_t>(toFrames(length)));
     Phase phase;
-    for (std::size_t i = first; i < end; ++i) {
-        const float t = timeOf(i - first);
-        buffer[i] += gain * hold(t, 0.003f, length, 0.6f * length) * phase.sine(hz * (1.0f + 9.0f * t));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(toFrames(length)); ++i) {
+        const float t = timeOf(i);
+        buffer[(first + i) % buffer.size()] += gain * hold(t, 0.003f, length, 0.6f * length) * phase.sine(hz * (1.0f + 9.0f * t));
+    }
+}
+
+// Air that is sucked under comes up again in a string of bubbles, each a little higher than the last.
+void addGulp(Buffer& buffer, Rng& rng, float start, float gain)
+{
+    float hz = rng.range(130.0f, 330.0f);
+    const int count = 3 + static_cast<int>(rng.uniform() * 5.0f);
+    for (int i = 0; i < count; ++i) {
+        const float length = rng.range(0.07f, 0.13f);
+        addBubble(buffer, start, hz, length, gain * rng.range(0.6f, 1.0f));
+        start += rng.range(0.05f, 0.09f);
+        hz *= rng.range(1.02f, 1.16f);
     }
 }
 
@@ -77,9 +90,54 @@ Buffer inkBomb()
     return buffer;
 }
 
+// The sea caves in: a roar that sinks into the depth while it turns faster and faster, with gulps of air.
 Buffer whirlpool()
 {
-    return splash();
+    constexpr float kLength = 3.0f;
+    Buffer buffer = silence(kLength);
+    Rng rng(43);
+    Filter rush;
+    Filter hollow;
+    Filter depth;
+    Phase turn;
+    Phase moan;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float t = timeOf(i);
+        const float x = noise(rng);
+        const float gust = turn.sine(1.4f + 0.9f * t);
+        const float hz = (240.0f + 1500.0f * std::exp(-t / 0.7f)) * (1.0f + 0.22f * gust);
+        const float swell = smooth(t / 0.9f) * smooth((kLength - t) / 1.4f);
+        buffer[i] = swell * ((1.0f + 0.35f * gust) * rush.step(x, hz, 1.3f).band + 0.8f * hollow.step(x, 0.4f * hz, 4.0f).band
+                             + 1.6f * depth.step(x, 90.0f, 0.8f).low + 0.22f * moan.sine(74.0f - 9.0f * t + 4.0f * gust));
+    }
+    for (int i = 0; i < 7; ++i)
+        addGulp(buffer, rng, 0.5f + 0.24f * static_cast<float>(i), 0.35f - 0.03f * static_cast<float>(i));
+    finish(buffer, 0.15f);
+    return buffer;
+}
+
+// It turns as long as it is open: the arms pass one after the other, the throat hums, and it gurgles.
+Buffer whirl()
+{
+    constexpr float kLength = 8.0f;
+    Buffer buffer = silence(kLength + 1.0f);
+    Rng rng(44);
+    Filter rush;
+    Filter hollow;
+    Filter depth;
+    for (std::size_t i = 0; i < buffer.size(); ++i) {
+        const float turn = 2.0f * kPi * timeOf(i) / kLength; // whole cycles per loop
+        const float arm = std::sin(9.0f * turn);
+        const float slow = std::sin(2.0f * turn + 1.0f);
+        const float x = noise(rng);
+        buffer[i] = (0.75f + 0.25f * arm) * rush.step(x, 430.0f + 150.0f * arm + 60.0f * slow, 1.1f).band
+            + (0.9f - 0.3f * arm) * hollow.step(x, 165.0f + 30.0f * slow, 5.0f).band + 1.3f * depth.step(x, 80.0f, 0.8f).low;
+    }
+    foldLoop(buffer, static_cast<std::size_t>(toFrames(kLength)));
+    for (int i = 0; i < 20; ++i)
+        addGulp(buffer, rng, kLength * (static_cast<float>(i) + 0.7f * rng.uniform()) / 20.0f, rng.range(0.12f, 0.35f));
+    setLoudness(buffer, 0.085f);
+    return buffer;
 }
 
 Buffer powerUp()

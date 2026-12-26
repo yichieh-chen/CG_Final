@@ -34,6 +34,7 @@ const models::BossPose kGrim = look(0.10f, 0.36f, -0.80f, 0.42f, -0.2f, 1.0f);
 const models::BossPose kThreat = look(0.20f, 0.62f, -0.90f, 0.55f, -0.1f, 0.7f);
 const models::BossPose kRoar = look(0.62f, 1.00f, -1.00f, 0.50f, 0.3f, 0.6f);
 const models::BossPose kSpit = look(0.58f, 0.45f, -0.60f, 0.60f, -0.4f, 0.5f);
+const models::BossPose kStir = look(0.34f, 0.30f, -0.42f, 0.62f, 0.5f, 0.6f); // it has something in mind
 const models::BossPose kBite = look(0.0f, 0.28f, -0.55f, 0.60f, -0.5f, 0.7f);
 const models::BossPose kDazed = look(0.50f, 1.25f, -1.10f, -0.25f, 1.0f, 2.6f);
 const models::BossPose kFading = look(0.45f, -0.05f, -0.30f, -0.45f, 0.4f, 1.8f);
@@ -45,10 +46,15 @@ const models::BossPose& mood(const BossLogic& boss)
     case State::Inactive: return kAsleep;
     case State::Rising: return progress < 0.3f ? kAsleep : kThreat;
     case State::Diving: return progress < 0.5f ? kBite : kAsleep;
-    case State::Telegraph: return boss.attack() == BossLogic::Attack::Bombs ? kSpit : kThreat; // the mouth fills with ink
-    case State::Strike:
+    case State::Telegraph:
         if (boss.attack() == BossLogic::Attack::Bombs)
+            return kSpit; // the mouth fills with ink
+        return boss.attack() == BossLogic::Attack::Whirlpool ? kStir : kThreat;
+    case State::Strike:
+        if (boss.attack() == BossLogic::Attack::Bombs || boss.recoil() > 0.0f)
             return kSpit;
+        if (boss.attack() == BossLogic::Attack::Whirlpool)
+            return kStir;
         return progress < 0.6f ? kRoar : kBite; // snaps shut with the blow
     case State::Recover: return boss.weakSpotsOpen() ? kDazed : kGrim;
     case State::Dying: return progress < 0.3f ? kDazed : kFading;
@@ -117,7 +123,7 @@ void BossFace::update(const BossLogic& boss, const BossLogic::Events& events, co
     follow(m_mood.frown, wanted.frown, 8.0f);
     follow(m_mood.brow, wanted.brow, 8.0f);
     follow(m_mood.pupil, wanted.pupil, 6.0f);
-    lookAt(boss, prey, dt);
+    lookAt(boss, boss.vortex().stage() == Vortex::Stage::Stirring ? boss.vortex().heart() : prey, dt);
 
     const float blinking = roars || m_dazed > 0.0f ? 0.0f : blink(dt);
     const float shut = std::max(blinking, 0.85f * m_flinch);

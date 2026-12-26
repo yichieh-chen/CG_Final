@@ -217,6 +217,18 @@ void ParticleSystem::sparks(const glm::vec3& position, const glm::vec3& directio
     }
 }
 
+void ParticleSystem::streak(const glm::vec3& from, const glm::vec3& to, float seconds)
+{
+    Particle* p = spawn(Kind::Spark);
+    if (!p)
+        return;
+    p->position = from;
+    p->velocity = (to - from) / seconds;
+    p->colorStart = p->colorEnd = 0.8f * kFoam;
+    p->life = seconds;
+    p->radius = 0.12f;
+}
+
 void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, const glm::vec3& color, float chipSize)
 {
     for (int i = 0; i < count; ++i) {
@@ -237,6 +249,20 @@ void ParticleSystem::shatter(const glm::vec3& center, float radius, int count, c
     }
 }
 
+// Clockwise as seen from above, like the whirlpool in the water.
+void ParticleSystem::carry(Particle& p, float dt) const
+{
+    const glm::vec3 way = whirl.center - p.position;
+    const float distance = std::max(std::sqrt(way.x * way.x + way.z * way.z), 0.5f);
+    const float near = 1.0f - distance / whirl.reach;
+    if (near <= 0.0f)
+        return;
+    const glm::vec3 inwards = glm::vec3(way.x, 0.0f, way.z) / distance;
+    const glm::vec3 around(-inwards.z, 0.0f, inwards.x);
+    const glm::vec3 wanted = whirl.speed * ((0.4f + near) * around + 0.7f * inwards) + glm::vec3(0.0f, 1.2f * near * way.y, 0.0f);
+    p.velocity += (wanted - p.velocity) * (1.0f - std::exp(-5.0f * near * dt));
+}
+
 void ParticleSystem::update(float dt)
 {
     int i = 0;
@@ -250,6 +276,8 @@ void ParticleSystem::update(float dt)
         const glm::vec3 previous = p.position;
         p.velocity.y -= p.gravity * dt;
         p.velocity *= std::exp(-p.drag * dt);
+        if (whirl.reach > 0.0f && (p.kind == Kind::Puff || p.kind == Kind::Drop))
+            carry(p, dt);
         p.position += p.velocity * dt;
 
         const bool landed = p.kind != Kind::Puff && p.velocity.y < 0.0f && previous.y >= kWaterLevel && p.position.y < kWaterLevel;

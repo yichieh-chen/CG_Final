@@ -23,6 +23,7 @@ void main()
     vec2 xz = sign(u) * uHalfSize * (uLinearPart * a + (1.0 - uLinearPart) * pow(a, vec2(uPower)));
     vec2 cellSize = uHalfSize * 2.0 / float(uGridCells) * (uLinearPart + (1.0 - uLinearPart) * uPower * pow(a, vec2(uPower - 1.0)));
     float spacing = max(cellSize.x, cellSize.y);
+    xz = whirlpoolGrid(xz);
 
     Wall wall = wallAt(xz);
     float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x

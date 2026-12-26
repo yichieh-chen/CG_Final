@@ -95,10 +95,11 @@ float surfaceCoordinate(float u)
 }
 
 // A camera below the surface looks at the water from its other side.
-bool isUnderwater(const WaterSettings& settings, const FrameContext& frame)
+bool isUnderwater(const WaterSettings& settings, const Whirlpool& whirlpool, const FrameContext& frame)
 {
     const glm::vec3& eye = frame.camera.eye;
-    return eye.y < kWaterLevel + sineWaveHeight(settings, glm::vec2(eye.x, eye.z), frame.time);
+    const glm::vec2 place(eye.x, eye.z);
+    return eye.y < kWaterLevel + sineWaveHeight(settings, place, frame.time) + whirlpool.height(place);
 }
 
 // The camera mirrored about the water plane. Mirroring the view alone would turn
@@ -133,6 +134,24 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
         height += term.amplitude * std::sin(glm::dot(term.k, xz) - term.speed * time);
     }
     return height * (1.0f - glm::smoothstep(kSwellFadeStart, kSwellFadeEnd, glm::length(xz)));
+}
+
+// The formulas and constants of whirlpool.glsl.
+float Whirlpool::height(const glm::vec2& xz) const
+{
+    const glm::vec2 p = (xz - center) / rim();
+    const float t = glm::dot(p, p);
+    if (strength <= 0.0f || t > 2.6f)
+        return 0.0f;
+    const float r = std::sqrt(t);
+    const float fromRim = (r - 1.0f) / 0.17f;
+    float sum = 0.9f * std::exp(-fromRim * fromRim);
+    if (t < 1.0f) {
+        const float edge = (1.0f - t) * (1.0f - t);
+        const float phase = 3.0f * (std::atan2(p.y, p.x) + turn) + 7.5f * std::log(std::max(r, 0.03f));
+        sum += 0.75f * 6.75f * t * edge * std::sin(phase) - 11.0f * edge * (0.45f + 0.55f / (1.0f + t / 0.09f));
+    }
+    return strength * sum;
 }
 
 struct Water::Impl {
@@ -369,7 +388,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
         return;
 
     const GlStateScope restore;
-    const bool underwater = isUnderwater(settings, frame);
+    const bool underwater = isUnderwater(settings, whirlpool, frame);
     const float side = underwater ? -1.0f : 1.0f;
     // Keep a strip beyond the flat plane: wave troughs and crests uncover it.
     const float swell = 0.6f * std::abs(settings.swell());
@@ -452,10 +471,11 @@ void Water::draw(const FrameContext& frame)
     const bool refraction = settings.sceneRefraction && impl.refraction.id() != 0;
     shader.set("uSceneReflection", reflection ? 1 : 0);
     shader.set("uSceneRefraction", refraction ? 1 : 0);
-    shader.set("uUnderwater", isUnderwater(settings, frame) ? 1 : 0);
+    shader.set("uUnderwater", isUnderwater(settings, whirlpool, frame) ? 1 : 0);
     impl.setWall(shader, settings.waveEquation);
-    shader.set("uWhirlpool", glm::vec4(whirlpool.center, whirlpool.radius, whirlpool.strength));
+    shader.set("uWhirlpool", glm::vec4(whirlpool.center, whirlpool.rim(), whirlpool.strength));
     shader.set("uWhirlpoolTurn", whirlpool.turn);
+    shader.set("uWhirlpoolGlow", whirlpool.glow);
     shader.set("uSky", 2);
     shader.set("uReflection", 3);
     shader.set("uRefraction", 4);
@@ -471,7 +491,8 @@ void Water::draw(const FrameContext& frame)
     const Frustum frustum(viewProjection);
     const int tiles = impl.surfaceGrid->tilesPerSide();
     const auto edge = [tiles](int i) { return surfaceCoordinate(2.0f * static_cast<float>(i) / static_cast<float>(tiles) - 1.0f); };
-    const float lean = kWallLean * impl.wall.width; // the wall leaves its tile
+    // The wall leaves its tile, and a whirlpool draws the vertices together.
+    const float lean = std::max(kWallLean * impl.wall.width, whirlpool.strength > 0.0f ? 0.4f * whirlpool.rim() : 0.0f);
     const int drawn = impl.surfaceGrid->draw([&](int column, int row) {
         if (!settings.tileCulling)
             return true;

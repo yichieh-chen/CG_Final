@@ -248,6 +248,12 @@ void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, floa
         m_rules.trackRepaired(engine);
     for (const glm::vec3& p : result.bombHits)
         m_rules.bombHit(p);
+    if (result.newPhase) {
+        const bool last = m_boss.logic().phase() == 2;
+        m_callout = {last ? "IT IS FURIOUS!" : "IT IS ANGRY!", last ? "Now it opens whirlpools!" : "Now it spits ink bombs!", false, 0.0f};
+    }
+    if (result.tornLoose)
+        m_callout = {"TORN LOOSE!", "The dash was stronger than the whirlpool.", true, 0.0f};
     if (result.defeated)
         m_rules.bossDefeated();
 }
@@ -264,10 +270,17 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
     }
     link.hit = [this, &context](const glm::vec3& p, float radius, float damage) {
         const size_t bombs = m_boss.bombs().size();
-        const bool hit = m_boss.hit(context, p, radius, damage);
-        if (m_boss.bombs().size() < bombs)
+        const Vortex& vortex = m_boss.logic().vortex();
+        const bool beating = vortex.beating();
+        const int points = m_boss.hit(context, p, radius, damage);
+        if (beating && !vortex.beating()) {
+            m_hints.learn(Hints::Kind::Whirlpool);
+            m_callout = {"HEART BURST!", "The train is free again.", true, 0.0f};
+            context.audio.play(Sound::PowerUp);
+        } else if (m_boss.bombs().size() < bombs) {
             m_hints.learn(Hints::Kind::Bombs, 0.5f);
-        return hit;
+        }
+        return points;
     };
     link.holdFire = m_boss.capturingMouse();
     link.dying = m_boss.healthFraction() <= 0.0f;
@@ -276,6 +289,10 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
     link.radius = link.weak ? kWeakSpotRadius : kBossRadius;
     for (const InkBombs::Bomb& bomb : m_boss.bombs())
         link.threats.push_back(bomb.motion);
+    const Vortex& vortex = m_boss.logic().vortex();
+    if (vortex.beating())
+        link.heart = vortex.heart();
+    link.heldFor = vortex.heldFor();
     return link;
 }
 
@@ -465,6 +482,7 @@ void SeaTrainMode::updateHints(const Settings& settings, const GameInput& input,
         return monster.state == SeaTrainRules::Monster::State::Telegraph;
     });
     m_hints.offer(Kind::Mend, boss && m_boss.trackBroken());
+    m_hints.offer(Kind::Whirlpool, boss && m_boss.logic().vortex().beating());
     m_hints.offer(Kind::Bombs, boss && !m_boss.bombs().empty());
     m_hints.offer(Kind::WeakSpot, boss && !m_boss.trackBroken() && m_boss.hint());
     m_hints.offer(Kind::Ink, threatened || !m_rules.ink().empty());
@@ -587,6 +605,7 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
         state.bossHint = m_boss.hint();
         state.bossFocus = m_boss.focus();
         state.trackBroken = m_boss.trackBroken();
+        state.heartHealth = m_boss.logic().vortex().health();
     }
     state.hitMarker = m_hitMarker;
     state.damageFlash = m_damageFlash;

@@ -29,9 +29,10 @@ Buffer inkBomb();   // spat out by the boss
 Buffer whirlpool(); // it opens
 Buffer powerUp();   // a bonus is collected
 
-// Seamless loops: waves and wind, and rain on the sea.
+// Seamless loops: waves and wind, rain on the sea, and rushing water.
 Buffer sea();
 Buffer rain();
+Buffer whirl(); // the open whirlpool
 
 // Interleaved stereo, 16 bit to keep half a minute per track small. Seamless loops:
 // the tails and the reverb of the last notes are already mixed into the start.

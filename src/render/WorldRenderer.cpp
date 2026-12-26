@@ -122,6 +122,11 @@ WorldRenderer::WorldRenderer(const World& world)
     model(ModelId::BossLid) = Mesh(models::bossLid());
     model(ModelId::BossBrow) = Mesh(models::bossBrow());
     model(ModelId::TargetRing) = Mesh(models::targetRing());
+    model(ModelId::VortexHeart) = Mesh(models::vortexHeart());
+    model(ModelId::WaterSpout) = Mesh(models::waterSpout());
+    model(ModelId::Barrel) = Mesh(models::barrel());
+    model(ModelId::Planks) = Mesh(models::planks());
+    model(ModelId::Lifebuoy) = Mesh(models::lifebuoy());
 
     buildSites(world);
 }
@@ -568,13 +573,14 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (const Prop& prop : world.props) {
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
         item.dissolve = prop.dissolve;
+        item.rage = prop.model >= ModelId::BossHead && prop.model <= ModelId::BossBrow ? world.bossRage : 0.0f;
         item.castShadow = !prop.emissive;
     }
     m_dynamic.clear();
     m_dynamic.reserve(world.dynamicMeshes.size()); // items keep pointers into it
     for (const MeshData& data : world.dynamicMeshes) {
         m_dynamic.emplace_back(data);
-        add(m_dynamic.back(), identity, Material::Plain);
+        add(m_dynamic.back(), identity, Material::Plain).rage = world.bossRage;
     }
     if (!world.ink.empty()) {
         m_ink = Mesh(m_inkSurface.polygonise(world.ink, kInkCell, kInkColor));

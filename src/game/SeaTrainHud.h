@@ -37,6 +37,7 @@ public:
         std::optional<glm::vec3> bossHint;
         std::optional<glm::vec3> bossFocus; // the hint, or else its head
         bool trackBroken = false;
+        float heartHealth = 0.0f; // of the whirlpool, 0..1; its place is in the rules
         float hitMarker = 0.0f;   // 1 right after a hit
         float damageFlash = 0.0f; // 1 right after damage
         float time = 0.0f;

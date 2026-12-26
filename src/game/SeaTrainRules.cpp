@@ -94,6 +94,8 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_shells.clear();
     m_ink.clear();
     m_threats.clear();
+    m_heart.reset();
+    m_heldFor = 0.0f;
     m_schools.clear();
     m_events.clear();
     m_outcome = Outcome::Lost;
@@ -137,6 +139,8 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
         m_combo = 0;
 
     m_threats = boss.threats;
+    m_heart = boss.heart;
+    m_heldFor = boss.heldFor;
     updateDrive(world, input, dt);
     updateGun(world, input, boss, dt);
     updateShells(boss, dt);
@@ -219,6 +223,8 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
         considerFlying(ink.motion, 3.0f);
     for (const ballistics::Motion& threat : boss.threats)
         considerFlying(threat, 3.0f);
+    if (boss.heart)
+        considerFlying({*boss.heart, glm::vec3(0.0f), 0.0f}, 5.0f);
     for (const FishSchool& school : m_schools) {
         for (const FishSchool::Fish& fish : school.fish()) {
             const float flight = glm::distance(fish.motion.position, Turret::pivot(gunCar())) / ballistics::kShellSpeed;

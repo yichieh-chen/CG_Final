@@ -36,6 +36,9 @@ struct AppOptions {
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
     std::string settingsFile; // the same for the settings
+    std::string stickerFile;   // the same for the stickers on the train
+    std::string stickerFolder; // with pictures of the user
+    bool decorate = false;     // begin with the stickers, while editing
     std::optional<int> tour; // begins with this stop of the guided tour, counted from 0
     bool shortTour = false;
     std::optional<RecordOptions> record; // saves a video, in a window that nobody sees
@@ -93,6 +96,12 @@ private:
     void toggleSketch();
     void stopSketch();
     void lookAtNewTrack();
+    void toggleDecorating();
+    void stopDecorating();
+    void lookAtCar(int car, bool otherSide);
+    void updateDecorating();
+    void addDroppedPictures();
+    void saveStickers();
     void lookAtShowcase();
     void lookAtDeviation(); // where evenly spaced samples cut a bend short the most
     void lookAt(const glm::vec3& target, float yaw, float pitch, float distance); // from the world view, beside the panel
@@ -164,6 +173,9 @@ private:
     Camera m_editCamera;      // comes back after playing
     Camera m_beforeSketch;    // comes back when no track has been drawn
     PendingInput m_pending;
+    std::vector<std::string> m_dropped; // files that the user has dropped on the window
+    std::vector<Sticker> m_savedStickers;
+    bool m_ranBeforeDecorating = false;
     bool m_headlight = true;
     bool m_showUi = true;
     bool m_dashing = false;

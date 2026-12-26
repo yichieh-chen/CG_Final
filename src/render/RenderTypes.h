@@ -1,12 +1,13 @@
 #pragma once
 
 #include "gfx/Mesh.h"
+#include "gfx/Texture.h"
 
 #include <functional>
 #include <vector>
 
 // Values match the MATERIAL_* constants in assets/shaders/scene.frag.
-enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6, Marker = 7, Rail = 8 };
+enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6, Marker = 7, Rail = 8, Sticker = 9 };
 
 struct RenderItem {
     const Mesh* mesh = nullptr;
@@ -23,6 +24,8 @@ struct RenderItem {
     bool creature = false;       // gets a line of light along its edges after sunset
     bool seeThrough = false;     // opens around FrameContext::aim
     bool wireframe = false;      // edges only, a little in front of the surface
+    const Texture* picture = nullptr; // of a sticker
+    int layer = 0;               // stickers with a higher one lie on top
 };
 using RenderList = std::vector<RenderItem>;
 

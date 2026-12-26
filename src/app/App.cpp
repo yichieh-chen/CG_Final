@@ -26,6 +26,7 @@
 #include "ui/ComicStyle.h"
 #include "ui/EditorPanel.h"
 #include "ui/SketchTool.h"
+#include "ui/StickerTool.h"
 #include "ui/TrackOverlay.h"
 #include "world/TrackHistory.h"
 #include "world/World.h"
@@ -86,7 +87,7 @@ Camera::GroundFn cameraGround(const World& world, const Terrain& terrain)
 
 struct App::Scene {
     World world;
-    WorldRenderer worldRenderer{world};
+    WorldRenderer worldRenderer;
     SceneRenderer sceneRenderer;
     Sky sky;
     Water water;
@@ -103,6 +104,7 @@ struct App::Scene {
     TrackHistory history{world.track};
     TrackOverlay overlay;
     SketchTool sketch;
+    StickerTool stickerTool;
     Showcase showcase;
     InkBombs shownBombs;
     int bombsToShow = 0;
@@ -111,7 +113,8 @@ struct App::Scene {
     GpuTimer gpuTimer;
     DynamicResolution resolution;
 
-    Scene(const std::string& scoreFile, Audio::Output output) : audio(output), game(world, scoreFile)
+    Scene(const std::string& scoreFile, const std::string& stickerFolder, Audio::Output output)
+        : worldRenderer(world, stickerFolder), audio(output), game(world, scoreFile)
     {
         water.setSky(sky.cubemap());
         particles.onWaterHit = [this](const glm::vec3& p, float radius) {
@@ -189,8 +192,10 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
         createWindow();
         initUi();
         const Audio::Output output = !options.record ? Audio::Output::Device : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
-        m_scene = std::make_unique<Scene>(options.scoreFile, output);
+        m_scene = std::make_unique<Scene>(options.scoreFile, options.stickerFolder, output);
         World& world = m_scene->world;
+        if (!options.stickerFile.empty())
+            world.stickers = m_savedStickers = stickers::load(options.stickerFile);
         m_camera.setGround(cameraGround(world, m_scene->terrain));
         if (options.track.empty())
             world.train.place(world.track, 0.29f * world.track.length()); // on the climb in front of the first view
@@ -213,6 +218,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             s.sceneRenderer.parallax, s.sceneRenderer.rockRelief, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage},
             options.shortTour ? tour::Cut::Short : tour::Cut::Full);
         m_tourWanted = options.tour;
+        if (options.decorate && !m_playing)
+            toggleDecorating();
     } catch (...) {
         shutdown(); // the destructor does not run when a constructor throws
         throw;
@@ -242,6 +249,11 @@ void App::createWindow()
     if (!m_window)
         throw std::runtime_error("This computer cannot open a window with OpenGL 4.1.\nA newer driver of the graphics card may help.");
 
+    glfwSetWindowUserPointer(m_window, this);
+    glfwSetDropCallback(m_window, [](GLFWwindow* window, int count, const char** paths) {
+        auto& dropped = static_cast<App*>(glfwGetWindowUserPointer(window))->m_dropped;
+        dropped.insert(dropped.end(), paths, paths + count);
+    });
     glfwMakeContextCurrent(m_window);
     if (!gladLoadGL(glfwGetProcAddress))
         throw std::runtime_error("cannot load OpenGL functions");
@@ -751,6 +763,7 @@ void App::setPlaying(bool playing)
     m_pending = {};
     m_dashing = m_dragging = false;
     stopSketch();
+    stopDecorating();
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
@@ -824,6 +837,25 @@ void App::handleEditKeys()
     if (pressed(ImGuiKey_F))
         frameTrack();
 
+    if (pressed(ImGuiKey_C) && !ImGui::GetIO().KeyCtrl)
+        toggleDecorating();
+    if (StickerTool& tool = m_scene->stickerTool; tool.active()) { // these keys mean the stickers now
+        World& world = m_scene->world;
+        const ImGuiIO& io = ImGui::GetIO();
+        if (pressed(ImGuiKey_Escape))
+            toggleDecorating();
+        else if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z))))
+            tool.redo(world);
+        else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z))
+            tool.undo(world);
+        else if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace))
+            tool.remove(world);
+        constexpr float kTurnRate = 1.6f; // radians per second
+        const float turn = (ImGui::IsKeyDown(ImGuiKey_Q) ? 1.0f : 0.0f) - (ImGui::IsKeyDown(ImGuiKey_E) ? 1.0f : 0.0f);
+        if (turn != 0.0f)
+            tool.turn(world, turn * kTurnRate * io.DeltaTime);
+        return;
+    }
     if (pressed(ImGuiKey_K) || (m_scene->sketch.active() && pressed(ImGuiKey_Escape)))
         toggleSketch();
     if (m_dragging || m_scene->sketch.active()) // one edit at a time
@@ -899,6 +931,116 @@ void App::toggleSketch()
     sketch.start(m_scene->world);
 }
 
+void App::toggleDecorating()
+{
+    Scene& s = *m_scene;
+    if (s.stickerTool.active()) {
+        stopDecorating();
+        return;
+    }
+    stopSketch();
+    m_dragging = m_dashing = false;
+    m_view.selectedPoint = m_view.hoveredPoint = -1;
+    Train& train = s.world.train;
+    m_ranBeforeDecorating = std::exchange(train.running, false);
+    // Not inside a mountain: go on until the whole train is under the open sky.
+    const auto hidden = [&] {
+        for (int car = 0; car < train.carCount(); ++car) {
+            const glm::vec3 center = train.carPose(s.world.track, car).center;
+            if (s.terrain.height(center.x, center.z) > center.y)
+                return true;
+        }
+        return false;
+    };
+    constexpr float kStep = 4.0f;
+    for (float gone = 0.0f; gone < s.world.track.length() && hidden(); gone += kStep)
+        train.nudge(s.world.track, kStep);
+    s.worldRenderer.stickerBook().refresh();
+    s.stickerTool.start(s.world);
+    lookAtCar(s.stickerTool.car(), false);
+}
+
+void App::stopDecorating()
+{
+    if (!m_scene->stickerTool.active())
+        return;
+    m_scene->stickerTool.stop();
+    m_scene->world.train.running = m_scene->world.train.running || m_ranBeforeDecorating;
+    saveStickers();
+}
+
+// From the side on which the camera is already, unless the other one is asked for.
+void App::lookAtCar(int car, bool otherSide)
+{
+    Scene& s = *m_scene;
+    s.stickerTool.setCar(car);
+    const TrainCarPose pose = s.world.train.carPose(s.world.track, car);
+    const glm::vec3 center(pose.body * glm::vec4(0.0f, 4.0f, 0.0f, 1.0f));
+    glm::vec3 side(pose.body[0]);
+    m_camera.mode = CameraMode::Orbit;
+    const CameraPose from = m_camera.pose();
+    if ((glm::dot(side, m_camera.view(1.0f).eye - center) < 0.0f) != otherSide)
+        side = -side;
+    side = glm::normalize(side + 0.25f * glm::vec3(pose.body[2])); // a little of its front, too
+    lookAt(center, std::atan2(side.x, side.z), 0.22f, 19.0f);
+    CameraPose goal = m_camera.pose();
+    goal.yaw = from.yaw + std::remainder(goal.yaw - from.yaw, 6.2831853f); // the short way round
+    if (m_options.interactive()) {
+        m_camera.setPose(from);
+        m_camera.glideTo(goal, 0.8f);
+    }
+}
+
+void App::addDroppedPictures()
+{
+    const std::vector<std::string> paths = std::exchange(m_dropped, {});
+    if (paths.empty() || m_playing || m_tour->running())
+        return;
+    Scene& s = *m_scene;
+    if (!s.stickerTool.active())
+        toggleDecorating();
+    const glm::vec2 size = windowSize();
+    for (const std::string& path : paths) {
+        const std::string name = s.worldRenderer.stickerBook().add(path);
+        if (!name.empty()) // on the train when it was dropped there, and in any case into the sheet
+            s.stickerTool.putAt(s.world, m_camera.view(size.x / size.y), size, pointer(), name);
+    }
+}
+
+void App::updateDecorating()
+{
+    Scene& s = *m_scene;
+    if (m_camera.mode != CameraMode::Orbit) { // another view was chosen
+        stopDecorating();
+        return;
+    }
+    const glm::vec2 size = windowSize();
+    const ImGuiIO& io = ImGui::GetIO();
+    StickerTool::Mouse mouse;
+    mouse.position = pointer();
+    mouse.pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
+    mouse.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    // Not io.WantCaptureMouse: that stays on while a sticker is on its way from the sheet to the train.
+    mouse.overUi = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    mouse.wheel = io.MouseWheel;
+    if (!s.stickerTool.update(s.world, m_camera.view(size.x / size.y), size, mouse) && !mouse.overUi && io.MouseWheel != 0.0f)
+        m_camera.zoom(io.MouseWheel);
+    if (!mouse.down && !ImGui::IsKeyDown(ImGuiKey_Q) && !ImGui::IsKeyDown(ImGuiKey_E)) {
+        s.stickerTool.commit(s.world);
+        saveStickers();
+    }
+}
+
+void App::saveStickers()
+{
+    const std::vector<Sticker>& now = m_scene->world.stickers;
+    if (!m_options.interactive() || m_options.stickerFile.empty() || now == m_savedStickers)
+        return;
+    m_savedStickers = now;
+    if (!stickers::save(now, m_options.stickerFile))
+        std::fprintf(stderr, "Cannot save the stickers in %s\n", m_options.stickerFile.c_str());
+}
+
 // The top view tilts into a view from the side that shows the whole track.
 void App::lookAtNewTrack()
 {
@@ -965,6 +1107,7 @@ void App::lookAtDeviation()
 // Runs inside an ImGui frame, whose input state it uses.
 void App::handleInput()
 {
+    addDroppedPictures();
     handleKeys();
     const bool touring = m_tour->running();
     const ImGuiIO& io = ImGui::GetIO();
@@ -978,7 +1121,7 @@ void App::handleInput()
             m_camera.rotate(delta);
         if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || (top && ImGui::IsMouseDown(ImGuiMouseButton_Right)))
             m_camera.pan(delta, size.y);
-        if (io.MouseWheel != 0.0f)
+        if (io.MouseWheel != 0.0f && !m_scene->stickerTool.active()) // which decides itself what the wheel does
             m_camera.zoom(io.MouseWheel, 2.0f * (pointer() - 0.5f * size) / size.y);
     }
     if (touring)
@@ -986,6 +1129,8 @@ void App::handleInput()
     if (m_playing) {
         m_pending.pressed |= ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
         m_pending.released |= ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+    } else if (m_scene->stickerTool.active()) {
+        updateDecorating();
     } else {
         updateEditing(mouseRay());
     }
@@ -1014,7 +1159,7 @@ WorldViewSettings App::editView(const PassView& camera, float height) const
     WorldViewSettings view = m_view;
     view.eye = camera.eye;
     view.minPointSize = 2.0f * kMinPointPixels / (camera.projection[1][1] * height);
-    view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride;
+    view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride && !m_scene->stickerTool.active();
     view.samplePoints = m_view.samplePoints && !m_playing;
     view.onlooker = m_playing && !m_chaseView;
     return view;
@@ -1116,6 +1261,7 @@ void App::startTour(int stop)
     m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
     stopSketch(); // or its map would be the view after the tour
+    stopDecorating();
     m_dashing = false; // the key may still be down
     m_scene->audio.setMusic(Audio::Music::Calm);
     m_tour->start(stop);
@@ -1473,7 +1619,15 @@ void App::drawUi()
         return;
     }
     drawOverlay();
-    if (m_showUi) {
+    if (s.stickerTool.active()) {
+        const glm::vec2 size = windowSize();
+        s.stickerTool.draw(s.world, m_camera.view(size.x / size.y), size);
+        const StickerTool::Request request = s.stickerTool.drawPanel(s.world, s.worldRenderer.stickerBook(), EditorPanel::kWidth - 12.0f);
+        if (request.close)
+            toggleDecorating();
+        else if (request.lookAt || request.otherSide)
+            lookAtCar(request.lookAt.value_or(s.stickerTool.car()), request.otherSide);
+    } else if (m_showUi) {
         EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history, s.sketch, m_settings,
                                      s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railSamples(), s.worldRenderer.sampleMarks(),
                                      s.particles.count()};
@@ -1499,6 +1653,8 @@ void App::drawUi()
             lookAtDeviation();
         if (targets.toggleSketch)
             toggleSketch();
+        if (targets.decorate)
+            toggleDecorating();
         if (targets.startTour)
             m_tourWanted = 0;
     }

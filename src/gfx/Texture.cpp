@@ -76,6 +76,17 @@ Texture Texture::fromFile(const std::string& asset, bool srgb)
     return texture;
 }
 
+Texture Texture::fromPixels(const unsigned char* rgba, int width, int height)
+{
+    Texture texture = empty2D(width, height, GL_RGBA8, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    if (GLAD_GL_EXT_texture_filter_anisotropic)
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
+    return texture;
+}
+
 Texture Texture::empty2D(int width, int height, GLenum internalFormat, GLenum filter, GLenum wrap)
 {
     Texture texture;

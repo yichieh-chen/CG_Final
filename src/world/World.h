@@ -4,6 +4,7 @@
 #include "core/Models.h"
 #include "world/Boats.h"
 #include "world/Flock.h"
+#include "world/Stickers.h"
 #include "world/Track.h"
 #include "world/Train.h"
 #include "world/Weather.h"
@@ -42,6 +43,7 @@ struct World {
 
     Track track;
     Train train;
+    std::vector<Sticker> stickers; // on the train; the later ones lie on top
     Flock flock;
     Boats boats;
     Weather weather;

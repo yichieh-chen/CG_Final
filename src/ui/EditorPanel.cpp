@@ -91,6 +91,9 @@ void EditorPanel::draw(Targets& t)
 
 void EditorPanel::drawTrain(Targets& t)
 {
+    if (goldButton("Decorate the train (C)"))
+        t.decorate = true;
+    tip("Put stickers on the cars and drag them over their surface with the mouse.");
     Train& train = t.world.train;
     ImGui::Checkbox("Run (Space)", &train.running);
     ImGui::SameLine();

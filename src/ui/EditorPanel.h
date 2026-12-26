@@ -49,6 +49,7 @@ public:
         bool toggleSketch = false;
         bool settingsChanged = false;
         bool startTour = false;
+        bool decorate = false;
     };
     void draw(Targets& t);
     // Right edge of the space that the panel covers at its first position.

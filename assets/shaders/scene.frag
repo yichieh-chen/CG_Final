@@ -13,6 +13,7 @@ const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
 const int MATERIAL_MARKER = 7; // a flat sign that brings its own outline
 const int MATERIAL_RAIL = 8;   // metal, which turns to ink far away
+const int MATERIAL_STICKER = 9; // a picture on the train
 
 in vec3 vWorldPosition;
 in vec3 vSway;
@@ -60,6 +61,8 @@ uniform float uHeadlightRange;
 uniform sampler2D uHeadlightCookie; // 0.5 on the outline of the sign, more outside it
 uniform mat4 uHeadlightShadowMatrix; // may be a few frames old
 uniform sampler2DShadow uHeadlightShadow;
+
+uniform sampler2D uPicture; // of a sticker, sRGB
 
 uniform bool uCreature;
 uniform float uDissolve;
@@ -367,6 +370,12 @@ vec3 eveningGlow(vec3 color, vec3 albedo)
 
 void main()
 {
+    vec4 picture = vec4(1.0);
+    if (uMaterial == MATERIAL_STICKER) {
+        picture = texture(uPicture, vUv);
+        if (picture.a < 0.5)
+            discard;
+    }
     float margin = 1.0;
     if (uDissolve > 0.0) {
         margin = dissolveMargin(vLocalPosition, uDissolve);
@@ -381,7 +390,7 @@ void main()
     vec3 surfaceNormal = normalize(vLocalToWorld * local);
     vec3 n = surfaceNormal;
     vec3 v = uOrtho ? uViewBack : normalize(uEye - vWorldPosition);
-    vec3 albedo = vColor.rgb;
+    vec3 albedo = vColor.rgb * pow(picture.rgb, vec3(2.2));
     vec3 color;
     float daylight = 1.0;       // less inside a tunnel
     float headlightReach = 1.0;

@@ -16,6 +16,8 @@ public:
 
     // An image from assets/, repeat-wrapped, mipmapped. srgb converts colour images to linear on sampling.
     static Texture fromFile(const std::string& asset, bool srgb);
+    // RGBA with 8 bits, the lowest row first; clamped and mipmapped.
+    static Texture fromPixels(const unsigned char* rgba, int width, int height);
     static Texture empty2D(int width, int height, GLenum internalFormat, GLenum filter, GLenum wrap);
     static Texture emptyCube(int size, GLenum internalFormat);
 

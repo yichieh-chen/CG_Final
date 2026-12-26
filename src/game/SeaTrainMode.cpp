@@ -47,6 +47,7 @@ void SeaTrainMode::playAct(GameContext& context, SeaTrainRules::Act act)
 {
     m_boss.stop(context);
     m_boss = BossFight();
+    m_bossHead.reset();
     m_aim = glm::vec3(0.0f, 0.0f, 1.0f);
     m_shots = m_step = 0;
     m_hurtSoundIn = 0.0f;

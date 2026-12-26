@@ -33,7 +33,7 @@ public:
     bool frustumCulling = true;
     bool shadows = true;
     bool parallax = true; // of the rock in tunnels; off: only a normal map
-    bool rockRelief = true; // normal map of the rocks outside, projected from three sides
+    bool rockRelief = true; // normal maps of all rock; outside projected from three sides
     bool cacheStaticShadows = true; // off: draw every caster into the shadow map each frame
     // The water is opaque, so a main view from above needs nothing far below its surface.
     bool skipDeepWater = true;

@@ -248,7 +248,7 @@ Stop drawnTrack()
     stop.trainAt = 0.0f;
     stop.shots = {
         {0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 22.0f}, 0.0f, 0.0f, 148.0f}}},
-        {4.9f, View::World, {{4.9f, {0.0f, 0.0f, 0.0f}, 0.0f, 60.0f, 230.0f}, {8.5f, {0.0f, 10.0f, 6.0f}, -16.0f, 32.0f, 180.0f}}},
+        {4.9f, View::World, {{4.9f, {0.0f, 0.0f, 10.0f}, 0.0f, 64.0f, 200.0f}, {8.5f, {4.0f, 6.0f, 12.0f}, -14.0f, 38.0f, 158.0f}}},
     };
     stop.cues = {
         {0.0f, "DRAW A LINE", Tone::Plain, [](Targets& t) { t.sketch.start(); }},
@@ -571,7 +571,7 @@ glm::vec3 besideEngine(const Targets& t, float right, float ahead, float height)
 
 Stop animation()
 {
-    Stop stop{"BIRDS, FIRE AND SPRAY", "The birds fly as a flock. Fire, steam and spray are particles.", kAnimation, 8.5f, 3.0f};
+    Stop stop{"BIRDS, FIRE AND SPRAY", "The birds fly as a flock. Fire, steam and spray are particles.", kAnimation, 8.5f, 2.5f};
     stop.track = "three_tunnels.txt";
     stop.trainAt = 605.0f;
     stop.warmUp = 6.0f;
@@ -619,7 +619,7 @@ bool enemiesInSight(const Targets& t)
 
 Stop fight()
 {
-    Stop stop{"DEFEND THE TRAIN", "The computer plays: shoot the monsters and their ink.", kGame, 7.0f, 5.0f};
+    Stop stop{"DEFEND THE TRAIN", "The computer plays: shoot the monsters and their ink.", kGame, 7.0f, 3.4f};
     stop.act = SeaTrainRules::Act::Monsters;
     stop.warmUp = 15.0f; // until there is a lot to do
     stop.ready = enemiesInSight;

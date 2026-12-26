@@ -189,6 +189,7 @@ void Tour::setScene(const tour::Stop& stop)
     world.train.running = true;
     world.train.place(world.track, stop.trainAt);
 
+    t.camera.resetOrbit();
     t.water = WaterSettings();
     t.post = PostSettings();
     t.view = WorldViewSettings();

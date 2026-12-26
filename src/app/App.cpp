@@ -478,7 +478,7 @@ PassView App::currentView(float aspect) const
 
 glm::vec2 App::pointer() const
 {
-    if (m_captured)
+    if (m_captured || !ImGui::IsMousePosValid()) // nowhere: another program has the focus
         return m_crosshair.position(windowSize());
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     return {mouse.x, mouse.y};

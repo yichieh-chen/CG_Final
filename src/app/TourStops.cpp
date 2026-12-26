@@ -220,7 +220,7 @@ constexpr float kTrackDone = 5.1f; // the control points have come up and were s
 
 glm::vec3 heart(float share)
 {
-    const float a = glm::two_pi<float>() * share;
+    const float a = glm::pi<float>() - glm::two_pi<float>() * share; // from the tip, where the train will then be in front
     const float x = 16.0f * std::pow(std::sin(a), 3.0f);
     const float y = 13.0f * std::cos(a) - 5.0f * std::cos(2.0f * a) - 2.0f * std::cos(3.0f * a) - std::cos(4.0f * a);
     return {6.2f * x, 0.0f, -6.2f * y - 24.0f};
@@ -242,7 +242,7 @@ Stop drawnTrack()
     stop.trainAt = 0.0f;
     stop.shots = {
         {0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 22.0f}, 0.0f, 0.0f, 148.0f}}},
-        {kTrackDone, View::World, {{kTrackDone, {0.0f, 0.0f, 10.0f}, 0.0f, 64.0f, 200.0f}, {8.5f, {4.0f, 6.0f, 12.0f}, -14.0f, 38.0f, 158.0f}}},
+        {kTrackDone, View::World, {{kTrackDone, {0.0f, 0.0f, 22.0f}, 0.0f, 85.0f, 317.0f}, {6.7f, {4.0f, 5.0f, 14.0f}, 6.0f, 42.0f, 172.0f}, {8.5f, {8.0f, 7.0f, 12.0f}, 12.0f, 34.0f, 150.0f}}}, // the map tilts
     };
     stop.cues = {
         {0.0f, "DRAW A LINE", Tone::Plain, [](Targets& t) { t.sketch.start(t.world); }},

@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -33,7 +35,7 @@ void testLevels()
         const auto pixels = [](const RenderBudget& budget) { return budget.mostPixels == 0 ? 1 << 30 : budget.mostPixels; };
         return pixels(a) <= pixels(b) && a.shading <= b.shading && a.shadingInWater <= b.shadingInWater && a.shadowSize <= b.shadowSize
             && a.refractionDivisor >= b.refractionDivisor && a.surfaceCells <= b.surfaceCells && a.causticSize <= b.causticSize
-            && a.causticCells <= b.causticCells && a.skySize <= b.skySize && a.smallFormats >= b.smallFormats && values(a) != values(b);
+            && a.causticCells <= b.causticCells && a.skySize <= b.skySize && (a.smallFormats || !b.smallFormats) && values(a) != values(b);
     };
     CHECK(notMore(low, medium) && notMore(medium, high));
     for (const RenderBudget& b : {low, medium, high})

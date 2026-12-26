@@ -2,6 +2,7 @@
 #include "core/Assets.h"
 #include "core/Platform.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -139,7 +140,7 @@ int main(int argc, char** argv)
             options.shortTour = cut == "short";
         } else if (arg == "--tour-shot" && left >= 3) {
             options.tour = std::atoi(argv[++i]) - 1;
-            record.seconds = static_cast<float>(std::atof(argv[++i]));
+            record.seconds = std::max(static_cast<float>(std::atof(argv[++i])), 0.01f); // 0 would mean the whole tour
             record.still = argv[++i];
         } else if (arg == "--record" && left >= 1) {
             record.folder = argv[++i];

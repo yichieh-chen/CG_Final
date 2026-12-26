@@ -478,7 +478,7 @@ PassView App::currentView(float aspect) const
 
 glm::vec2 App::pointer() const
 {
-    if (m_captured)
+    if (m_captured || !ImGui::IsMousePosValid()) // nowhere: another program has the focus
         return m_crosshair.position(windowSize());
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     return {mouse.x, mouse.y};
@@ -749,7 +749,7 @@ void App::setPlaying(bool playing)
     m_playing = playing;
     m_pending = {};
     m_dashing = m_dragging = false;
-    m_scene->sketch.cancel();
+    stopSketch();
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
@@ -869,16 +869,24 @@ void App::frameTrack()
 }
 
 // Without a new track everything looks as before.
+void App::stopSketch()
+{
+    SketchTool& sketch = m_scene->sketch;
+    if (!sketch.active())
+        return;
+    const bool drawn = sketch.flowing();
+    sketch.cancel();
+    if (drawn)
+        lookAtNewTrack();
+    else
+        m_camera = m_beforeSketch;
+}
+
 void App::toggleSketch()
 {
     SketchTool& sketch = m_scene->sketch;
     if (sketch.active()) {
-        const bool drawn = sketch.flowing();
-        sketch.cancel();
-        if (drawn)
-            lookAtNewTrack();
-        else
-            m_camera = m_beforeSketch;
+        stopSketch();
         return;
     }
     constexpr glm::vec2 kMap(190.0f, 150.0f); // half of what is shown: the islands and room around them
@@ -1104,6 +1112,8 @@ void App::startTour(int stop)
     m_titleAfterTour = m_playing;
     m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
+    stopSketch(); // or its map would be the view after the tour
+    m_dashing = false; // the key may still be down
     m_scene->audio.setMusic(Audio::Music::Calm);
     m_tour->start(stop);
 }

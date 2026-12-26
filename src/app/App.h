@@ -91,6 +91,7 @@ private:
     float panelShare() const; // of the window width
     void frameTrack();
     void toggleSketch();
+    void stopSketch();
     void lookAtNewTrack();
     void lookAtShowcase();
     void lookAtDeviation(); // where evenly spaced samples cut a bend short the most

@@ -25,7 +25,7 @@ constexpr float kLongestTour = 170.0f; // seconds, so that it fits into the vide
 // The world moves, but nothing is drawn or heard and no round is played.
 class QuietStage final : public tour::Stage {
 public:
-    QuietStage(World& world, Camera& camera) : m_world(world), m_camera(camera) {}
+    QuietStage(World& world, Camera& camera, const bool& chaseView) : m_world(world), m_camera(camera), m_chaseView(chaseView) {}
 
     void simulate(float dt) override
     {
@@ -39,7 +39,7 @@ public:
     void tidyUp() override {}
     void setQuality(Quality level) override { quality = level; }
     int railSamples() const override { return 0; }
-    PassView shownView() const override { return m_camera.view(16.0f / 9.0f); }
+    PassView shownView() const override { return m_chaseView ? gunView : m_camera.view(16.0f / 9.0f); }
     void playAct(SeaTrainRules::Act) override { playing = true; }
     const BossFight& boss() const override { return m_boss; }
     void stopPlaying() override { playing = false; }
@@ -50,10 +50,12 @@ public:
     Quality quality = Quality::High;
     bool muted = false;
     bool playing = false;
+    PassView gunView;
 
 private:
     World& m_world;
     Camera& m_camera;
+    const bool& m_chaseView;
     BossFight m_boss;
 };
 
@@ -73,7 +75,7 @@ struct Program {
     bool cachedShadows = true;
     Settings settings;
     SceneStats stats;
-    QuietStage stage{world, camera};
+    QuietStage stage{world, camera, chaseView};
     Tour tour{tour::Targets{world, camera, chaseView, water, post, view, showcase, sketch, headlight, shadows, parallax, rockRelief,
                             {{"Instancing", "", &view.instancing}, {"Cached static shadows", "", &cachedShadows}, {"Half-size reflection", "", &water.halfReflection}},
                             settings, stats, stage}};
@@ -188,7 +190,7 @@ void testTable(const std::vector<tour::Stop>& stops)
     // What has to be shown, by the words that stand beside it.
     for (const char* tag : {"LINEAR", "CARDINAL", "B-SPLINE", "INTERPOLATING", "ARC LENGTH OFF", "ARC LENGTH ON", "WHEELS", "GRAVITY", "TOP VIEW", "TRAIN VIEW",
                             "DRAW A LINE", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION", "CAUSTICS", "FLAT BANDS", "HALFTONE DOTS",
-                            "INK LINES", "SPEED LINES", "NORMAL MAP", "PARALLAX", "HEADLIGHT", "METABALL", "PIXEL SHATTER", "BLOOM", "ALL TRICKS OFF",
+                            "INK LINES", "SPEED LINES", "NORMAL MAP", "PARALLAX", "HEADLIGHT", "METABALL", "PIXEL SHATTER", "SKY", "BLOOM", "ALL TRICKS OFF",
                             "QUALITY", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "ISLAND", "LIGHTHOUSE", "L-SYSTEM", "LEVELS 0 TO 3", "WIREFRAME", "FLOCK",
                             "STEAM", "SPRAY", "FIRE", "HANDS UP", "DUSK", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "BROKEN", "MENDED"}) {
         if (tags.find(tag) == std::string::npos)
@@ -349,6 +351,21 @@ void testKeys()
     while (p.tour.seconds() < other.tour.seconds())
         p.run(1);
     CHECK(p.tour.stop() == 0 && glm::distance(p.eye(), other.eye()) < 0.1f);
+
+    // In the fight the free camera begins where the one behind the gun is.
+    Camera gun;
+    gun.setOrbit({30.0f, 20.0f, 60.0f}, 2.0f, 0.3f, 25.0f);
+    p.stage.gunView = gun.view(16.0f / 9.0f);
+    const auto& stops = p.tour.stops();
+    const auto fight = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& stop) { return stop.shots.front().view == tour::View::Gun; });
+    CHECK(fight != stops.end());
+    p.tour.start(static_cast<int>(fight - stops.begin()));
+    p.run(30);
+    CHECK(p.chaseView);
+    p.order(Tour::Command::Hold);
+    CHECK(!p.chaseView && glm::distance(p.eye(), p.stage.gunView.eye) < 0.1f);
+    p.order(Tour::Command::Hold);
+    CHECK(p.chaseView);
 
     press(p, ImGuiKey_Escape);
     CHECK(!p.tour.running());

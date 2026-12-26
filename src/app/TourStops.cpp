@@ -143,7 +143,7 @@ glm::vec3 pulledPoint(float seconds)
 
 Stop curves()
 {
-    Stop stop{"FOUR KINDS OF CURVES", "The same points, four rules: from hard corners to soft bends.", kSpline, 10.5f, 7.6f};
+    Stop stop{"FOUR KINDS OF SPLINES", "The same points, four rules: from hard corners to soft bends.", kSpline, 10.5f, 7.6f};
     stop.shots = {{0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 16.0f}, 0.0f, 0.0f, 152.0f}, {10.5f, {4.0f, 0.0f, 15.0f}, 0.0f, 0.0f, 144.0f}}}};
     stop.cues = {
         {0.0f, "TOP VIEW", Tone::Plain, [](Targets& t) {
@@ -174,7 +174,7 @@ Stop curves()
 
 Stop arcLength()
 {
-    Stop stop{"EVEN SPEED", "Points are far apart or close. Arc length keeps the speed even.", kSpline, 8.0f, 6.6f};
+    Stop stop{"EVEN SPEED BY ARC LENGTH", "The points are far apart or close, but the speed stays the same.", kSpline, 8.0f, 6.6f};
     stop.track = "uneven_flat.txt";
     stop.trainAt = 10.0f;
     stop.cars = 2;
@@ -294,7 +294,7 @@ Stop waves()
 
 Stop mirror()
 {
-    Stop stop{"MIRROR, GLASS AND LENS", "The sea mirrors the land, shows its ground and bends the light.", kWaterSurface, 9.5f, 8.8f};
+    Stop stop{"REFLECTION AND REFRACTION", "The sea mirrors the land, shows its ground and bends the light.", kWaterSurface, 9.5f, 8.8f};
     stop.track = "three_tunnels.txt";
     stop.trainAt = 780.0f;
     stop.shots = {
@@ -390,13 +390,13 @@ Stop shaders()
     stop.cues = {
         {0.0f, "METABALL INK", Tone::On, [](Targets& t) { t.showcase.visible = true; }},
         {2.2f, "PIXEL SHATTER", Tone::On, [](Targets& t) { t.stage.shatterCreature(); }},
-        {kLookAtSun, "BLOOM OFF", Tone::Off, [](Targets& t) {
+        {kLookAtSun, "SKY SHADER", Tone::Plain, [](Targets& t) {
              t.showcase.visible = false;
              t.world.ink.clear();
              t.post.bloom = false;
              t.post.bloomStrength = 1.1f;
          }},
-        {6.2f, "BLOOM ON", Tone::On, [](Targets& t) { t.post.bloom = true; }},
+        {6.2f, "+ BLOOM", Tone::On, [](Targets& t) { t.post.bloom = true; }},
         {7.2f, "BLOOM OFF", Tone::Off, [](Targets& t) { t.post.bloom = false; }},
         {7.9f, "BLOOM ON", Tone::On, [](Targets& t) { t.post.bloom = true; }},
     };
@@ -550,7 +550,7 @@ Stop fromRules()
 
 Stop subdivision()
 {
-    Stop stop{"SMOOTHER STEP BY STEP", "Each step cuts every triangle into four and rounds the shape.", kSubdivision, 7.5f, 6.0f};
+    Stop stop{"SUBDIVISION STEP BY STEP", "Each step cuts every triangle into four and rounds the shape.", kSubdivision, 7.5f, 6.0f};
     const glm::vec3 stand = Showcase::kCenter;
     stop.track = "three_tunnels.txt";
     stop.trainAt = 780.0f;
@@ -571,7 +571,7 @@ glm::vec3 besideEngine(const Targets& t, float right, float ahead, float height)
 
 Stop animation()
 {
-    Stop stop{"BIRDS, FIRE AND SPRAY", "The birds fly as a flock. Fire, steam and spray are particles.", kAnimation, 8.5f, 2.5f};
+    Stop stop{"FLOCK AND PARTICLES", "The birds fly as a flock. Fire, steam and spray are particles.", kAnimation, 8.5f, 2.5f};
     stop.track = "three_tunnels.txt";
     stop.trainAt = 605.0f;
     stop.warmUp = 6.0f;

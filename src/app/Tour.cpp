@@ -276,10 +276,10 @@ void Tour::hold(bool on)
         return;
     }
     // The view from behind the gun cannot be turned: the free camera takes its place.
+    const PassView view = m_targets.stage.shownView();
     m_targets.chaseView = !on;
     if (!on)
         return;
-    const PassView view = m_targets.stage.shownView();
     const glm::vec3 back(view.view[0].z, view.view[1].z, view.view[2].z);
     constexpr float kDistance = 40.0f;
     m_targets.camera.setOrbit(view.eye - kDistance * back, std::atan2(back.x, back.z), std::asin(glm::clamp(back.y, -1.0f, 1.0f)), kDistance);

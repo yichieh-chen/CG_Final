@@ -49,6 +49,9 @@ struct Round {
     int breaks = 0;
     int repairs = 0;
     int falls = 0;
+    int bombs = 0;
+    int bombsShot = 0;
+    int bombHits = 0;
     int places = 1;
     int score = 0;
     float health = 0.0f;
@@ -120,6 +123,13 @@ Round play(const std::string& track, Difficulty difficulty, std::uint32_t seed, 
             }
             if (events.trackRepaired)
                 rules.trackRepaired(engine);
+            for (const InkBombs::Event& bomb : events.bombs) {
+                round.bombs += bomb.type == InkBombs::Event::Type::Spat;
+                if (bomb.type == InkBombs::Event::Type::HitTrain) {
+                    ++round.bombHits;
+                    rules.bombHit(bomb.position);
+                }
+            }
             if (events.finished)
                 rules.bossDefeated();
             const glm::vec4 clip = view.projection * view.view * glm::vec4(boss.home() + glm::vec3(0.0f, 19.0f, 0.0f), 1.0f);
@@ -132,7 +142,13 @@ Round play(const std::string& track, Difficulty difficulty, std::uint32_t seed, 
 
         SeaTrainRules::BossLink link;
         if (boss.state() != BossLogic::State::Inactive) { // as SeaTrainMode does it
-            link.hit = [&](const glm::vec3& p, float radius, float damage) { return boss.hit(p, radius, damage) != BossLogic::Hit::Miss; };
+            link.hit = [&](const glm::vec3& p, float radius, float damage) {
+                const BossLogic::Hit hit = boss.hit(p, radius, damage);
+                round.bombsShot += hit == BossLogic::Hit::BombBurst;
+                return hit == BossLogic::Hit::Miss ? 0 : 10;
+            };
+            for (const InkBombs::Bomb& bomb : boss.bombs().flying())
+                link.threats.push_back(bomb.motion);
             link.holdFire = boss.capturingMouse();
             link.dying = boss.healthFraction() <= 0.0f;
             link.weak = !boss.trackBroken() && boss.hint();
@@ -150,10 +166,10 @@ Round play(const std::string& track, Difficulty difficulty, std::uint32_t seed, 
     round.score = rules.score();
     round.health = rules.health();
     round.inPicture = samples > 0 ? static_cast<float>(seen) / static_cast<float>(samples) : 0.0f;
-    std::printf("%-12s %-6s: %s in %3.0f s (boss %2.0f s, %d places, in the picture %2.0f %%), %d breaks, %d repairs, %d falls, health %.2f, %d points\n",
+    std::printf("%-12s %-6s: %s in %3.0f s (boss %2.0f s, %d places, in the picture %2.0f %%), %d breaks, %d repairs, %d falls, %d of %d bombs shot, %d hit, health %.2f, %d points\n",
                 track.c_str(), rules.settings().name, round.outcome == Outcome::Won ? "won" : round.outcome == Outcome::Lost ? "lost" : "escaped",
                 static_cast<double>(round.seconds), static_cast<double>(round.bossSeconds), round.places, static_cast<double>(100.0f * round.inPicture),
-                round.breaks, round.repairs, round.falls, static_cast<double>(round.health), round.score);
+                round.breaks, round.repairs, round.falls, round.bombsShot, round.bombs, round.bombHits, static_cast<double>(round.health), round.score);
     return round;
 }
 
@@ -163,6 +179,8 @@ void testRounds()
         const Round normal = play("archipelago", Difficulty::Normal, seed, 0.0f);
         CHECK(normal.outcome == Outcome::Won);
         CHECK(normal.seconds < 180.0f);
+        CHECK(normal.bombs >= 12 && normal.bombsShot > normal.bombs / 2 && normal.bombHits < normal.bombs / 4);
+        CHECK(normal.bossSeconds > 50.0f && normal.bossSeconds < 90.0f);
         CHECK(normal.repairs >= 2 && normal.repairs >= normal.breaks - 1); // the pointer at the edge does not stop a repair
         CHECK(normal.inPicture > 0.6f);
     }

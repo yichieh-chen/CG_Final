@@ -1,10 +1,10 @@
 #pragma once
 
-#include "core/Rng.h"
 #include "game/Turret.h"
 #include "world/World.h"
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 // The rain of ink bombs that the boss spits: where they come down, how they fly and what they hit.
@@ -15,11 +15,14 @@ public:
     static constexpr float kRadius = 2.1f;
     static constexpr float kHitRadius = 4.8f; // for bullets: small things in the air are hard to hit
 
-    struct Bomb {
-        ballistics::Motion motion;
-        glm::vec3 target{0.0f};
+    struct Place {
+        glm::vec3 position{0.0f};
         glm::vec3 up{0.0f, 1.0f, 0.0f}; // of the rails or the water there
         bool onTrack = false;
+    };
+    struct Bomb {
+        ballistics::Motion motion;
+        Place target;
         float age = 0.0f;
         float flight = 1.0f; // seconds from the mouth to the target
         float flash = 0.0f;  // 1 right after a hit
@@ -42,10 +45,13 @@ public:
     enum class Hit { Miss, Damaged, Burst };
 
     void clear();
-    // number counts within a salvo; trainSpeed is what the train really covers per second.
-    void spit(const World& world, const glm::vec3& mouth, int number, float trainSpeed);
+    // Chooses the places for a whole salvo at once, for a train that goes on as it does now: whoever
+    // changes his speed when the first bomb flies gets away. pause = seconds between two bombs.
+    void aim(const World& world, const glm::vec3& mouth, float pause);
+    int toSpit() const { return kSalvo - m_spat; } // of the salvo
+    void spit(const glm::vec3& mouth);
     // A single one at a place that the caller has chosen.
-    void throwAt(const glm::vec3& from, const glm::vec3& target, const glm::vec3& up, bool onTrack, float flight);
+    void throwAt(const glm::vec3& from, const Place& place, float flight);
     std::vector<Event> update(const World& world, float dt);
     Hit hit(const glm::vec3& position, float radius);
     void burstAll(); // in the air, without harm
@@ -59,8 +65,9 @@ public:
 private:
     void burst(const Bomb& bomb);
 
+    std::array<Place, kSalvo> m_salvo;
+    int m_spat = kSalvo; // of these
     std::vector<Bomb> m_bombs;
     std::vector<Remains> m_remains;
     std::vector<Event> m_events; // of the bombs spat since the last update
-    Rng m_random{41};
 };

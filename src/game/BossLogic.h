@@ -14,8 +14,7 @@
 class BossLogic {
 public:
     enum class State { Inactive, Rising, Idle, Telegraph, Strike, Recover, Diving, Dying };
-    // The first phase only knows the wave; the second begins with the bombs.
-    enum class Attack { Wave, Bombs };
+    enum class Attack { Wave, Bombs }; // in the first phase only the wave
 
     static constexpr float kGapLength = 24.0f;
     static constexpr float kFairSeconds = 8.0f; // the train never needs less time to reach a new gap
@@ -60,6 +59,7 @@ public:
 
     const glm::vec3& home() const { return m_home; }
     glm::mat4 headTransform() const;
+    glm::vec3 mouth() const;
     float yaw() const { return m_yaw; }
     bool weakSpotsOpen() const { return m_state == State::Recover && m_openLeft > 0.0f; }
     std::optional<glm::vec3> hint() const;  // what the player should act on: the glowing point or a weak spot
@@ -99,16 +99,26 @@ private:
         float cost = 0.0f; // for the place alone, wherever the train is
     };
 
+    // An attack from a new place, in seconds from now: the boss is up, it rests with open weak spots,
+    // and it may leave again.
+    struct Visit {
+        float up = 0.0f;
+        float rest = 0.0f;
+        float end = 0.0f;
+    };
+
     struct Glimpse {
         glm::mat4 car{1.0f};
         glm::vec3 gun{0.0f};
         glm::vec2 heading{0.0f}; // unit length, or shorter on a steep track
+        bool rest = false;       // the player wants to hit the weak spots now
     };
 
     static std::vector<Spot> findSpots(const World& world);
-    static std::vector<Glimpse> lookAhead(const World& world, float delay);
+    static Visit visit(int phase, Attack attack, float delay);
+    static std::vector<Glimpse> lookAhead(const World& world, const Visit& visit);
     static float viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot);
-    static Spot bestSpot(const World& world, const std::vector<Spot>& spots, float delay);
+    static Spot bestSpot(const World& world, const std::vector<Spot>& spots, const Visit& visit);
     bool wantsToMove(const World& world) const;
     bool timeToMove(const World& world, float dt);
     void dive();
@@ -161,14 +171,12 @@ private:
 
     Wave m_wave;
     InkBombs m_bombs;
-    int m_spat = 0; // bombs of this salvo
     float m_recoil = 0.0f;
     int m_target = 0;
     int m_lastTarget = -1;
     Break m_break;
     float m_trainPosition = 0.0f; // at the end of the last step
     float m_covered = 0.0f;       // in this step, also when it is held back
-    float m_trainSpeed = 0.0f;    // what it really covers per second
     float m_slowFor = 0.0f;
     bool m_braking = false;
     glm::vec3 m_fallPosition{0.0f};

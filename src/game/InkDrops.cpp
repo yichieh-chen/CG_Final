@@ -69,7 +69,7 @@ void addBomb(std::vector<Metaball>& balls, const InkBombs::Bomb& bomb)
 {
     struct Tail { float delay; float radius; };
     constexpr Tail kTail[] = {{0.055f, 1.45f}, {0.105f, 0.95f}, {0.150f, 0.62f}, {0.200f, 0.40f}};
-    const float beat = 11.0f * bomb.age + bomb.target.x;
+    const float beat = 11.0f * bomb.age + bomb.target.position.x;
     balls.push_back({bomb.motion.position, InkBombs::kRadius * (1.0f + 0.06f * std::sin(beat) + 0.25f * bomb.flash)});
     const glm::vec3 side = glm::normalize(glm::cross(bomb.motion.velocity, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f, 0.0f, 0.0f));
     for (const Tail& tail : kTail) {

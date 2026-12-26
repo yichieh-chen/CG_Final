@@ -526,15 +526,15 @@ void BossFight::addTargetRings(World& world, const WaterSettings& water)
     for (const InkBombs::Bomb& bomb : bombs()) {
         const float left = 1.0f - bomb.progress();
         const float hurry = left < 0.25f ? 0.75f + 0.5f * std::sin(40.0f * bomb.age) : 1.0f;
-        glm::vec3 center = bomb.target + 0.5f * bomb.up;
-        glm::vec3 up = bomb.up;
-        if (!bomb.onTrack) { // it floats on the swell
+        glm::vec3 center = bomb.target.position + 0.5f * bomb.target.up;
+        glm::vec3 up = bomb.target.up;
+        if (!bomb.target.onTrack) { // it floats on the swell
             constexpr float kSide = 3.0f;
-            const auto height = [&](float x, float z) { return sineWaveHeight(water, flat(bomb.target) + glm::vec2(x, z), world.time); };
+            const auto height = [&](float x, float z) { return sineWaveHeight(water, flat(bomb.target.position) + glm::vec2(x, z), world.time); };
             const float slopeX = (height(kSide, 0.0f) - height(-kSide, 0.0f)) / (2.0f * kSide);
             const float slopeZ = (height(0.0f, kSide) - height(0.0f, -kSide)) / (2.0f * kSide);
             up = glm::normalize(glm::vec3(-slopeX, 1.0f, -slopeZ));
-            center = bomb.target + glm::vec3(0.0f, height(0.0f, 0.0f) + 0.9f, 0.0f);
+            center = bomb.target.position + glm::vec3(0.0f, height(0.0f, 0.0f) + 0.9f, 0.0f);
         }
         const glm::vec3 side = glm::normalize(glm::cross(up, std::abs(up.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
         const float turn = 1.5f * bomb.age;

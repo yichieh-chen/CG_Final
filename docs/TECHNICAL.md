@@ -513,7 +513,7 @@ $$
 
 按 `Showcase` 的 `Open a whirlpool` 就能單獨觀察。
 
-![漩渦：漏斗、螺旋的泡沫和中間的心臟](images/whirlpool.jpg)
+![漩渦：漏斗、螺旋的泡沫，以及水柱上的心臟](images/funnel.jpg)
 
 ## 11. 水面的反射、折射和焦散
 

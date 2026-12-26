@@ -2,8 +2,10 @@
 #include "style.glsl"
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
+#include "water_wall.glsl"
 
 in vec3 vWorld;
+in vec2 vFlat;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragNormal;
 
@@ -115,7 +117,7 @@ float swellCrest(vec4 swell, vec2 travel, Footprint pixel)
     float fromCrest = abs(dot(swell.yz, travel) / min(swell.w, -1e-3)); // world units
     float height = swell.x / max(uSwellHeight, 0.2);
     float size = pixelStep(pixel, travel);
-    vec2 p = mat2(travel.x, -travel.y, travel.y, travel.x) * vWorld.xz + vec2(-0.6 * uTime, 0.0);
+    vec2 p = mat2(travel.x, -travel.y, travel.y, travel.x) * vFlat + vec2(-0.6 * uTime, 0.0);
     float tear = 0.7 * valueNoise(p * vec2(0.7, 0.18)) + 0.3 * mix(valueNoise(p * vec2(2.6, 1.3)), 0.5, smoothstep(0.1, 0.4, size));
     float width = 0.5 * smoothstep(0.15, 0.7, height) * smoothstep(0.42, 0.62, tear + 0.25 * height);
     fromCrest += (0.3 * valueNoise(p * 2.7) - 0.15) * (1.0 - smoothstep(0.1, 0.3, size)); // a ragged edge up close
@@ -151,6 +153,34 @@ vec2 farStrokes(vec2 xz, float distanceToEye, float spacing, float share, Footpr
     return max(cellStrokes(xz, level, 1.0 - turn, share, pixel), cellStrokes(xz, level + 1.0, turn, share, pixel));
 }
 
+// Flat bands that follow the height, dark at the foot and clear below the crest, hatched along the slope,
+// with a torn lip of foam. sunThrough is 1 where the sun stands behind the wave.
+vec3 wallColor(vec3 color, vec2 xz, float height, float share, float sunThrough)
+{
+    float ahead = wallPlace(xz).x;
+    float up = clamp(height / uWallSize.z, 0.0, 1.0);
+    // The pattern lies still in the world, so it climbs up the front while the wave moves on.
+    vec2 p = vec2(dot(xz, vec2(-uWallDirection.y, uWallDirection.x)), dot(xz, uWallDirection));
+    float level = up + 0.16 * (valueNoise(vec2(p.x * 0.23, uTime * 0.6)) - 0.5) + 0.10 * (valueNoise(p * vec2(1.1, 0.2)) - 0.5);
+    float front = share * smoothstep(0.0, 0.15, ahead);
+
+    // It shades the water at its foot.
+    color *= mix(vec3(1.0), vec3(0.60, 0.52, 0.72), front * flatStep(0.0, 2.3 - ahead + 0.5 * valueNoise(p * 0.35)));
+    vec3 foot = WATER_DEEP * vec3(0.55, 0.45, 0.70);
+    color = mix(color, foot, front * (1.0 - flatStep(0.36, level)));
+    float hatch = valueNoise(p * vec2(1.5, 0.13));
+    color = mix(color, foot, 0.8 * front * flatStep(0.62, hatch) * (1.0 - flatStep(0.66, level)));
+    color = mix(color, SHADE_INK, 0.5 * front * halftone(gl_FragCoord.xy, 6.0, 0.55 * (1.0 - smoothstep(0.30, 0.75, level))));
+    vec3 clear = mix(1.1 * WATER_SHALLOW, vec3(1.10, 0.40, 0.15), sunThrough);
+    color = mix(color, clear, 0.85 * front * flatStep(0.70, level));
+
+    float torn = 0.65 * valueNoise(p * vec2(0.9, 0.12) + 5.0) + 0.35 * valueNoise(p * 1.7);
+    float down = ahead > 0.0 ? 0.62 * ahead : -1.1 * ahead;
+    float tall = smoothstep(0.35, 0.6, up);
+    color = mix(color, color * vec3(0.45, 0.35, 0.60), front * tall * flatStep(0.0, torn - 0.30 - down + 0.10)); // under the lip
+    return mix(color, FOAM_COLOR, 0.95 * share * tall * flatStep(0.0, torn - 0.30 - down));
+}
+
 vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
 
 void main()
@@ -162,11 +192,13 @@ void main()
     Footprint pixel = footprint(ray, distanceToEye);
     float lost = smoothstep(1.0, 5.0, pixel.along); // 1 where whole waves disappear in a pixel
 
-    vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vWorld.xz)).xyz;
-    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vWorld.xz)).xyz, texture(uHeightMap, detailUvB(vWorld.xz)).xyz);
+    float wall = wallShare(vFlat);
+    vec3 ripples = uRippleStrength * mix(1.0, uWallGain, wall) * texture(uRipples, rippleUv(vFlat)).xyz;
+    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat)).xyz, texture(uHeightMap, detailUvB(vFlat)).xyz);
     vec2 travel = normalize(uWaves[0].xy);
-    vec4 swell = visibleSwell(vWorld.xz, travel, pixel);
-    vec3 broad = swell.xyz + ripples + whirlpoolSurface(vWorld.xz);
+    vec4 swell = visibleSwell(vFlat, travel, pixel);
+    vec3 broad = swell.xyz + ripples + whirlpoolSurface(vFlat);
+    broad.yz = leanSlope(broad.yz, ripples.yz, wall);
     vec2 slope = broad.yz + detail.yz;
 
     float side = uUnderwater == 1 ? -1.0 : 1.0;
@@ -223,10 +255,10 @@ void main()
             vec3 body = mix(WATER_SHALLOW, WATER_DEEP, smoothstep(0.0, 16.0, depth));
             murk = max(1.0 - exp(-0.035 * path - 0.003 * depth * depth), lost);
             transmitted = mix(transmitted, body, murk);
-            float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vWorld.xz * 0.15));
+            float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vFlat * 0.15));
             // The distance term keeps foam off wave faces with nothing close behind them.
             float gap = max(vWorld.y - straight.y, 0.2 * distance(straight, vWorld));
-            shore = 1.0 - smoothstep(0.6, 0.75, gap / lap + 0.5 * valueNoise(vWorld.xz * 1.7 + uTime * 0.4));
+            shore = 1.0 - smoothstep(0.6, 0.75, gap / lap + 0.5 * valueNoise(vFlat * 1.7 + uTime * 0.4));
         }
     } else if (uUnderwater == 1) {
         transmitted = skyAt(bent);
@@ -254,23 +286,25 @@ void main()
         vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
         float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
         color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint * (1.0 - lost));
-        // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
-        float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
-        float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));
+        // Broken foam on tall crests, more of it the taller they are, and a faint line along every ring.
+        float patches = valueNoise(vFlat * 0.9 + uTime * 0.5);
+        float crest = smoothstep(0.35, 0.9, ripples.x) * smoothstep(0.0, 0.1, patches - 0.5 + 0.25 * smoothstep(1.2, 3.0, ripples.x));
         float ridge = 1.0 - flatStep(0.03, length(ripples.yz));
         // Relative to the surroundings: a passing wave leaves the water raised for a while.
-        float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vWorld.xz), 4.0).x;
+        float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vFlat), 4.0).x;
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
-        crest = max(crest, swellCrest(swell, travel, pixel));
+        crest = max(crest, swellCrest(swell, travel, pixel)) * (1.0 - wall);
         color = mix(color, FOAM_COLOR, 0.85 * max(shore, crest));
-        color = whirlpoolColor(color, vWorld.xz);
+        color = whirlpoolColor(color, vFlat);
+        if (wall > 0.0)
+            color = wallColor(color, vFlat, ripples.x, wall, smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y));
     }
 
     if (uUnderwater == 0) {
         if (lost > 0.0) {
             // Where the waves are too small to be drawn, a few long strokes stand for them.
             float underSun = smoothstep(0.970, 0.998, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
-            vec2 place = vWorld.xz - 0.8 * uTime * travel;
+            vec2 place = vFlat - 0.8 * uTime * travel;
             vec2 stroke = farStrokes(place, distanceToEye, 2.0, mix(0.35, 0.9, underSun), pixel);
             if (underSun > 0.0)
                 stroke.x = max(stroke.x, farStrokes(place, distanceToEye, 1.0, 1.1 * underSun, pixel).x);

@@ -35,6 +35,12 @@ constexpr float kHighestWave = 14.0f; // generous, for culling
 // The outermost vertices lie this many eye heights away, less than half a pixel below the true horizon.
 constexpr float kHorizonPerHeight = 3000.0f;
 constexpr float kNearestHorizon = 20000.0f;
+// A wavefront is drawn this much higher than asked for, rises out of the sea and later sinks back
+// into the plain hump of the simulation; in seconds.
+constexpr float kWallHeight = 1.3f;
+constexpr float kWallRise = 0.5f;
+constexpr float kWallSinks = 7.0f;
+constexpr float kWallGone = 10.0f;
 constexpr int kWaveCount = 6;
 constexpr float kPi = 3.14159265f;
 // The swell dies out where the grid gets too coarse to carry it.
@@ -130,7 +136,18 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
 }
 
 struct Water::Impl {
+    // The last wavefront; see water_wall.glsl.
+    struct Wall {
+        glm::vec2 crest{0.0f}; // a point on it
+        glm::vec2 direction{1.0f, 0.0f};
+        float width = 1.0f;
+        float height = 1.0f;
+        float left = 1.0f; // share of the height that the damping has left in the simulation
+        float age = kWallGone;
+    };
+
     WaterSim ripples;
+    Wall wall;
     HeightMapSequence heightMap;
     IndexGrid surfaceGrid{kSurfaceCells, kCellsPerTile};
     IndexGrid causticGrid{kCausticCells, kCellsPerTile};
@@ -151,6 +168,7 @@ struct Water::Impl {
     Impl();
     // Uniforms and textures of water_surface.glsl; units 0 and 1.
     void bindSurface(const Shader& shader, const WaterSettings& settings, float time) const;
+    void setWall(const Shader& shader) const;
     void renderCaustics(const WaterSettings& settings, const FrameContext& frame);
 };
 
@@ -176,6 +194,16 @@ void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& setting
     shader.set("uRippleHalfSize", kRippleHalfSize);
     heightMap.surface().bind(0);
     ripples.surface().bind(1);
+}
+
+void Water::Impl::setWall(const Shader& shader) const
+{
+    const float height = kWallHeight * wall.height;
+    shader.set("uWallCrest", wall.crest);
+    shader.set("uWallDirection", wall.direction);
+    shader.set("uWallSize", glm::vec3(wall.width, WaterSim::kCrestLength, height));
+    shader.set("uWallGain", glm::smoothstep(0.0f, kWallRise, wall.age) * kWallHeight / wall.left);
+    shader.set("uWallShare", 1.0f - glm::smoothstep(kWallSinks, kWallGone, wall.age));
 }
 
 void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameContext& frame)
@@ -250,12 +278,22 @@ void Water::addDrop(const glm::vec2& xz, float radius, float strength)
 
 void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength)
 {
+    if (glm::dot(direction, direction) < 1e-12f)
+        return;
     m_impl->ripples.addWavefront(point, direction, width, strength);
+    m_impl->wall = {point, glm::normalize(direction), width, strength, 1.0f, 0.0f};
 }
 
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
+    Impl::Wall& wall = m_impl->wall;
+    if (wall.age < kWallGone) {
+        wall.age += dt;
+        wall.crest += WaterSim::kWaveSpeed * dt * wall.direction;
+        // The simulation damps the speed, of which a wave has half its energy.
+        wall.left = std::max(wall.left * std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f)), 0.2f);
+    }
 }
 
 void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
@@ -341,6 +379,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uSceneReflection", reflection ? 1 : 0);
     shader.set("uSceneRefraction", refraction ? 1 : 0);
     shader.set("uUnderwater", isUnderwater(settings, frame) ? 1 : 0);
+    impl.setWall(shader);
     shader.set("uWhirlpool", glm::vec4(whirlpool.center, whirlpool.radius, whirlpool.strength));
     shader.set("uWhirlpoolTurn", whirlpool.turn);
     shader.set("uSky", 2);

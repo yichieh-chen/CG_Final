@@ -77,6 +77,7 @@ void WaterSim::step(float dt, float damping)
         m_impulseShader.set("uPoint", impulse.point);
         m_impulseShader.set("uDirection", impulse.direction);
         m_impulseShader.set("uSize", impulse.size);
+        m_impulseShader.set("uLength", kCrestLength);
         m_impulseShader.set("uStrength", impulse.strength);
         drawFullscreenTriangle();
     }

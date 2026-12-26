@@ -75,6 +75,8 @@ private:
     float panelShare() const; // of the window width
     void frameTrack();
     void lookAtShowcase();
+    void lookAtDeviation(); // where evenly spaced samples cut a bend short the most
+    void lookAt(const glm::vec3& target, float yaw, float pitch, float distance); // from the world view, beside the panel
     void update(float dt); // called at a fixed 60 Hz
     void updateEditMode(float dt);
     void updatePlayMode(float dt);

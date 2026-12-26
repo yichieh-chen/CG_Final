@@ -543,34 +543,41 @@ Frame Track::frameAtParam(float u) const
     return makeFrame(evaluate(u, 0), tangentAt(u), up);
 }
 
-std::vector<Frame> Track::sampleUniform(float spacing) const
+CurveSamples Track::sampleUniform(float spacing) const
 {
-    return sample(std::numeric_limits<float>::infinity(), spacing);
+    return sample(std::numeric_limits<float>::infinity(), spacing, 0.0f);
 }
 
-std::vector<Frame> Track::sampleAdaptive(float maxAngleRadians, float maxSpacing) const
+CurveSamples Track::sampleAdaptive(float tolerance, float maxSpacing, float halfWidth) const
 {
-    return sample(maxAngleRadians, maxSpacing);
+    return sample(tolerance, maxSpacing, halfWidth);
 }
 
-// Every table step costs the larger of its share of the allowed turn and of the allowed length.
-// Frames at equal cost therefore respect both limits and spread evenly.
-std::vector<Frame> Track::sample(float maxAngleRadians, float maxSpacing) const
+// Every table step costs its share of the longest piece that may start there. Samples at equal cost
+// therefore respect both limits and spread the error evenly.
+CurveSamples Track::sample(float tolerance, float maxSpacing, float halfWidth) const
 {
-    maxAngleRadians = std::max(maxAngleRadians, 1e-3f);
+    tolerance = std::max(tolerance, 1e-5f);
     maxSpacing = std::max(maxSpacing, 1e-2f);
     const size_t steps = m_upTable.size();
     const bool linear = m_type == CurveType::Linear;
 
     std::vector<float> cost(steps + 1, 0.0f);
+    double total = 0.0;
     glm::vec3 tangent = tangentAt(0.0f);
     for (size_t k = 0; k < steps; ++k) {
         const size_t next = (k + 1) % steps;
+        const float length = m_arcTable[k + 1] - m_arcTable[k];
         const glm::vec3 nextTangent = tangentAt(static_cast<float>(next) * kStep);
-        float turn = std::max(angleBetween(tangent, nextTangent), angleBetween(m_upTable[k], m_upTable[next]));
-        if (linear && next % kSamplesPerSegment == 0)
-            turn = 0.0f; // the corner gets its own frames
-        cost[k + 1] = cost[k] + std::max(turn / maxAngleRadians, (m_arcTable[k + 1] - m_arcTable[k]) / maxSpacing);
+        const bool corner = linear && next % kSamplesPerSegment == 0; // gets its own frames
+        const float turn = corner ? 0.0f : angleBetween(tangent, nextTangent);
+        const float twist = corner ? 0.0f : angleBetween(m_upTable[k], m_upTable[next]);
+        // The chord of an arc of length h that turns by a leaves it by h a / 8. The outer line of a bend
+        // is longer than its middle, and where the track twists, the lines run in a helix around it.
+        const float error = ((length + halfWidth * turn) * turn + halfWidth * twist * twist) / 8.0f;
+        // The error grows with the square of the length, so its root is what adds up.
+        total += static_cast<double>(std::max(std::sqrt(error / tolerance), length / maxSpacing));
+        cost[k + 1] = static_cast<float>(total);
         tangent = nextTangent;
     }
 
@@ -583,14 +590,18 @@ std::vector<Frame> Track::sample(float maxAngleRadians, float maxSpacing) const
     };
     const auto intervals = [](float total) { return static_cast<int>(std::ceil(total - 1e-3f)); };
 
-    std::vector<Frame> frames;
+    CurveSamples samples;
+    const auto add = [&samples](float place, const Frame& frame) {
+        samples.places.push_back(place);
+        samples.frames.push_back(frame);
+    };
     if (!linear) {
         const int count = std::max(8, intervals(cost.back()));
         for (int i = 0; i < count; ++i) {
-            const float c = cost.back() * static_cast<float>(i) / static_cast<float>(count);
-            frames.push_back(frameAt(convert(cost, m_arcTable, c)));
+            const float s = convert(cost, m_arcTable, cost.back() * static_cast<float>(i) / static_cast<float>(count));
+            add(s, frameAt(s));
         }
-        return frames;
+        return samples;
     }
 
     struct Side {
@@ -609,15 +620,44 @@ std::vector<Frame> Track::sample(float maxAngleRadians, float maxSpacing) const
         const float to = convert(m_arcTable, cost, side.end - margin);
         const int count = std::max(1, intervals(to - from));
         for (int j = 0; j <= count; ++j) {
-            const float c = glm::mix(from, to, static_cast<float>(j) / static_cast<float>(count));
-            frames.push_back(frameAt(convert(cost, m_arcTable, c)));
+            const float s = convert(cost, m_arcTable, glm::mix(from, to, static_cast<float>(j) / static_cast<float>(count)));
+            add(s, frameAt(s));
         }
-        const Frame arriving = frames.back();
+        const Frame arriving = samples.frames.back();
         const Frame leaving = frameAt(sides[(i + 1) % sides.size()].begin + 1e-3f);
         const glm::vec3 halfway = arriving.tangent + leaving.tangent;
-        frames.push_back(makeFrame(evaluate(paramAt(side.end), 0),
-                                   glm::length(halfway) > 1e-2f ? glm::normalize(halfway) : arriving.tangent,
-                                   arriving.up + leaving.up));
+        add(side.end, makeFrame(evaluate(paramAt(side.end), 0),
+                                glm::length(halfway) > 1e-2f ? glm::normalize(halfway) : arriving.tangent,
+                                arriving.up + leaving.up));
     }
-    return frames;
+    return samples;
+}
+
+Track::Deviation Track::deviation(const CurveSamples& samples, float halfWidth) const
+{
+    constexpr int kChecks = 16; // per piece
+    const auto toPiece = [](const glm::vec3& p, const glm::vec3& a, const glm::vec3& b) {
+        const glm::vec3 along = b - a;
+        const float square = glm::dot(along, along);
+        const float x = square > 0.0f ? glm::clamp(glm::dot(p - a, along) / square, 0.0f, 1.0f) : 0.0f;
+        return glm::distance(p, a + x * along);
+    };
+    Deviation worst;
+    const size_t n = samples.frames.size();
+    for (size_t i = 0; i < n; ++i) {
+        const Frame& a = samples.frames[i];
+        const Frame& b = samples.frames[(i + 1) % n];
+        const float length = wrap(samples.places[(i + 1) % n] - samples.places[i], m_length);
+        for (int k = 1; k < kChecks; ++k) {
+            const float s = samples.places[i] + length * static_cast<float>(k) / static_cast<float>(kChecks);
+            const Frame f = frameAt(s);
+            for (const float side : {-halfWidth, halfWidth}) {
+                const float distance = toPiece(f.position + side * f.right, a.position + side * a.right, b.position + side * b.right);
+                if (distance > worst.distance)
+                    worst = {distance, s};
+            }
+        }
+    }
+    worst.place = wrap(worst.place, m_length);
+    return worst;
 }

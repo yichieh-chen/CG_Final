@@ -15,7 +15,7 @@ const glm::vec3 kWood(0.27f, 0.15f, 0.08f);
 // The rail plane, where wheels touch, is the top of the rails.
 constexpr float kRailHeight = 0.6f;
 constexpr float kTieHeight = 0.5f;
-constexpr float kAdaptiveAngle = 0.05f;
+constexpr float kAdaptiveTolerance = 0.015f; // between the rails and the curve; a rail is 0.56 wide
 constexpr float kAdaptiveSpacing = 12.0f;
 constexpr float kUniformSpacing = 1.0f;
 
@@ -87,15 +87,24 @@ float positive(float value, float period)
 }
 
 // From the end of the gap round to its beginning.
-std::vector<Frame> intactFrames(const Track& track, const TrackMeshOptions& options)
+CurveSamples intactSamples(const Track& track, const TrackMeshOptions& options)
 {
     constexpr float kSpacing = 1.5f;
     const float intact = positive(options.gapBegin - options.gapEnd, track.length());
     const int steps = std::max(2, static_cast<int>(std::ceil(intact / (kSpacing * coarseness(track)))));
-    std::vector<Frame> frames;
-    for (int i = 0; i <= steps; ++i)
-        frames.push_back(track.frameAt(options.gapEnd + intact * static_cast<float>(i) / static_cast<float>(steps)));
-    return frames;
+    CurveSamples samples;
+    for (int i = 0; i <= steps; ++i) {
+        samples.places.push_back(positive(options.gapEnd + intact * static_cast<float>(i) / static_cast<float>(steps), track.length()));
+        samples.frames.push_back(track.frameAt(samples.places.back()));
+    }
+    return samples;
+}
+
+// Pieces that are n times longer leave the curve n * n times further.
+CurveSamples adaptiveSamples(const Track& track, const TrackMeshOptions& options)
+{
+    const float longer = coarseness(track) * static_cast<float>(std::max(options.fewerSamples, 1));
+    return track.sampleAdaptive(kAdaptiveTolerance * longer * longer, kAdaptiveSpacing * longer, 0.5f * options.gauge);
 }
 
 } // namespace
@@ -128,11 +137,10 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
 
     const bool closed = options.gapBegin == options.gapEnd;
     const float coarse = coarseness(track);
-    const std::vector<Frame> frames = !closed          ? intactFrames(track, options)
-                                      : options.adaptive ? track.sampleAdaptive(kAdaptiveAngle * coarse, kAdaptiveSpacing * coarse)
-                                                         : track.sampleUniform(kUniformSpacing * coarse);
-    result.railFrames = static_cast<int>(frames.size());
-    result.rails = buildRails(frames, options.gauge, closed, track.curveType() == CurveType::Linear);
+    result.railSamples = !closed            ? intactSamples(track, options)
+                         : options.adaptive ? adaptiveSamples(track, options)
+                                            : track.sampleUniform(kUniformSpacing * coarse);
+    result.rails = buildRails(result.railSamples.frames, options.gauge, closed, track.curveType() == CurveType::Linear);
 
     const int ties = evenCount(track.length(), options.tieSpacing * coarse);
     for (int i = 0; i < ties; ++i) {
@@ -144,4 +152,26 @@ TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options)
     result.supports = std::move(supports.mesh);
     result.supported = std::move(supports.places);
     return result;
+}
+
+MeshData buildOtherRails(const CurveSamples& samples, float gauge, const glm::vec3& color)
+{
+    constexpr float kHalfWidth = 0.55f;
+    constexpr float kTop = -0.2f;
+    MeshData rails;
+    for (const float side : {-0.5f, 0.5f}) {
+        std::vector<Frame> path = samples.frames;
+        for (Frame& f : path)
+            f.position += side * gauge * f.right;
+        rails.append(sweep(rectangle(-kHalfWidth, -kRailHeight, kHalfWidth, kTop), path, true, color));
+    }
+    Frame back;
+    Frame front;
+    back.position.z = -kHalfWidth;
+    front.position.z = kHalfWidth;
+    const float half = 0.5f * gauge;
+    const MeshData rung = sweep(rectangle(-half, -kRailHeight, half, kTop), {back, front}, false, color);
+    for (const Frame& f : samples.frames)
+        rails.append(rung, f.matrix());
+    return rails;
 }

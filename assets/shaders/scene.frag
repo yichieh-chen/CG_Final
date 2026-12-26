@@ -10,6 +10,7 @@ const int MATERIAL_METAL = 3;
 const int MATERIAL_EMISSIVE = 4;
 const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
+const int MATERIAL_MARKER = 7; // a flat sign that brings its own outline
 
 in vec3 vWorldPosition;
 in vec3 vLocalPosition;
@@ -319,7 +320,7 @@ void main()
     float daylight = 1.0;       // less inside a tunnel
     float headlightReach = 1.0;
 
-    if (uMaterial == MATERIAL_EMISSIVE) {
+    if (uMaterial == MATERIAL_EMISSIVE || uMaterial == MATERIAL_MARKER) {
         color = albedo;
     } else {
         if (uMaterial == MATERIAL_TERRAIN) {
@@ -356,7 +357,7 @@ void main()
         color = mix(color, uDissolveGlow * (margin < 0.035 ? 1.0 : 0.45), edge * min(uDissolve * 20.0, 1.0));
     }
 
-    if (opening > 0.0)
+    if (opening > 0.0 || uMaterial == MATERIAL_MARKER)
         outlined = 0.0; // or every dot would get its own ink line
 
     if (!uOrtho) {

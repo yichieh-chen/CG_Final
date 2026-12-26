@@ -167,7 +167,7 @@ void testFrames()
                 CHECK(orthonormal(track.frameAtParam(static_cast<float>(i) * 0.01f)));
                 CHECK(orthonormal(track.frameAt(static_cast<float>(i) * 0.5f)));
             }
-            for (const Frame& f : track.sampleAdaptive(0.05f, 10.0f))
+            for (const Frame& f : track.sampleAdaptive(0.02f, 10.0f, 2.5f).frames)
                 CHECK(orthonormal(f));
             for (const Vertex& v : buildTrackMesh(track).rails.vertices)
                 CHECK(std::isfinite(glm::length(v.position)) && std::isfinite(glm::length(v.normal)));
@@ -276,35 +276,53 @@ void testFiles()
     CHECK(threw);
 }
 
+constexpr float kHalfGauge = 2.5f;
+
 void testSampling()
 {
+    // The deviation of evenly spaced samples on a circle is known: that of the outer rail is the larger one.
+    std::vector<ControlPoint> circle;
+    for (int i = 0; i < 48; ++i) {
+        const float angle = 6.2831853f * static_cast<float>(i) / 48.0f;
+        circle.push_back({{40.0f * std::cos(angle), 5.0f, 40.0f * std::sin(angle)}});
+    }
+    Track track;
+    track.setPoints(circle);
+    const float radius = track.length() / 6.2831853f;
+    for (const int count : {8, 20, 60}) {
+        const CurveSamples even = track.sampleUniform(track.length() / static_cast<float>(count));
+        CHECK(static_cast<int>(even.frames.size()) == count && even.places.size() == even.frames.size());
+        const float share = 1.0f - std::cos(3.14159265f / static_cast<float>(count));
+        CHECK(std::abs(track.deviation(even, 0.0f).distance / (radius * share) - 1.0f) < 0.02f);
+        CHECK(std::abs(track.deviation(even, kHalfGauge).distance / ((radius + kHalfGauge) * share) - 1.0f) < 0.02f);
+    }
+
     // A stadium: two long straights joined by tight ends.
     std::vector<ControlPoint> stadium;
     for (int i = 0; i <= 8; ++i)
         stadium.push_back({{-80.0f + 20.0f * static_cast<float>(i), 5.0f, 20.0f}});
     for (int i = 0; i <= 8; ++i)
         stadium.push_back({{80.0f - 20.0f * static_cast<float>(i), 5.0f, -20.0f}});
-    Track track;
     track.setPoints(stadium);
-
-    const float angle = 0.05f;
     const float spacing = 12.0f;
-    const std::vector<Frame> frames = track.sampleAdaptive(angle, spacing);
-    CHECK(static_cast<float>(frames.size()) < 0.5f * static_cast<float>(track.sampleUniform(1.0f).size()));
+    const CurveSamples adaptive = track.sampleAdaptive(0.02f, spacing, kHalfGauge);
     int straight = 0;
     int curved = 0;
-    for (size_t i = 0; i < frames.size(); ++i) {
-        const Frame& next = frames[(i + 1) % frames.size()];
-        CHECK(glm::distance(frames[i].position, next.position) < 1.02f * spacing);
-        CHECK(glm::dot(frames[i].tangent, next.tangent) > std::cos(1.1f * angle));
-        const float x = std::abs(frames[i].position.x);
-        straight += x < 40.0f;
-        curved += x > 60.0f;
+    for (size_t i = 0; i < adaptive.frames.size(); ++i) {
+        const Frame& f = adaptive.frames[i];
+        CHECK(glm::distance(f.position, adaptive.frames[(i + 1) % adaptive.frames.size()].position) < 1.02f * spacing);
+        CHECK(glm::distance(f.position, track.frameAt(adaptive.places[i]).position) < 1e-3f);
+        straight += std::abs(f.position.x) < 40.0f;
+        curved += std::abs(f.position.x) > 60.0f;
     }
     CHECK(straight >= 12 && straight <= 20); // 160 units at no more than 12 each
-    CHECK(curved > 5 * straight);
-
-    const std::vector<Frame> uniform = track.sampleUniform(2.0f);
+    CHECK(curved > 3 * straight);
+    // The place of the largest deviation of even samples lies in a tight end.
+    const CurveSamples even = track.sampleUniform(track.length() / static_cast<float>(adaptive.frames.size()));
+    const Track::Deviation worst = track.deviation(even, kHalfGauge);
+    CHECK(std::abs(track.frameAt(worst.place).position.x) > 60.0f);
+    CHECK(worst.distance > 4.0f * track.deviation(adaptive, kHalfGauge).distance);
+    const std::vector<Frame> uniform = track.sampleUniform(2.0f).frames;
     const float gap = track.length() / static_cast<float>(uniform.size());
     CHECK(gap <= 2.001f);
     for (size_t i = 0; i < uniform.size(); ++i) {
@@ -314,9 +332,40 @@ void testSampling()
 
     Track square;
     square.setCurveType(CurveType::Linear);
-    const std::vector<Frame> corners = square.sampleAdaptive(angle, 1000.0f);
-    CHECK(corners.size() == 12); // both ends of each side and its corner
-    CHECK(square.sampleUniform(1.0f).size() > 240);
+    const CurveSamples corners = square.sampleAdaptive(0.02f, 1000.0f, kHalfGauge);
+    CHECK(corners.frames.size() == 12); // both ends of each side and its corner
+    CHECK(square.deviation(corners, 0.0f).distance < 1e-3f);
+    CHECK(square.sampleUniform(1.0f).frames.size() > 240);
+}
+
+// What the editor shows: adaptive rails and as many samples at even distances, all of them or a few.
+void testSamplingComparison()
+{
+    for (const char* name : kFiles) {
+        Track track;
+        track.load(samplePath(name));
+        for (const CurveType type : {CurveType::Cardinal, CurveType::BSpline, CurveType::Interpolating}) {
+            track.setCurveType(type);
+            float tolerance = 0.0f;
+            size_t all = 0;
+            for (const int fewer : {1, 3, 6}) {
+                TrackMeshOptions options;
+                options.fewerSamples = fewer;
+                const CurveSamples rails = buildTrackMesh(track, options).railSamples;
+                const size_t count = rails.frames.size();
+                all = fewer == 1 ? count : all;
+                CHECK(count * static_cast<size_t>(fewer) >= all && (count - 1) * static_cast<size_t>(fewer) < all);
+                const CurveSamples even = track.sampleUniform(track.length() / static_cast<float>(count));
+                CHECK(even.frames.size() == count);
+
+                // Evenly spread errors grow with the square of the piece length, and are smaller than those of even pieces.
+                const float error = track.deviation(rails, kHalfGauge).distance;
+                tolerance = fewer == 1 ? error : tolerance;
+                CHECK(error < 0.025f * static_cast<float>(fewer * fewer) && error > 0.5f * tolerance * static_cast<float>(fewer * fewer));
+                CHECK(track.deviation(even, kHalfGauge).distance > 1.15f * error);
+            }
+        }
+    }
 }
 
 // Every edge of a closed surface is used once in each direction, counting vertices by position.
@@ -377,7 +426,7 @@ void testMeshes()
             const TrackMesh adaptive = buildTrackMesh(track, options);
             options.adaptive = false;
             const TrackMesh uniform = buildTrackMesh(track, options);
-            CHECK(adaptive.railFrames > 0 && adaptive.railFrames < uniform.railFrames);
+            CHECK(!adaptive.railSamples.frames.empty() && adaptive.railSamples.frames.size() < uniform.railSamples.frames.size());
             CHECK(facesMatchNormals(adaptive.rails) && facesMatchNormals(adaptive.tie));
             CHECK(facesMatchNormals(adaptive.supports) && !adaptive.supports.indices.empty());
             const float ties = static_cast<float>(adaptive.tieInstances.size());
@@ -541,6 +590,7 @@ int main(int, char** argv)
     testEditing();
     testFiles();
     testSampling();
+    testSamplingComparison();
     testMeshes();
     testSupportsAvoidTrack();
     testInterpolation();

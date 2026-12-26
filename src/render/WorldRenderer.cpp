@@ -225,7 +225,7 @@ void WorldRenderer::placePlants()
         group.mesh.setInstances(group.instances);
 }
 
-void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
+void WorldRenderer::rebuildTrack(const World& world, bool adaptive, int fewerSamples)
 {
     const TrackSamples samples(world.track);
     bool moved = false;
@@ -244,13 +244,15 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
         land.add(*m_works[i], world.sites[i].position, m_islands[i].reach, world.sites[i].lighthouseHeight);
     TrackMeshOptions options;
     options.adaptive = adaptive;
+    options.fewerSamples = fewerSamples;
     options.supportBaseY = kSeaFloorY;
     options.land = &land;
     options.gapBegin = world.gapBegin;
     options.gapEnd = world.gapEnd;
     const TrackMesh mesh = buildTrackMesh(world.track, options);
-    m_railFrames = mesh.railFrames;
     m_rails = Mesh(mesh.rails);
+    m_railSamples = mesh.railSamples;
+    m_marks.clear();
     m_supports = Mesh(mesh.supports);
     m_ties.mesh = Mesh(mesh.tie);
     m_ties.instances.clear();
@@ -262,6 +264,7 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
     m_gapBegin = world.gapBegin;
     m_gapEnd = world.gapEnd;
     m_adaptive = adaptive;
+    m_fewerSamples = fewerSamples;
 }
 
 // The terrain of one island with its cuttings and tunnels, and the plants on it.
@@ -433,9 +436,12 @@ void WorldRenderer::addFlock(const World& world, bool instancing)
 
 const RenderList& WorldRenderer::build(const World& world, const WorldViewSettings& settings)
 {
-    if (world.track.revision() != m_trackRevision || settings.adaptiveRails != m_adaptive ||
+    const bool compare = settings.samplePoints && settings.compareSampling && settings.adaptiveRails &&
+                         world.track.curveType() != CurveType::Linear; // which has no bends to cut
+    const int fewerSamples = compare ? settings.fewerSamples : 1;
+    if (world.track.revision() != m_trackRevision || settings.adaptiveRails != m_adaptive || fewerSamples != m_fewerSamples ||
         world.gapBegin != m_gapBegin || world.gapEnd != m_gapEnd)
-        rebuildTrack(world, settings.adaptiveRails);
+        rebuildTrack(world, settings.adaptiveRails, fewerSamples);
     if (settings.creatureDetail != m_creatureDetail)
         loadCreatures(settings.creatureDetail);
 
@@ -472,6 +478,14 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
 
     add(m_rails, identity, Material::Metal);
+    if (settings.samplePoints) {
+        if (m_marks.empty() || m_marks.comparing() != compare)
+            m_marks.measure(world.track, m_railSamples, compare);
+        if (!settings.flatMarks)
+            m_marks.append(m_list, settings.eye, settings.minPointSize);
+    } else if (!m_marks.empty()) {
+        m_marks.clear();
+    }
     add(m_supports, identity, Material::Plain);
     addGroup(m_ties, settings.instancing);
     for (size_t i = 0; i < m_tunnels.size(); ++i) {

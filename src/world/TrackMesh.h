@@ -12,6 +12,7 @@ struct TrackMeshOptions {
     float supportBaseY = -18.0f; // supports reach the sea floor
     const SupportLand* land = nullptr; // the islands that they stand on; without it there is only sea
     bool adaptive = true;
+    int fewerSamples = 1;        // divides the number of adaptive rail samples, to show what they do
     float gapBegin = 0.0f;       // arc lengths of a stretch to leave out; none when equal
     float gapEnd = 0.0f;
 
@@ -24,10 +25,14 @@ struct TrackMesh {
     std::vector<glm::mat4> tieInstances;
     MeshData supports;
     std::vector<float> supported;       // arc lengths where the track rests on a support, in order
-    int railFrames = 0;                 // shown in the UI to compare uniform and adaptive sampling
+    CurveSamples railSamples;           // where the rails were swept through
 };
 
 TrackMesh buildTrackMesh(const Track& track, const TrackMeshOptions& options = {});
+
+// Another pair of rails for comparison, through other samples of a closed smooth track, with a rung at
+// each of them. It is wider but lower than the real one, whose heads stay visible on top of it.
+MeshData buildOtherRails(const CurveSamples& samples, float gauge, const glm::vec3& color);
 
 // An endless track, from a file with far-away points, gets coarser parts instead of millions of them.
 float coarseness(const Track& track);

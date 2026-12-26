@@ -10,6 +10,12 @@ struct ControlPoint {
     glm::vec3 up{0.0f, 1.0f, 0.0f};
 };
 
+// A closed curve at chosen places.
+struct CurveSamples {
+    std::vector<Frame> frames; // the first one is not repeated at the end
+    std::vector<float> places; // their arc lengths
+};
+
 // Linear is C0, Cardinal C1, the other two C2. All but the B-spline pass through the control points.
 enum class CurveType { Linear, Cardinal, BSpline, Interpolating };
 
@@ -48,11 +54,18 @@ public:
     Frame frameAtParam(float u) const;
     Frame frameAt(float s) const { return frameAtParam(paramAt(s)); }
 
-    // Frames for sweeping a closed path; the first frame is not repeated at the end. Adaptive
-    // sampling uses fewer frames where the curve is straight. A linear track gets extra frames
-    // around each corner, with the corner frame facing halfway between the two directions.
-    std::vector<Frame> sampleUniform(float spacing) const;
-    std::vector<Frame> sampleAdaptive(float maxAngleRadians, float maxSpacing) const;
+    // Samples for sweeping a profile along the track. Straight pieces between adaptive ones leave it
+    // by about the same distance everywhere, the tolerance: they are short in tight bends and long
+    // where it runs straight. That holds for lines at halfWidth beside it as well. A linear track gets
+    // extra frames around each corner, with the corner frame facing halfway between the two directions.
+    CurveSamples sampleUniform(float spacing) const;
+    CurveSamples sampleAdaptive(float tolerance, float maxSpacing, float halfWidth) const;
+    // How far those pieces really leave the track at most, and where.
+    struct Deviation {
+        float distance = 0.0f;
+        float place = 0.0f; // arc length
+    };
+    Deviation deviation(const CurveSamples& samples, float halfWidth) const;
 
     unsigned revision() const { return m_revision; }
 
@@ -60,7 +73,7 @@ private:
     glm::vec3 evaluate(float u, int derivative) const;
     glm::vec3 tangentAt(float u) const;
     float speedIntegral(float from, float to) const;
-    std::vector<Frame> sample(float maxAngleRadians, float maxSpacing) const;
+    CurveSamples sample(float tolerance, float maxSpacing, float halfWidth) const;
     void rebuild();
     void rebuildUps();
 

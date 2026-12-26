@@ -6,7 +6,7 @@
 #include <vector>
 
 // Values match the MATERIAL_* constants in assets/shaders/scene.frag.
-enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6 };
+enum class Material { Plain = 0, Terrain = 1, Rock = 2, Metal = 3, Emissive = 4, Cave = 5, Ink = 6, Marker = 7 };
 
 struct RenderItem {
     const Mesh* mesh = nullptr;
@@ -15,6 +15,7 @@ struct RenderItem {
     Material material = Material::Plain;
     bool instanced = false;
     bool castShadow = true;
+    bool reflected = true;       // off: marks for the person at the screen
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
     bool seeThrough = false;     // opens around FrameContext::aim
     bool wireframe = false;      // edges only, a little in front of the surface

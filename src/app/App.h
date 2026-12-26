@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/AimPointer.h"
 #include "app/Camera.h"
 #include "core/Picking.h"
 #include "game/GameMode.h"
@@ -13,8 +14,9 @@
 #include <string>
 #include <vector>
 
-struct GLFWwindow;
 struct GLFWcursor;
+struct GLFWmonitor;
+struct GLFWwindow;
 
 enum class StartScreen { Title, Editor, Game };
 
@@ -35,6 +37,8 @@ struct AppOptions {
     bool benchmark = false; // measure the performance tricks and exit
     std::string benchmarkPath = "benchmark.txt";
     int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
+
+    bool interactive() const { return screenshotPath.empty() && !benchmark; } // somebody sits in front of it
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -61,9 +65,13 @@ private:
     };
 
     void setPlaying(bool playing);
-    void watchWindow();   // focus, scale and full screen; once per frame
+    void watchWindow(); // focus, scale, full screen and pointer; once per frame
+    void fitWindow();   // into the desktop
     void setFullscreen(bool on);
+    GLFWmonitor* monitorOfWindow() const;
     void updatePointer(); // keeps it in the window while the crosshair stands for it
+    void capturePointer();
+    void freePointer();
     GameContext gameContext();
 
     void handleInput();
@@ -95,6 +103,7 @@ private:
     PassView currentView(float aspect) const;
     Ray mouseRay() const;
     glm::vec2 windowSize() const;
+    glm::vec2 pointer() const; // in the window: the crosshair or the arrow of the desktop
 
     AppOptions m_options;
     GLFWwindow* m_window = nullptr;
@@ -102,7 +111,7 @@ private:
     bool m_uiReady = false;
     GLFWcursor* m_noCursor = nullptr; // a transparent picture
     bool m_captured = false;
-    std::optional<glm::vec2> m_aimAt; // where the pointer was when the game last let it go
+    AimPointer m_crosshair;
     bool m_focused = true;
     bool m_hadFocus = false;
     float m_uiScale = 1.0f;

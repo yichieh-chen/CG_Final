@@ -98,7 +98,7 @@ int main(int argc, char** argv)
 
     try {
         options.scoreFile = besideProgram(argv[0], "seatrain_scores.txt");
-        if (options.screenshotPath.empty() && !options.benchmark) // those must not depend on what somebody has chosen
+        if (options.interactive()) // the others must not depend on what somebody has chosen
             options.settingsFile = besideProgram(argv[0], "seatrain_settings.txt");
         initAssets(argv[0]);
         App app(options);

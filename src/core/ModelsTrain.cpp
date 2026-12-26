@@ -42,6 +42,18 @@ MeshData vaultedRoof(float halfWidth, float thickness, float rise, float length,
     return prism(outline, length, color, 30.0f);
 }
 
+// The same with the seams of a tin roof: the gunner has it before his eyes all the time. They are almost flat, or
+// their sides would become dotted lines between two lines of ink.
+MeshData seamedRoof(float halfWidth, float thickness, float rise, float length, int seams)
+{
+    MeshData mesh = vaultedRoof(halfWidth, thickness, rise, length, kCharcoal);
+    for (int i = 0; i < seams; ++i) {
+        const float z = length * ((static_cast<float>(i) + 0.5f) / static_cast<float>(seams) - 0.5f);
+        mesh.append(vaultedRoof(halfWidth + 0.02f, thickness + 0.03f, rise, 0.2f, kIron), place({0.0f, 0.0f, z}));
+    }
+    return mesh;
+}
+
 std::vector<glm::vec2> archOutline(float halfWidth, float height)
 {
     constexpr int kSteps = 8;
@@ -117,7 +129,7 @@ MeshData locomotive()
     appendPair(mesh, window(0.85f, 1.75f), place({2.6f, 4.7f, -3.0f}, {0.0f, 90.0f, 0.0f}));
     appendPair(mesh, window(0.3f, 0.9f), place({2.0f, 5.75f, -1.25f}));
     mesh.append(window(1.0f, 1.8f), place({0.0f, 4.7f, -4.75f}, {0.0f, 180.0f, 0.0f}));
-    mesh.append(vaultedRoof(3.0f, 0.28f, 0.75f, 4.3f, kCharcoal), place({0.0f, 7.35f, -2.85f}));
+    mesh.append(seamedRoof(3.0f, 0.28f, 0.75f, 4.3f, 3), place({0.0f, 7.35f, -2.85f}));
 
     // Cowcatcher: a dark wedge with bars fanning out to a pointed prow.
     const auto low = [](float x) { return glm::vec3(x * 2.5f, 0.45f, 4.95f + 1.15f * (1.0f - std::abs(x))); };
@@ -209,14 +221,14 @@ MeshData caboose()
         mesh.append(railing, place({0.0f, 2.7f, side * 4.65f}, turn));
         appendPair(mesh, tube({{2.4f, 2.7f, side * 4.65f}, {2.4f, 6.7f, side * 4.65f}}, {0.12f, 0.12f}, 6, kCream), glm::mat4(1.0f));
     }
-    mesh.append(vaultedRoof(2.95f, 0.28f, 0.6f, 9.9f, kCharcoal), place({0.0f, 6.55f, 0.0f}));
+    mesh.append(seamedRoof(2.95f, 0.28f, 0.6f, 9.9f, 7), place({0.0f, 6.55f, 0.0f}));
 
     // Cupola near the tail.
     mesh.append(bevelBox({1.75f, 0.95f, 1.45f}, 0.1f, kDarkRed), place({0.0f, 7.75f, -2.2f}));
     appendPair(mesh, window(0.5f, 0.75f), place({1.75f, 7.45f, -2.2f}, {0.0f, 90.0f, 0.0f}));
     for (float side : {1.0f, -1.0f})
         appendPair(mesh, window(0.45f, 0.75f), place({0.8f, 7.45f, -2.2f + side * 1.45f}, {0.0f, side > 0.0f ? 0.0f : 180.0f, 0.0f}));
-    mesh.append(vaultedRoof(2.1f, 0.22f, 0.4f, 3.5f, kCharcoal), place({0.0f, 8.65f, -2.2f}));
+    mesh.append(seamedRoof(2.1f, 0.22f, 0.4f, 3.5f, 3), place({0.0f, 8.65f, -2.2f}));
 
     constexpr float kPad = 0.5f;
     mesh.append(cylinder(1.75f, 1.6f, kPad, 24, kBrass), place(kCabooseTurret - glm::vec3(0.0f, kPad, 0.0f)));

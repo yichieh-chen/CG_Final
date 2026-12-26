@@ -391,8 +391,11 @@ void main()
             headlightReach = relief.headlight;
         }
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
-        if (uMaterial == MATERIAL_METAL)
-            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
+        if (uMaterial == MATERIAL_METAL) {
+            // Where the surface turns within a few pixels, as on far rails, highlights would be a row of sparks.
+            float calm = 1.0 - smoothstep(0.3, 0.8, length(fwidth(n)));
+            color += calm * metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
+        }
         if (uMaterial == MATERIAL_INK)
             color += inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0)

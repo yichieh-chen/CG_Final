@@ -80,7 +80,7 @@ const glm::vec3 kHeading(0.0f, 0.0f, 1.0f);
 
 } // namespace
 
-MeshData palm(const PalmParams& params)
+Palm palm(const PalmParams& params)
 {
     const glm::vec3 bark = srgb(0xB98352), barkDark = srgb(0x94623C);
     const glm::vec3 nut = srgb(0x6B4128);
@@ -101,6 +101,8 @@ MeshData palm(const PalmParams& params)
     std::vector<Turtle> stack;
     std::vector<LeafPoint> blade;
     int segment = 0, section = 0, frond = 0;
+    size_t trunkEnd = 0;     // number of vertices up to there
+    glm::vec3 crown(0.0f);
     float droop = 0.0f, stretch = 1.0f;
 
     for (char symbol : palmSymbols(fronds)) {
@@ -115,16 +117,19 @@ MeshData palm(const PalmParams& params)
             const float foot = segment == 0 ? 1.35f : 0.8f;
             mesh.append(tube({turtle.position - turtle.axes[2] * (0.12f * trunkStep), next},
                              {trunkRadius * taper * foot, trunkRadius * taper * 1.12f}, params.coarse ? 4 : 8, segment % 2 == 0 ? bark : barkDark));
-            turtle.position = next;
+            turtle.position = crown = next;
             ++segment;
+            trunkEnd = mesh.vertices.size();
             break;
         }
         case 'O': {
             if (params.coarse)
                 break;
             const glm::vec3 out = -turtle.axes[1];
-            mesh.append(ellipsoid(glm::vec3(0.036f * params.height), 7, nut),
-                        place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
+            MeshData coconut = ellipsoid(glm::vec3(0.036f * params.height), 7, nut);
+            for (Vertex& v : coconut.vertices)
+                v.uv = {1.0f, 1.0f}; // moves with the crown
+            mesh.append(coconut, place(turtle.position + (out * 0.045f - turtle.axes[2] * 0.025f) * params.height));
             break;
         }
         case '/':
@@ -162,15 +167,25 @@ MeshData palm(const PalmParams& params)
         case 'v':
             turtle.turn(droop, kSide);
             break;
-        case '}':
+        case '}': {
             blade.push_back({turtle.position + turtle.axes[2] * (0.5f * leafStep), turtle.axes[0], turtle.axes[1], 0.0f});
-            appendBlade(mesh, blade, frond++ % 2 == 0 ? leaf : leafYoung, leafDark);
+            const size_t first = mesh.vertices.size();
+            appendBlade(mesh, blade, frond % 2 == 0 ? leaf : leafYoung, leafDark);
+            ++frond;
+            const float length = glm::distance(blade.back().position, crown);
+            for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                const float along = glm::distance(mesh.vertices[i].position, crown) / length;
+                mesh.vertices[i].uv = {1.0f, static_cast<float>(frond) + std::min(along, 0.99f)};
+            }
             break;
+        }
         default:
             break;
         }
     }
-    return mesh;
+    for (size_t i = 0; i < trunkEnd; ++i)
+        mesh.vertices[i].uv = {glm::clamp(mesh.vertices[i].position.y / crown.y, 0.0f, 1.0f), 0.0f};
+    return {mesh, crown};
 }
 
 glm::vec3 lighthouseLamp(const LighthouseParams& params)
@@ -181,7 +196,7 @@ glm::vec3 lighthouseLamp(const LighthouseParams& params)
 MeshData lighthouse(const LighthouseParams& params)
 {
     const glm::vec3 white = srgb(0xFFF6E6), red = srgb(0xDE3F33), stone = srgb(0xA79A92), stoneDark = srgb(0x7F7472);
-    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0xFFE38A), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
+    const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0x9FDCEB), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
     const float h = params.height;
     const float r = params.radius;
     const float deck = 0.72f * h;
@@ -217,7 +232,7 @@ MeshData lighthouse(const LighthouseParams& params)
 
     // Lamp room, bars and roof.
     const float room = topRadius * 0.82f, roomTop = 0.885f * h;
-    mesh.append(cylinder(room, room, roomTop - deck, 12, glass), place({0.0f, deck, 0.0f}));
+    mesh.append(glowing(cylinder(room, room, roomTop - deck, 12, glass), Glow::Window), place({0.0f, deck, 0.0f}));
     mesh.append(cylinder(room * 1.12f, room * 1.12f, 0.035f * h, 12, red), place({0.0f, deck, 0.0f}));
     for (int i = 0; i < 6; ++i) {
         const float a = static_cast<float>(i) / 6.0f * glm::two_pi<float>();
@@ -227,7 +242,7 @@ MeshData lighthouse(const LighthouseParams& params)
                        {0.4f * room, roomTop + 0.08f * h}, {0.0f, roomTop + 0.085f * h}}, 20, red));
     mesh.append(ellipsoid(glm::vec3(0.018f * h), 10, iron), place({0.0f, h - 0.02f * h, 0.0f}));
 
-    // Door and windows, all on the front.
+    // The door is on the front, the windows go up around the tower like the stairs inside.
     const auto arch = [](float halfWidth, float height) {
         std::vector<glm::vec2> outline{{-halfWidth, 0.0f}, {halfWidth, 0.0f}};
         for (int i = 0; i <= 8; ++i) {
@@ -240,11 +255,45 @@ MeshData lighthouse(const LighthouseParams& params)
     mesh.append(prism(arch(0.4f * r, doorHeight + 0.1f * r), 0.5f * r, stone), place({0.0f, foot, 0.86f * r}));
     mesh.append(prism(arch(0.29f * r, doorHeight), 0.56f * r, wood), place({0.0f, foot, 0.86f * r}));
     mesh.append(bevelBox({0.5f * r, 0.35f * foot, 0.35f * r}, 0.02f * r, stone), place({0.0f, 0.65f * foot, 1.2f * r}));
-    for (float t : {0.42f, 0.7f}) {
-        const float z = wall(t), y = glm::mix(foot, deck, t);
-        mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), place({0.0f, y - 0.05f * r, z - 0.03f * r}));
-        mesh.append(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), place({0.0f, y, z - 0.03f * r}));
+    constexpr int kWindows = 6;
+    for (int i = 0; i < kWindows; ++i) {
+        const float t = 0.30f + 0.105f * static_cast<float>(i);
+        const glm::mat4 side = glm::rotate(glm::mat4(1.0f), glm::two_pi<float>() * static_cast<float>(i) / 3.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+        const float z = wall(t) - 0.03f * r, y = glm::mix(foot, deck, t);
+        mesh.append(prism(arch(0.21f * r, 0.58f * r), 0.3f * r, stone), side * place({0.0f, y - 0.05f * r, z}));
+        mesh.append(glowing(prism(arch(0.13f * r, 0.45f * r), 0.36f * r, pane), Glow::Window), side * place({0.0f, y, z}));
     }
+    return mesh;
+}
+
+MeshData flag()
+{
+    const glm::vec3 red = srgb(0xDE3F33), cream = srgb(0xFFF0CF), pole = srgb(0x7B4A2E);
+    constexpr int kSections = 9;
+    constexpr float kHalfThickness = 0.012f;
+    const auto corners = [](int section) { // around the cloth, as seen from its end
+        const float t = static_cast<float>(section) / kSections;
+        const float top = -0.04f - 0.08f * t, bottom = -0.46f + 0.24f * t;
+        return std::array<glm::vec3, 4>{glm::vec3(-kHalfThickness, bottom, t), glm::vec3(kHalfThickness, bottom, t),
+                                        glm::vec3(kHalfThickness, top, t), glm::vec3(-kHalfThickness, top, t)};
+    };
+    MeshData mesh;
+    const auto from = corners(0), to = corners(kSections);
+    addPolygon(mesh, {from[3], from[2], from[1], from[0]}, red);
+    addPolygon(mesh, {to[0], to[1], to[2], to[3]}, red);
+    for (int i = 0; i < kSections; ++i) {
+        const auto a = corners(i), b = corners(i + 1);
+        for (size_t k = 0; k < 4; ++k) {
+            const size_t n = (k + 1) % 4;
+            addPolygon(mesh, {a[k], a[n], b[n], b[k]}, i % 2 == 0 ? red : cream);
+        }
+    }
+    for (Vertex& v : mesh.vertices)
+        v.uv = {-1.0f, v.position.z}; // see wind.glsl
+    MeshData mast = cylinder(0.028f, 0.02f, 1.1f, 6, pole);
+    for (Vertex& v : mast.vertices)
+        v.uv = {-1.0f, 0.0f};
+    mesh.append(mast, place({0.0f, -1.1f, 0.0f}));
     return mesh;
 }
 

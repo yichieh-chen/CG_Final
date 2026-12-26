@@ -25,7 +25,14 @@ MeshData lathe(const std::vector<glm::vec2>& profile, int segments, const glm::v
 // Colours and uvs that differ on the two sides of an edge keep their sharp border.
 MeshData loopSubdivide(const MeshData& mesh);
 
-struct IslandParams { float radius = 60.0f; float height = 22.0f; float baseDepth = 18.0f; unsigned seed = 1; int resolution = 96; };
+struct IslandParams {
+    float radius = 60.0f;
+    float height = 22.0f;
+    float baseDepth = 18.0f;
+    unsigned seed = 1;
+    int resolution = 96;
+    float plateau = 0.0f; // the ground is level this far from the middle, for a lighthouse
+};
 struct Island {
     MeshData mesh;                                 // centred on the origin, waterline at y = 0
     std::function<float(float x, float z)> height; // local coordinates; -baseDepth outside the mesh
@@ -71,11 +78,13 @@ struct TunnelShape {
     float crown() const { return springing + halfWidth; }
     float wallTop(float x) const { return parapet - rake * std::max(std::abs(x) - shoulder, 0.0f); }
 };
+// The ground around a portal, above the rails there: x across, z in front of the portal or, below 0, behind it.
+using GroundAround = std::function<float(float x, float z)>;
 // How far the rock face must reach to one side (-1 or 1) to disappear in the ground in front of it.
-float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side);
-// A rough rock face around the opening. Stands in the plane z = 0, faces +Z and continues
-// into the ground. roll turns the opening, but not the face, for a track that leans.
-MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed);
+float portalReach(const TunnelShape& shape, const GroundAround& ground, float side);
+// A rough rock face around the opening. Stands in the plane z = 0, faces +Z, continues into the ground
+// and grows out of the hill behind it. roll turns the opening, but not the face, for a track that leans.
+MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& ground, unsigned seed);
 // A pair of whale ribs over the track. The section is one of those that tunnelLining() takes.
 struct RibSpot {
     glm::mat4 section{1.0f};
@@ -96,10 +105,16 @@ MeshData seaFloor(float halfSize, float y, unsigned seed);
 
 // coarse gives the same tree with far fewer triangles, for use at a distance.
 struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; bool coarse = false; };
-MeshData palm(const PalmParams& params);           // L-system
+struct Palm {
+    MeshData mesh;         // its uv says how the wind moves it, see wind.glsl
+    glm::vec3 crown{0.0f}; // where the fronds begin
+};
+Palm palm(const PalmParams& params);               // L-system
 struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp
 MeshData lighthouse(const LighthouseParams& params);
+// A pennant 1 unit long that points along +Z, on a pole from y = -1.1. The wind moves the cloth.
+MeshData flag();
 // size is the radius; the origin is at the centre.
 struct RockParams { float size = 4.0f; float roughness = 0.35f; unsigned seed = 1; };
 MeshData rock(const RockParams& params);

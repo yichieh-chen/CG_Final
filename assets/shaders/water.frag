@@ -3,6 +3,7 @@
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
 #include "water_wall.glsl"
+#include "beam.glsl"
 
 in vec3 vWorld;
 in vec2 vFlat;
@@ -330,6 +331,8 @@ void main()
             color = wallFront(color, wall, sunBehind);
             foam = max(foam, wallFoam(wall));
         }
+        color += beamLight(vWorld, vec3(0.0, 1.0, 0.0)) * (color + vec3(0.30, 0.12, 0.02));
+        color = mix(color, BEAM_COLOR, 0.8 * beamMirror(vWorld, reflected));
         color = mix(color, FOAM_COLOR, foam);
         color = whirlpoolColor(color, vFlat);
 

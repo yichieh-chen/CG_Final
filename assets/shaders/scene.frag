@@ -2,6 +2,7 @@
 #include "sky.glsl"
 #include "style.glsl"
 #include "scene.glsl"
+#include "beam.glsl"
 
 const int MATERIAL_PLAIN = 0;
 const int MATERIAL_TERRAIN = 1;
@@ -12,6 +13,7 @@ const int MATERIAL_CAVE = 5;
 const int MATERIAL_INK = 6;
 
 in vec3 vWorldPosition;
+in vec3 vSway;
 in vec3 vLocalPosition;
 in vec3 vLocalNormal;
 in vec4 vColor;
@@ -88,7 +90,8 @@ float sunVisibility(vec3 worldNormal)
     float fine = insideMap(near) ? 1.0 - smoothstep(0.88, 0.98, max(abs(near.x), abs(near.y))) : 0.0;
     float light = 1.0;
     if (fine < 1.0) {
-        vec3 far = (uLightMatrix * vec4(vWorldPosition + offset * uShadowTexelWorld, 1.0)).xyz;
+        // Trees stand still in this map, see SceneRenderer: look where the point would be without the wind.
+        vec3 far = (uLightMatrix * vec4(vWorldPosition - vSway + offset * uShadowTexelWorld, 1.0)).xyz;
         light = insideMap(far) ? shadowTaps(uShadowMap, far) : 1.0;
     }
     return fine > 0.0 ? mix(light, shadowTaps(uNearShadowMap, near), fine) : light;
@@ -311,6 +314,14 @@ vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
     return mix(color, vec3(2.1, 1.75, 1.05), reach * line);
 }
 
+// Parts marked by kit::glowing() shine when it gets dark: windows in warm light, lamps in their own
+// colour. The alpha of an instance dims its lamps.
+vec3 eveningGlow(vec3 color, vec3 albedo)
+{
+    float lit = vUv.x < -500.0 ? smoothstep(0.3, 0.8, uMood.x) * vColor.a : 0.0;
+    return mix(color, vUv.x < -1500.0 ? 2.4 * albedo : vec3(1.45, 0.85, 0.30), lit);
+}
+
 void main()
 {
     float margin = 1.0;
@@ -362,6 +373,8 @@ void main()
         float sunlight = shadow * smoothstep(0.0, 0.3, dot(n, uSunDirection)) * (1.0 - max(uMood.x, uMood.y));
         color = applyHeadlight(color * daylight, albedo, n, sunlight, headlightReach);
     }
+    if (uMaterial != MATERIAL_EMISSIVE)
+        color = eveningGlow(color + BEAM_LIGHT * (0.2 + 2.0 * albedo) * beamLight(vWorldPosition, n), albedo);
 
     float outlined = 1.0;
     if (uDissolve > 0.0) {

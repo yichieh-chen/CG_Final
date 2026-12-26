@@ -340,6 +340,13 @@ MeshData icosphere(int level, const glm::vec3& color)
     return mesh;
 }
 
+MeshData glowing(MeshData mesh, Glow glow)
+{
+    for (Vertex& v : mesh.vertices)
+        v.uv = {static_cast<float>(glow), 0.0f};
+    return mesh;
+}
+
 glm::mat4 place(const glm::vec3& position, const glm::vec3& eulerDegrees)
 {
     glm::mat4 m = glm::translate(glm::mat4(1.0f), position);

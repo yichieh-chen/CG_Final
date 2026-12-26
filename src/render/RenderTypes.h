@@ -15,6 +15,8 @@ struct RenderItem {
     Material material = Material::Plain;
     bool instanced = false;
     bool castShadow = true;
+    bool sways = false;          // in the wind, as its uv says; see wind.glsl
+    glm::vec3 crown{0.0f};       // of a palm that sways
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
     bool seeThrough = false;     // opens around FrameContext::aim
     bool wireframe = false;      // edges only, a little in front of the surface
@@ -27,6 +29,12 @@ struct PassView {
     glm::vec3 eye{0.0f};
     glm::vec4 clipPlane{0.0f};   // keeps points with dot(plane, vec4(p, 1)) >= 0; zero = no clipping
     float resolution = 1.0f;     // of the target relative to the frame
+};
+
+// The light of a lighthouse: two opposite cones that turn around its lamp.
+struct Beam {
+    glm::vec3 lamp{0.0f};
+    glm::vec3 axis{1.0f, 0.0f, 0.0f}; // of one of them, unit length
 };
 
 struct FrameContext {
@@ -44,7 +52,7 @@ struct FrameContext {
     float wind = 0.0f;     // how far palms sway, 0 = not at all
     bool cloudsMove = false;
     bool rain = false;
-    bool beams = false;    // the lighthouses are lit
+    std::vector<Beam> beams; // of all lighthouses; they shine when it gets dark
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};
 

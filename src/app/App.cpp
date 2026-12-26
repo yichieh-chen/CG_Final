@@ -811,7 +811,8 @@ FrameContext App::frameContext() const
     frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
     frame.cloudsMove = weather.clouds;
     frame.rain = weather.rain;
-    frame.beams = weather.beams;
+    if (weather.beams)
+        frame.beams = LightBeam::turned(m_scene->worldRenderer.lamps(), world.time);
     return frame;
 }
 
@@ -884,7 +885,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.water.draw(frame);
     s.gpuTimer.begin(FramePass::Post);
     s.post.beginParticles(frame, m_post);
-    s.beam.draw(frame, s.worldRenderer.lamps(), s.post.depth());
+    s.beam.draw(frame, s.post.depth());
     s.storm.draw(frame, s.post.depth());
     s.particles.draw(frame, s.post.depth());
     s.post.finish(frame, m_post);

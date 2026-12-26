@@ -28,6 +28,11 @@ MeshData tube(const std::vector<glm::vec3>& points, const std::vector<float>& ra
 MeshData ellipsoid(const glm::vec3& radii, int segments, const glm::vec3& color);
 MeshData icosphere(int level, const glm::vec3& color); // unit sphere
 
+// Marks a part that shines when it gets dark: a window with warm light behind it, or a lamp in its own
+// colour. The mark is a uv far from all real ones, see eveningGlow() in scene.frag.
+enum class Glow { Window = -1000, Lamp = -2000 };
+MeshData glowing(MeshData mesh, Glow glow);
+
 glm::mat4 place(const glm::vec3& position, const glm::vec3& eulerDegrees = glm::vec3(0.0f)); // rotates X, then Y, then Z
 glm::mat4 alongZ();                   // turns a +Y model to point along +Z
 MeshData mirroredX(MeshData mesh);

@@ -129,9 +129,13 @@ void WorldRenderer::buildSites(const World& world)
         params.fronds = 7 + i % 3;
         params.seed = static_cast<unsigned>(i + 1);
         PalmGroup& group = m_palms[static_cast<size_t>(i)];
-        group.nearby.mesh = Mesh(models::palm(params));
-        params.coarse = true;
-        group.distant.mesh = Mesh(models::palm(params));
+        for (InstanceGroup* level : {&group.nearby, &group.distant}) {
+            params.coarse = level == &group.distant;
+            const models::Palm palm = models::palm(params);
+            level->mesh = Mesh(palm.mesh);
+            level->sways = true;
+            level->crown = palm.crown;
+        }
     }
     for (int i = 0; i < kRockKinds; ++i) {
         models::RockParams params;
@@ -142,7 +146,9 @@ void WorldRenderer::buildSites(const World& world)
         group.material = Material::Rock;
     }
 
-    m_lamp = Mesh(models::sphere(1.3f, 14, glm::vec3(1.0f)));
+    m_flags.mesh = Mesh(models::flag());
+    m_flags.sways = true;
+    m_flags.castShadow = false;
     m_plants.resize(world.sites.size());
     for (size_t siteIndex = 0; siteIndex < world.sites.size(); ++siteIndex) {
         const IslandSite& site = world.sites[siteIndex];
@@ -221,6 +227,18 @@ void WorldRenderer::placePlants()
     }
     for (InstanceGroup& group : m_rocks)
         group.mesh.setInstances(group.instances);
+
+    m_flags.instances.clear();
+    for (size_t i = 0; i < m_lighthouses.size(); ++i) {
+        if (m_siteCleared[m_lighthouseSites[i]])
+            continue;
+        // On the ball of the roof, in the direction of the wind.
+        const float height = (m_lampPositions[i].y - m_lighthouseTransforms[i][3].y) / models::lighthouseLamp({1.0f}).y;
+        glm::mat4 m = glm::translate(m_lighthouseTransforms[i], {0.0f, 1.11f * height, 0.0f});
+        m = glm::rotate(m, std::atan2(kWindDirection.x, kWindDirection.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        m_flags.instances.push_back({glm::scale(m, glm::vec3(0.15f * height)), glm::vec4(1.0f)});
+    }
+    m_flags.mesh.setInstances(m_flags.instances);
 }
 
 void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
@@ -267,11 +285,13 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
 
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
     tunnels.clear();
+    unsigned seed = 11u + 101u * static_cast<unsigned>(site); // no two portals look the same
     for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
         MeshData rock;
         for (const Earthworks::Portal& portal : tunnel.portals) {
-            const auto ground = [&](float x) { return works.groundBefore(portal, x); };
-            rock.append(models::tunnelPortal(works.shape(), portal.roll, ground, 11u), portal.matrix());
+            const auto ground = [&](float x, float z) { return works.groundAround(portal, x, z); };
+            rock.append(models::tunnelPortal(works.shape(), portal.roll, ground, seed), portal.matrix());
+            seed += 17u;
         }
         const std::vector<glm::mat4> sections = works.sections(tunnel);
         TunnelMeshes meshes;
@@ -335,6 +355,8 @@ void WorldRenderer::addGroup(const InstanceGroup& group, bool instancing)
     item.mesh = &group.mesh;
     item.material = group.material;
     item.castShadow = group.castShadow;
+    item.sways = group.sways;
+    item.crown = group.crown;
     if (instancing) {
         item.instanced = true;
         m_list.push_back(item);
@@ -455,14 +477,13 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
     for (const InstanceGroup& group : m_rocks)
         addGroup(group, settings.instancing);
+    addGroup(m_flags, settings.instancing);
     m_lamps.clear();
     for (size_t i = 0; i < m_lighthouses.size(); ++i) {
         if (m_siteCleared[m_lighthouseSites[i]])
             continue;
         m_lamps.push_back(m_lampPositions[i]);
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);
-        const float pulse = 1.6f + 1.2f * std::sin(1.7f * world.time + 2.0f * static_cast<float>(i));
-        add(m_lamp, glm::translate(identity, m_lampPositions[i]), Material::Emissive, glm::vec4(glm::vec3(1.0f, 0.72f, 0.3f) * pulse, 1.0f)).castShadow = false;
     }
 
     add(m_rails, identity, Material::Metal);
@@ -471,7 +492,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (size_t i = 0; i < m_tunnels.size(); ++i) {
         const glm::mat4 island = glm::translate(identity, world.sites[i].position);
         for (const TunnelMeshes& tunnel : m_tunnels[i]) {
-            add(tunnel.rock, island, Material::Rock);
+            add(tunnel.rock, island, Material::Terrain);
             add(tunnel.bones, island, Material::Plain);
             add(tunnel.lining, island, Material::Cave);
             add(tunnel.floor, island, Material::Plain);

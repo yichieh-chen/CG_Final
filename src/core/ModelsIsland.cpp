@@ -91,6 +91,25 @@ float terrace(float h, float steps)
     return (base + glm::mix(scaled - base, ramp, 0.85f)) / steps;
 }
 
+// A terrace around the middle, as high as the highest ground there, with steep sides and a ragged outline.
+void levelMiddle(PolarField& field, const IslandParams& params)
+{
+    float level = 0.0f;
+    const auto eachPoint = [&field](const auto& use) {
+        for (size_t r = 0; r < field.rings.size(); ++r)
+            for (size_t s = 0; s < field.rays; ++s)
+                use(field.point(r, s), field.heights[field.index(r, s)]);
+    };
+    eachPoint([&](const glm::vec3& p, float y) {
+        if (glm::length(glm::vec2(p.x, p.z)) < params.plateau)
+            level = std::max(level, y);
+    });
+    eachPoint([&](const glm::vec3& p, float& y) {
+        const float outline = params.plateau * (1.3f + 0.3f * fractalNoise(glm::vec3(p.x, 0.0f, p.z) * (1.3f / params.plateau), 2, params.seed + 61u));
+        y = glm::mix(level, y, glm::smoothstep(0.0f, 0.55f * params.plateau, glm::length(glm::vec2(p.x, p.z)) - outline));
+    });
+}
+
 PolarField buildField(const IslandParams& params)
 {
     Rng rng(params.seed);
@@ -160,6 +179,8 @@ PolarField buildField(const IslandParams& params)
             }
             field.heights[field.index(r, s)] = y;
         }
+    if (params.plateau > 0.0f)
+        levelMiddle(field, params);
     return field;
 }
 

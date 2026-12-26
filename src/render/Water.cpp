@@ -6,6 +6,7 @@
 #include "render/GlStateScope.h"
 #include "render/HeightMapSequence.h"
 #include "render/IndexGrid.h"
+#include "render/LightBeam.h"
 #include "render/WaterSim.h"
 
 #include <algorithm>
@@ -385,6 +386,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uSunDir", glm::normalize(frame.sunDirection));
     shader.set("uMood", frame.mood());
     shader.set("uPixelScale", frame.pixelScale());
+    LightBeam::setUniforms(shader, frame);
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.
     const bool reflection = settings.sceneReflection && impl.reflection.id() != 0;

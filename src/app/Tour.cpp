@@ -14,6 +14,16 @@ namespace {
 constexpr float kStep = 1.0f / 60.0f;
 constexpr float kStartTime = 60.0f; // of the world, the same at every stop
 
+// The gauges that count what is drawn look at the last picture only six times in a second: a number has
+// to stand still to be read. The first two steps of a stop may still have a picture of the one before.
+constexpr int kFirstCount = 3;
+constexpr int kStepsPerCount = 10;
+
+bool countsAt(int step)
+{
+    return step == kFirstCount || (step > kStepsPerCount && step % kStepsPerCount == 1);
+}
+
 } // namespace
 
 Tour::Tour(tour::Targets targets, tour::Cut cut) : m_targets(std::move(targets)), m_stops(tour::stops(m_targets.tricks, cut))
@@ -45,7 +55,10 @@ int Tour::stepsOf(const tour::Stop& stop)
 
 int Tour::countedSteps() const
 {
-    const bool counted = running() && std::any_of(current().gauges.begin(), current().gauges.end(), [](const tour::Gauge& gauge) { return gauge.counted; });
+    // There may be two steps from one picture to the next.
+    if (!running() || (!countsAt(m_step + 1) && !countsAt(m_step + 2)))
+        return 0;
+    const bool counted = std::any_of(current().gauges.begin(), current().gauges.end(), [](const tour::Gauge& gauge) { return gauge.counted; });
     return counted ? stepsOf(current()) - m_step : 0;
 }
 
@@ -303,13 +316,13 @@ void Tour::hold(bool on)
 
 void Tour::recordGauges()
 {
-    // What has been counted belongs to the last picture. At the very beginning that is one of the stop before.
-    constexpr int kOwnPicture = 3;
-    if (m_held || m_step < kOwnPicture)
+    if (m_held || m_step < kFirstCount)
         return;
     const std::vector<tour::Gauge>& gauges = current().gauges;
-    for (size_t i = 0; i < gauges.size(); ++i)
-        m_traces[i].resize(static_cast<size_t>(m_step), gauges[i].value(m_targets));
+    for (size_t i = 0; i < gauges.size(); ++i) {
+        std::vector<float>& trace = m_traces[i];
+        trace.resize(static_cast<size_t>(m_step), !gauges[i].counted || countsAt(m_step) ? gauges[i].value(m_targets) : trace.back());
+    }
 }
 
 void Tour::handleKeys()

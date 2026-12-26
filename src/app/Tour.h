@@ -29,8 +29,8 @@ public:
     const std::vector<tour::Stop>& stops() const { return m_stops; }
     float length() const;     // seconds of the whole tour
     int steps(int first = 0) const; // from this stop to the end
-    // Some gauges count what is drawn. As long as one is there, a picture depends on all others of
-    // the stop: so many steps still belong to it.
+    // Some gauges count what is drawn. When they look at the picture of this step, the pictures of so
+    // many steps after it depend on it: to the end of the stop.
     int countedSteps() const;
     bool showKeys = true; // what one can press, at the first stop
 

@@ -66,7 +66,7 @@ public:
         std::function<void()> step;                            // of the simulation
         std::function<void(float* stereo, int samples)> sound; // of that step
         std::function<Picture()> draw;
-        // For so many steps from now on, a picture also depends on the ones before it.
+        // For so many steps from now on, the pictures depend on the one of this step.
         std::function<int()> dependentSteps = [] { return 0; };
         // Begins as close before this step as it can without simulating; returns how many it leaves out.
         std::function<int(int step)> skip = [](int) { return 0; };

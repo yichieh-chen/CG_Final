@@ -17,7 +17,7 @@ const glm::vec3 kRainBox(70.0f, 46.0f, 70.0f);
 
 constexpr float kNearestStrike = 110.0f; // world units from the camera
 constexpr float kFarthestStrike = 620.0f;
-constexpr float kSpeedOfSound = 340.0f; // units per second
+constexpr float kSpeedOfSound = 200.0f; // units per second, slow enough to hear the pause after the flash
 const glm::vec3 kRainVelocity(12.0f, -58.0f, 5.0f); // the wind slants it
 
 constexpr int kShelterSize = 512;

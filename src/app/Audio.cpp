@@ -44,7 +44,7 @@ constexpr SoundTraits kTraits[] = {
     {synth::trackRepair, 2, 4.0f, 0.0f, 120.0f},
     {synth::win, 1, 20.0f, 0.0f, 100.0f},
     {synth::lose, 1, 20.0f, 0.0f, 100.0f},
-    {synth::thunder, 2, 4.0f, 0.08f, 300.0f},
+    {synth::thunder, 2, 4.0f, 0.15f, 200.0f},
     {synth::fishLeap, 4, 0.8f, 0.10f, 60.0f},
     {synth::inkBomb, 4, 1.5f, 0.08f, 100.0f},
     {synth::whirlpool, 2, 3.0f, 0.03f, 100.0f},

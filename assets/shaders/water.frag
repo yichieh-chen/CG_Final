@@ -322,7 +322,9 @@ void main()
         float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vFlat), 4.0).x;
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
         crest = max(crest, swellCrest(swell, travel, pixel));
-        float foam = 0.85 * max(shore, crest * (1.0 - uWallShare.y * smoothstep(0.0, 0.05, wall.level)));
+        // The foam of the big wave replaces the patches around it until it has almost dissolved.
+        crest *= 1.0 - smoothstep(0.0, 0.25, uWallShare.y) * smoothstep(0.0, 0.05, wall.level);
+        float foam = 0.85 * max(shore, crest);
         if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
             float sunBehind = smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
             color = wallFront(color, wall, sunBehind);

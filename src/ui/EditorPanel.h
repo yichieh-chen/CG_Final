@@ -42,6 +42,7 @@ public:
 
         // Set by the panel for the application to carry out.
         bool showBombs = false;
+        bool showWhirlpool = false;
         bool frameTrack = false;
         bool lookAtShowcase = false;
         bool lookAtDeviation = false;

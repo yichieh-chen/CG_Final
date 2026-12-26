@@ -25,7 +25,7 @@ float heartField(const glm::vec3& p)
 MeshData vortexHeart()
 {
     constexpr float kSize = 3.0f;
-    const glm::vec3 hot(1.0f, 0.62f, 0.16f), red(1.0f, 0.16f, 0.05f), dark(0.42f, 0.02f, 0.06f), shine(1.0f, 0.95f, 0.75f);
+    const glm::vec3 hot(1.0f, 0.40f, 0.07f), red(0.95f, 0.10f, 0.05f), dark(0.42f, 0.02f, 0.06f), shine(1.0f, 0.95f, 0.75f);
     MeshData mesh = icosphere(4, glm::vec3(1.0f));
     for (Vertex& v : mesh.vertices) {
         const glm::vec3 direction = glm::normalize(v.position);
@@ -42,7 +42,7 @@ MeshData vortexHeart()
     for (Vertex& v : mesh.vertices) {
         const float lit = glm::dot(v.normal, light);
         v.color = glm::mix(dark, red, glm::smoothstep(-0.45f, 0.10f, lit));
-        v.color = glm::mix(v.color, hot, glm::smoothstep(0.30f, 0.62f, lit));
+        v.color = glm::mix(v.color, hot, glm::smoothstep(0.42f, 0.60f, lit));
         v.color = glm::mix(v.color, shine, glm::smoothstep(0.90f, 0.95f, lit));
     }
     // Vessels, so that nobody takes it for a bonus.

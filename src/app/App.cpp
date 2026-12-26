@@ -11,6 +11,7 @@
 #include "game/InkDrops.h"
 #include "game/SeaTrainMode.h"
 #include "game/Terrain.h"
+#include "game/VortexView.h"
 #include "render/GpuTimer.h"
 #include "render/LightBeam.h"
 #include "render/ParticleSystem.h"
@@ -106,6 +107,7 @@ struct App::Scene {
     InkBombs shownBombs;
     int bombsToShow = 0;
     float nextBombIn = 0.0f;
+    Vortex shownVortex;
     GpuTimer gpuTimer;
     DynamicResolution resolution;
 
@@ -621,6 +623,8 @@ void App::setPlaying(bool playing)
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
+        m_scene->shownVortex = {};
+        vortexview::clear(context);
         m_editCamera = m_camera;
         m_chaseView = !m_options.camera;
         m_scene->game.enter(context);
@@ -964,6 +968,7 @@ void App::updateEditMode(float dt)
     m_scene->particles.update(dt);
     m_scene->showcase.update(dt, m_scene->particles);
     updateBombShow(dt);
+    updateWhirlpoolShow(dt);
     emitSteam(dt);
 }
 
@@ -1014,6 +1019,27 @@ void App::updateBombShow(float dt)
     s.world.ink.clear();
     bombview::addTargetRings(context, s.shownBombs);
     ink::addBombs(s.world.ink, s.shownBombs);
+}
+
+// The attack of the last phase, on open water and without a train to hold.
+void App::showWhirlpool()
+{
+    m_scene->showcase.settings.visible = false; // it would stand in the middle
+    m_scene->shownVortex.stir({{Showcase::kCenter.x, Showcase::kCenter.z}, 5.0f}, 1);
+    lookAt(Showcase::kCenter, 0.12f, 0.45f, 58.0f);
+}
+
+void App::updateWhirlpoolShow(float dt)
+{
+    constexpr float kBurstAfter = 7.0f; // as if somebody had shot at the heart
+    Vortex& vortex = m_scene->shownVortex;
+    if (!vortex.there())
+        return;
+    GameContext context = gameContext();
+    vortexview::playEvents(context, vortex, vortex.advance(dt));
+    if (vortex.age() > kBurstAfter && vortex.hit(vortex.heart(), 0.0f) == Vortex::Hit::Burst)
+        vortexview::burst(context, vortex);
+    vortexview::show(context, vortex, m_camera.view(1.0f).eye, dt);
 }
 
 void App::emitSteam(float dt)
@@ -1226,6 +1252,8 @@ void App::drawUi()
             frameTrack();
         if (targets.showBombs)
             showBombs();
+        if (targets.showWhirlpool)
+            showWhirlpool();
         if (targets.lookAtShowcase)
             lookAtShowcase();
         if (targets.lookAtDeviation)

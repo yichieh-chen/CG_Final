@@ -9,6 +9,7 @@
 
 namespace {
 
+constexpr float kStirred = 0.22f; // strength when it begins to open
 constexpr float kLean = 0.30f;       // radians; it also turns the gun down towards the heart
 constexpr float kMostHeld = 0.82f;   // share of the way that the train loses
 constexpr float kCatchFrom = 40.0f;  // the pull begins that far before the train is stuck
@@ -177,6 +178,18 @@ float Vortex::creep() const
 
 Vortex::Events Vortex::update(World& world, float covered, float dt)
 {
+    if (m_stage == Stage::Gone)
+        return {};
+    Events events = advance(dt);
+    if (m_stage == Stage::Gone)
+        world.train.lean = 0.0f;
+    else
+        pull(world, covered, dt, events);
+    return events;
+}
+
+Vortex::Events Vortex::advance(float dt)
+{
     Events events;
     if (m_stage == Stage::Gone)
         return events;
@@ -185,14 +198,14 @@ Vortex::Events Vortex::update(World& world, float covered, float dt)
     m_turn += (0.7f + 1.1f * m_strength) * dt;
     switch (m_stage) {
     case Stage::Stirring:
-        m_strength = 0.10f * smooth(m_age / kStirTime);
+        m_strength = kStirred * smooth(m_age / kStirTime);
         if (m_age >= kStirTime) {
             enter(Stage::Open);
             events.opened = true;
         }
         break;
     case Stage::Open:
-        m_strength = glm::mix(0.10f, 1.0f, smooth(m_age / kOpenTime));
+        m_strength = glm::mix(kStirred, 1.0f, smooth(m_age / kOpenTime));
         if (m_health <= 0 || m_lost || m_age >= kLongest) {
             close();
             events.closing = true;
@@ -200,15 +213,17 @@ Vortex::Events Vortex::update(World& world, float covered, float dt)
         break;
     case Stage::Closing:
         m_strength = m_closeFrom * (1.0f - smooth(m_age / kCloseTime));
-        if (m_age >= kCloseTime) {
-            stop(world);
-            return events;
-        }
+        if (m_age >= kCloseTime)
+            *this = Vortex();
         break;
     case Stage::Gone: break;
     }
+    return events;
+}
 
-    // The pull on the train, which grows on the last stretch before the place where it is stuck.
+// It grows on the last stretch before the place where the train is stuck.
+void Vortex::pull(World& world, float covered, float dt, Events& events)
+{
     Train& train = world.train;
     const float left = std::remainder(m_place.holdAt - train.position(), world.track.length());
     const float near = left > 0.0f ? 1.0f - glm::smoothstep(6.0f, kCatchFrom, left) : 1.0f - glm::smoothstep(0.6f * kLetGo, kLetGo, -left);
@@ -228,7 +243,6 @@ Vortex::Events Vortex::update(World& world, float covered, float dt)
         train.nudge(world.track, (creep() - 1.0f) * covered);
     const float shake = 0.10f * std::sin(23.0f * m_turn) + 0.06f * std::sin(9.0f * m_turn);
     train.lean = m_place.side * kLean * m_grip * (1.0f + shake);
-    return events;
 }
 
 Vortex::Hit Vortex::hit(const glm::vec3& position, float radius)

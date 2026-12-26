@@ -423,6 +423,10 @@ void EditorPanel::drawShowcase(Targets& t)
     if (ImGui::Button("Spit ink bombs"))
         t.showBombs = true;
     tip("The sea dragon's attack from its second phase on. The red rings show where the bombs will land.");
+    ImGui::SameLine();
+    if (ImGui::Button("Open a whirlpool"))
+        t.showWhirlpool = true;
+    tip("Its attack from the third phase on. In the game it holds the train until the heart bursts or a dash tears it loose.");
 }
 
 void EditorPanel::drawPerformance(Targets& t)

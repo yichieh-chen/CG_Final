@@ -97,6 +97,8 @@ private:
     void updatePlayMode(float dt);
     void showBombs(); // starts the show for the editor
     void updateBombShow(float dt);
+    void showWhirlpool(); // the same
+    void updateWhirlpoolShow(float dt);
     void emitSteam(float dt);
     void updateAudio();
     GameInput gameInput();

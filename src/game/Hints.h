@@ -16,7 +16,7 @@ public:
     static constexpr int kKinds = static_cast<int>(Kind::Dash) + 1;
     static constexpr float kTickTime = 1.0f; // a hint stays that long after it has been done
 
-    enum class Ring { None, Danger, WeakSpot, Point }; // that marks the target in the scene
+    enum class Ring { None, Danger, WeakSpot, Point, Heart }; // that marks the target in the scene
     struct Lesson {
         const char* words; // for hud::Canvas::keyLine()
         Ring ring;

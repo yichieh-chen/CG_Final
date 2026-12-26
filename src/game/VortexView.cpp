@@ -62,7 +62,7 @@ void addHeart(World& world, const Vortex& vortex, const glm::vec3& viewer)
     glm::mat4 m = glm::translate(glm::mat4(1.0f), heart);
     m = glm::rotate(m, std::atan2(viewer.x - heart.x, viewer.z - heart.z) + 0.35f * std::sin(1.7f * world.time), glm::vec3(0.0f, 1.0f, 0.0f));
     m = glm::rotate(m, 0.12f * std::sin(2.3f * world.time + 1.0f) + 0.05f * vortex.flash(), glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 glow = (1.05f + 0.55f * knock) * glm::mix(glm::vec3(1.0f), glm::vec3(1.25f, 1.1f, 1.0f), hurt) + 2.2f * vortex.flash();
+    const glm::vec3 glow = (0.85f + 0.4f * knock) * glm::mix(glm::vec3(1.0f), glm::vec3(1.3f, 1.2f, 1.1f), hurt) + 1.5f * vortex.flash();
     add(world, ModelId::VortexHeart, glm::scale(m, glm::vec3(size)), glm::vec4(glow, 1.0f), true);
 }
 
@@ -143,7 +143,8 @@ void show(GameContext& context, const Vortex& vortex, const glm::vec3& viewer, f
     pool.strength = vortex.strength();
     pool.turn = vortex.turn();
     pool.glow = vortex.health() > 0.0f ? vortex.strength() * (0.7f + 0.3f * beat(context.world.time)) : 0.0f;
-    context.particles.whirl = {onWater(pool.center, -4.0f), 2.6f * pool.radius, 17.0f * pool.strength};
+    const bool sucks = vortex.health() > 0.0f; // the fountain after the burst has to get away
+    context.particles.whirl = {onWater(pool.center, -4.0f), sucks ? 2.6f * pool.radius : 0.0f, 17.0f * pool.strength};
     addHeart(context.world, vortex, viewer);
     addFlotsam(context, vortex);
     emitSpray(context, vortex, dt);
@@ -154,7 +155,7 @@ void playEvents(GameContext& context, const Vortex& vortex, const Vortex::Events
 {
     const glm::vec2& center = vortex.place().center;
     if (events.opened) {
-        context.water.addDrop(center, 12.0f, -5.0f);
+        context.water.addDrop(center, 12.0f, -2.0f);
         context.world.flock.scare(onWater(center), 90.0f);
         for (int i = 0; i < 10; ++i) {
             const float a = kTwoPi * static_cast<float>(i) / 10.0f;
@@ -178,14 +179,14 @@ void burst(GameContext& context, const Vortex& vortex)
     particles.whirl = {};
     particles.explosion(heart, 4.2f);
     particles.shatter(heart, 3.2f, 90, 1.6f * kHeartColor);
-    particles.splash(onWater(vortex.place().center), 7.0f); // the water shoots up from the depth
+    for (const float height : {0.0f, 6.0f, 12.0f}) // the water shoots up from the depth
+        particles.splash(onWater(vortex.place().center, height), 6.0f);
     for (int i = 0; i < 12; ++i) {
         const float a = kTwoPi * static_cast<float>(i) / 12.0f;
         const glm::vec2 out(std::cos(a), std::sin(a));
         particles.splash(onWater(vortex.place().center + 8.0f * out), 2.6f);
-        context.water.addDrop(vortex.place().center + 7.0f * out, 5.0f, 3.5f);
     }
-    context.water.addDrop(vortex.place().center, 14.0f, 9.0f);
+    context.water.addDrop(vortex.place().center, 13.0f, 4.0f);
     context.audio.playAt(Sound::Explosion, heart, 1.1f);
     context.audio.playAt(Sound::Splash, heart, 1.6f);
 }

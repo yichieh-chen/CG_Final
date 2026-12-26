@@ -37,8 +37,7 @@ const glm::vec4 kPointGlow(3.4f, 1.9f, 0.25f, 1.0f);
 const glm::vec4 kTargetGlow(0.25f, 1.9f, 1.7f, 1.0f);
 const glm::vec4 kWeakGlow(3.2f, 0.75f, 0.12f, 1.0f);
 constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
-// The skin and the eyes in the three phases.
-const std::array<glm::vec3, 3> kSkinTint{{{1.0f, 1.0f, 1.0f}, {1.25f, 0.76f, 0.92f}, {1.6f, 0.48f, 0.74f}}};
+// The eyes in the three phases. World::bossRage colours the skin.
 const std::array<glm::vec3, 3> kEyeTint{{{1.0f, 1.0f, 1.0f}, {1.15f, 0.62f, 0.50f}, {1.35f, 0.30f, 0.30f}}};
 
 glm::vec2 flat(const glm::vec3& v)
@@ -121,6 +120,7 @@ void BossFight::stop(GameContext& context)
     vortexview::clear(context);
     World& world = context.world;
     world.dynamicMeshes.clear();
+    world.bossRage = 0.0f;
     const auto mine = [](const Prop& p) {
         return (p.model >= ModelId::BossHead && p.model <= ModelId::BossBrow) || (p.model >= ModelId::VortexHeart && p.model <= ModelId::Lifebuoy)
             || p.model == ModelId::Marker;
@@ -140,6 +140,8 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
     StepResult result;
     result.trainFell = events.trainFell;
     result.trackRepaired = events.trackRepaired;
+    result.newPhase = events.newPhase;
+    result.tornLoose = events.whirlpool.torn;
     result.defeated = events.finished;
     for (const InkBombs::Event& bomb : events.bombs) {
         if (bomb.type == InkBombs::Event::Type::HitTrain)
@@ -158,6 +160,7 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
     const glm::vec3 gun = Turret::pivot(world.train.carPose(world.track, world.train.carCount() - 1).body);
     m_face.update(m_logic, events, gun, dt);
     m_eyesOpen = m_face.eyesOpen();
+    world.bossRage = m_face.anger();
     moveTentacles(context, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
@@ -186,6 +189,8 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
 
     if (events.roar)
         audio.playAt(Sound::BossRoar, home);
+    if (events.newPhase)
+        enrage(context);
     if (events.dived)
         audio.playAt(Sound::Splash, home, 1.5f);
     if (events.slam || events.trackBroken)
@@ -240,6 +245,23 @@ void BossFight::playEvents(GameContext& context, const BossLogic::Events& events
         audio.playAt(Sound::Whirlpool, onWater(m_logic.vortex().place().center));
     bombview::playEvents(context, events.bombs);
     vortexview::playEvents(context, m_logic.vortex(), events.whirlpool);
+}
+
+// A new phase: the sea jumps up around it, and sparks fly off the skin while that changes its colour.
+void BossFight::enrage(GameContext& context)
+{
+    const glm::vec3& home = m_logic.home();
+    m_flash = 1.0f;
+    context.world.flock.scare(home, 90.0f);
+    ringOfDrops(context.water, home, 20.0f, 16, 6.0f, 2.5f);
+    constexpr int kSpouts = 14;
+    for (int i = 0; i < kSpouts; ++i) {
+        const float a = kTwoPi * static_cast<float>(i) / kSpouts;
+        context.particles.splash(home + 21.0f * glm::vec3(std::sin(a), 0.0f, std::cos(a)), 3.0f);
+    }
+    const glm::mat4 head = m_logic.headTransform();
+    for (const glm::vec3& p : {glm::vec3(0.0f, 33.0f, -2.0f), glm::vec3(9.0f, 24.0f, 6.0f), glm::vec3(-9.0f, 24.0f, 6.0f)})
+        context.particles.shatter(transformed(head, p), 6.0f, 34, kFin * 2.0f);
 }
 
 // Foam where the sea is stirred up; pixels that break off while the boss dissolves.
@@ -418,7 +440,6 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         aimTentacles(context.world);
     }
     const glm::vec2 toTarget = m_logic.wave().direction;
-    const glm::vec3 skin(heated(kSkinTint, m_face.anger()));
     for (size_t i = 0; i < m_tentacles.size(); ++i) {
         const bool front = i < kFrontTentacles;
         float direction = m_logic.yaw() + kTentacleSpread[i];
@@ -474,10 +495,7 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         if (front)
             updateStrike(context, i, dt, pose, direction, rate);
         m_tentacles[i].update(pose, direction, rate, dt);
-        MeshData mesh = m_tentacles[i].mesh();
-        for (Vertex& v : mesh.vertices)
-            v.color *= skin;
-        context.world.dynamicMeshes.push_back(std::move(mesh));
+        context.world.dynamicMeshes.push_back(m_tentacles[i].mesh());
     }
 }
 
@@ -485,7 +503,7 @@ void BossFight::addHead(World& world)
 {
     const glm::mat4 head = m_logic.headTransform();
     const float dissolve = m_logic.state() == State::Dying ? glm::smoothstep(0.08f, 0.85f, m_logic.stateProgress()) : 0.0f;
-    const glm::vec4 skin = heated(kSkinTint, m_face.anger()) * glm::vec4(glm::vec3(1.0f + 2.5f * m_flash), 1.0f);
+    const glm::vec4 skin(glm::vec3(1.0f + 2.5f * m_flash), 1.0f);
     const models::BossParts parts = models::bossParts(m_face.pose());
     add(world, ModelId::BossHead, head, skin, false, dissolve);
     add(world, ModelId::BossJaw, head * parts.jaw, skin, false, dissolve);

@@ -24,6 +24,7 @@ ImU32 colorOf(Hints::Ring ring)
     case Hints::Ring::Danger: return kRed;
     case Hints::Ring::WeakSpot: return kGold;
     case Hints::Ring::Point: return kTeal;
+    case Hints::Ring::Heart: return kOrange;
     case Hints::Ring::None: break;
     }
     return 0;

@@ -40,6 +40,7 @@ public:
     void stop(World& world); // at once
     // Holds the train back. covered = how far it has come in this step.
     Events update(World& world, float covered, float dt);
+    Events advance(float dt); // the same without a train, to look at
     Hit hit(const glm::vec3& position, float radius);
 
     Stage stage() const { return m_stage; }
@@ -58,6 +59,7 @@ public:
 
 private:
     void enter(Stage stage);
+    void pull(World& world, float covered, float dt, Events& events);
 
     Stage m_stage = Stage::Gone;
     Place m_place;

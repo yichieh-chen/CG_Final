@@ -175,6 +175,16 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
         ringAround(ink.motion.position);
     for (const ballistics::Motion& threat : state.rules.threats())
         ringAround(threat.position);
+    if (state.rules.heart()) { // the ring gets shorter with every hit
+        const ScreenPoint p = c.project(*state.rules.heart());
+        if (p.visible) {
+            const float radius = (38.0f + 5.0f * pulse) * c.u;
+            c.list->AddCircle(p.position, radius, kInk, 40, 10.0f * c.u);
+            c.list->PathArcTo(p.position, radius, -1.5708f, -1.5708f + 6.2832f * state.heartHealth, 40);
+            c.list->PathStroke(kOrange, ImDrawFlags_None, 5.0f * c.u);
+            c.text(p.position.x, p.position.y - radius - 34.0f * c.u, 24.0f * c.u, kOrange, "HEART", Canvas::Align::Center);
+        }
+    }
     if (state.bossHint) {
         const ScreenPoint p = c.project(*state.bossHint);
         if (p.visible) {
@@ -224,7 +234,9 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
         point(ink.motion.position, 16.0f, kRed, nullptr);
     for (const ballistics::Motion& threat : rules.threats())
         point(threat.position, 16.0f, kRed, nullptr);
-    if (state.bossHint)
+    if (rules.heart())
+        point(*rules.heart(), 24.0f, kOrange, "HEART");
+    else if (state.bossHint)
         point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT");
     else if (state.bossFocus)
         point(*state.bossFocus, 24.0f, kOrange, "DRAGON");
@@ -280,6 +292,8 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
         c.bar(middle - 230.0f * u, 46.0f * u, 460.0f * u, 20.0f * u, *state.bossHealth, kRed, 5);
         if (state.trackBroken)
             c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kTeal : kPaper, "TRACK BROKEN! DRAG THE GLOWING POINT", Canvas::Align::Center);
+        else if (rules.heart())
+            c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kOrange : kPaper, "WHIRLPOOL! SHOOT ITS HEART OR DASH", Canvas::Align::Center);
         else if (!rules.threats().empty())
             c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kRed : kPaper, "INK BOMBS! SHOOT THEM, BRAKE OR DASH", Canvas::Align::Center);
     } else if (rules.act() == SeaTrainRules::Act::Treasure || rules.act() == SeaTrainRules::Act::Monsters) {

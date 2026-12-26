@@ -51,6 +51,7 @@ struct World {
     // Rebuilt by the active game mode every step.
     std::vector<Prop> props;
     std::vector<MeshData> dynamicMeshes; // world space, for example tentacles
+    float bossRage = 0.0f;               // 0..2; colours the skin of the boss
     std::vector<Metaball> ink;           // drawn as one implicit surface
 
     // Stretch of track that is broken, as arc lengths; empty when begin == end.

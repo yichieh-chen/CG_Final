@@ -26,9 +26,11 @@ float carriedNoise(vec2 p, float scale)
 // color is that of the open sea. facing: how much the surface leans towards the light, as in water.frag.
 vec3 whirlpoolColor(vec3 color, vec2 xz, mat2 perPixel, float lean)
 {
+    if (uWhirlpool.w == 0.0)
+        return color;
     vec2 p = (xz - uWhirlpool.xy) / uWhirlpool.z;
     float r = length(p);
-    if (uWhirlpool.w == 0.0 || r > 1.8)
+    if (r > 2.0)
         return color;
     perPixel /= uWhirlpool.z;
     vec2 outwards = p / max(r, 1e-3);
@@ -68,12 +70,23 @@ vec3 whirlpoolColor(vec3 color, vec2 xz, mat2 perPixel, float lean)
     vec3 seam = byMood(vec3(0.420, 0.130, 0.400), vec3(0.300, 0.085, 0.350), vec3(0.185, 0.085, 0.330));
     funnel = mix(funnel, seam, inner * smoothstep(-turned, turned, wave - mix(0.42, 0.05, 1.0 - r)));
     float foam = inner * smoothstep(-turned, turned, wave - mix(0.80, 0.42, 1.0 - r));
-    // Thin lines race along between the arms.
-    float lines = sin(phase * 2.0 + 14.0 * carriedNoise(p, 4.0));
-    foam = max(foam, 0.0);
-    vec3 foamTone = FOAM_COLOR;
-    funnel = mix(funnel, foamTone, foam);
+    // Thin streaks race along between the arms, and outside the sea is already drawn towards the rim.
+    float strand = 2.0 * phase + 9.0 * carriedNoise(p, 3.0);
+    float drawn = smoothstep(0.42, 0.50, carriedNoise(p, 5.0) + 0.12 * (1.0 - r));
+    float streak = drawn * smoothstep(-1.0, 1.0, (sin(strand) - 0.93) / max(3.0 * abs(cos(strand)) * pixel, 0.03));
+    funnel = mix(funnel, mix(seam, FOAM_COLOR, 0.45), 0.8 * inner * streak);
+    funnel = mix(funnel, FOAM_COLOR, foam);
 
+    // The heart lights the middle: dots first, then flat, and the foam there turns to gold.
+    float light = uWhirlpoolGlow * smoothstep(0.80, 0.10, r);
+    float lit = max(halftone(gl_FragCoord.xy, 7.0, uComic.y * 0.8 * smoothstep(0.10, 0.45, light)), smoothstep(0.45 - soft, 0.46 + soft, light));
+    funnel = mix(funnel, (0.12 + funnel) * vec3(1.50, 0.62, 0.22), lit * inner);
+
+    float far = opened * smoothstep(2.0, 1.0, r);
+    color *= 1.0 - 0.30 * max(halftone(gl_FragCoord.xy, 7.0, uComic.y * far), smoothstep(0.62 - soft, 0.64 + soft, far));
+    color = mix(color, FOAM_COLOR, 0.85 * streak * smoothstep(0.25, 0.45, far));
+
+    vec3 foamTone = FOAM_COLOR;
     float edge = r - 1.0 - 0.05 * ragged - 0.02 * fine;
     color = mix(color, funnel, opened * smoothstep(across + soft, -across - soft, edge));
     color = mix(color, foamTone, opened * smoothstep(across + soft, -across - soft, abs(edge) - 0.032));

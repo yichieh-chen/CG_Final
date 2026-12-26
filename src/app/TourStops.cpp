@@ -616,7 +616,7 @@ Stop animation()
         {0.0f, "FLOCK OF 36 BIRDS", Tone::Plain},
         {2.3f, "BANG!", Tone::Off, [](Targets& t) { t.stage.explode(glm::vec3(middleOfBirds(t)[3]) + glm::vec3(-8.0f, -4.0f, 6.0f)); }},
         {4.6f, "STEAM", Tone::Plain},
-        {5.4f, "+ SPRAY", Tone::Plain, [](Targets& t) { t.stage.throwStone(besideEngine(t, 11.0f, 24.0f, 0.0f), 2.5f); }},
+        {5.4f, "+ SPRAY", Tone::Plain, [](Targets& t) { t.stage.throwStone(besideEngine(t, 6.0f, 38.0f, 0.0f), 4.0f); }},
         {6.8f, "+ FIRE", Tone::Plain, [](Targets& t) { t.stage.explode(besideEngine(t, -18.0f, 26.0f, 20.0f)); }},
     };
     return stop;
@@ -804,6 +804,10 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(rock(), 7.4f, 1.25f),
             brief(pixels(), 5.4f),
             brief(lessWork(tricks), 8.2f, 1.15f),
+            brief(sweep(), 7.2f, 1.18f),
+            brief(fromRules(), 7.6f, 1.18f),
+            brief(subdivision(), 6.4f, 1.15f),
+            brief(animation(), 7.2f, 1.18f),
             brief(weather(), 8.0f),
             brief(fight(), 6.6f),
             brief(arms(), 6.0f),

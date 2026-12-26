@@ -83,16 +83,16 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 ./build/release/SeaTrain --tour --cut short --record build/video --mp4 build/video.mp4
 ```
 
-影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 6 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
+影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 8 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
 
 | 目的 | 參數 |
 | --- | --- |
-| 短版導覽，不到 2 分鐘 | `--tour --cut short` |
+| 短版導覽，大約 2 分 30 秒 | `--tour --cut short` |
 | 完整導覽，大約 3 分鐘 | `--tour` |
 | 電腦玩遊戲 2 分鐘 | `--play --seconds 120` |
 | 比較小的影片，每秒 30 張 | `--size 1280 720 --fps 30` |
 | 按 Ctrl+C 中斷以後繼續 | 同一個指令加上 `--continue` |
-| 兩個程式同時分工 | 同一個指令執行兩次，分別加上 `--frames 0 3299` 和 `--frames 3300 99999`。超過最後一張的號碼會自動縮短。比較晚結束的程式會產生影片。 |
+| 兩個程式同時分工 | 同一個指令執行兩次，分別加上 `--frames 0 4099` 和 `--frames 4100 99999`。超過最後一張的號碼會自動縮短。比較晚結束的程式會產生影片。 |
 | 只重做聲音 | 同一個指令加上 `--sound-only` |
 
 `--tour-shot` 把導覽的一個瞬間存成 1920×1080 的圖片。下面的指令存下第 2 站的第 7.6 秒。加上 `--no-ui` 時，圖片上沒有說明文字。

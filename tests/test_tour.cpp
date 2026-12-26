@@ -22,7 +22,8 @@ namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
 constexpr float kLongestTour = 178.0f; // seconds, so that it fits into the video
-constexpr float kShortTour = 120.0f;   // the same for the short cut
+constexpr float kShortTour = 150.0f;   // the same for the short cut
+constexpr size_t kItems = 14;          // of the grading sheet, those that the program works for
 
 // The world moves, but nothing is drawn or heard and no round is played.
 class QuietStage final : public tour::Stage {
@@ -45,7 +46,7 @@ public:
     void playAct(SeaTrainRules::Act) override { playing = true; }
     const BossFight& boss() const override { return m_boss; }
     void stopPlaying() override { playing = false; }
-    void throwStone(const glm::vec3&, float) override {}
+    void throwStone(const glm::vec3& where, float) override { stones.push_back(where); }
     void openWhirlpool(const glm::vec3& where) override
     {
         whirlpool = true;
@@ -59,6 +60,7 @@ public:
     bool playing = false;
     bool whirlpool = false;
     glm::vec3 hole{0.0f};
+    std::vector<glm::vec3> stones;
     PassView gunView;
 
 private:
@@ -193,24 +195,33 @@ void checkStop(const tour::Stop& stop)
     }
 }
 
+// Those of the grading sheet that the stops name.
+std::set<std::string> itemsOf(const std::vector<tour::Stop>& stops)
+{
+    std::set<std::string> items;
+    for (const tour::Stop& stop : stops) {
+        items.insert(stop.item);
+        for (const tour::Cue& cue : stop.cues) {
+            if (cue.item)
+                items.insert(cue.item);
+        }
+    }
+    return items;
+}
+
 void testTable(const std::vector<tour::Stop>& stops)
 {
     float total = 0.0f;
-    std::set<std::string> items;
     std::string tags;
     for (const tour::Stop& stop : stops) {
         checkStop(stop);
         total += stop.length();
         CHECK(stop.pace == 1.0f && stop.seconds >= 7.0f && stop.seconds <= 12.0f);
-        items.insert(stop.item);
-        for (const tour::Cue& cue : stop.cues) {
-            if (cue.item)
-                items.insert(cue.item);
+        for (const tour::Cue& cue : stop.cues)
             tags += cue.tag + "\n";
-        }
     }
     CHECK(total <= kLongestTour);
-    CHECK(items.size() == 14); // those of the grading sheet that the program works for
+    CHECK(itemsOf(stops).size() == kItems);
 
     // What has to be shown, by the words that stand beside it.
     for (const char* tag : {"LINEAR", "CARDINAL", "B-SPLINE", "INTERPOLATING", "ARC LENGTH OFF", "ARC LENGTH ON", "WHEELS", "GRAVITY", "TOP VIEW", "TRAIN VIEW",
@@ -224,7 +235,7 @@ void testTable(const std::vector<tour::Stop>& stops)
     }
 }
 
-// The short cut has time to read every stop, and still shows what counts most.
+// The short cut has time to read every stop, and still has every item: the video is made of it.
 void testShortCut(const std::vector<tour::Stop>& stops)
 {
     float total = 0.0f;
@@ -237,8 +248,10 @@ void testShortCut(const std::vector<tour::Stop>& stops)
             tags += cue.tag + "\n";
     }
     CHECK(total >= 100.0f && total <= kShortTour);
+    CHECK(itemsOf(stops).size() == kItems);
     for (const char* tag : {"DRAW A LINE", "INTERPOLATING", "ARC LENGTH ON", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION",
-                            "INK LINES", "PARALLAX", "PIXEL SHATTER", "ALL TRICKS OFF", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "MENDED"})
+                            "INK LINES", "PARALLAX", "PIXEL SHATTER", "ALL TRICKS OFF", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "LIGHTHOUSE", "L-SYSTEM",
+                            "LEVELS 0 TO 3", "FLOCK", "STEAM", "SPRAY", "FIRE", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "MENDED"})
         CHECK(tags.find(tag) != std::string::npos);
 }
 
@@ -307,6 +320,9 @@ void testWholeTour(tour::Cut cut)
                 CHECK(strike.number == 1 && strike.age > 3.1f);
         }
     }
+    CHECK(!watched.stage.stones.empty());
+    for (const glm::vec3& stone : watched.stage.stones)
+        CHECK(terrain.height(stone.x, stone.z) < -2.0f); // into the sea, not on an island
     CHECK(steps == static_cast<int>(std::lround(watched.tour.length() / kDt)));
     watched.tour.update(kDt);
     CHECK(!watched.tour.running());

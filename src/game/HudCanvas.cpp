@@ -1,0 +1,129 @@
+#include "game/HudCanvas.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hud {
+
+ImU32 withAlpha(ImU32 color, float alpha)
+{
+    const float a = static_cast<float>(color >> IM_COL32_A_SHIFT) * glm::clamp(alpha, 0.0f, 1.0f);
+    return (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
+}
+
+float easeOutBack(float t)
+{
+    const float u = glm::clamp(t, 0.0f, 1.0f) - 1.0f;
+    return 1.0f + 2.7f * u * u * u + 1.7f * u * u;
+}
+
+ScreenPoint Canvas::project(const glm::vec3& world) const
+{
+    const glm::vec4 view = toView * glm::vec4(world, 1.0f);
+    const glm::vec4 clip = toClip * view;
+    ScreenPoint result;
+    // Behind the camera the point is off to one side, never up or down.
+    result.direction = view.z < 0.0f ? glm::vec2(view.x, -view.y) : glm::vec2(view.x < 0.0f ? -1.0f : 1.0f, 0.0f);
+    const float length = glm::length(result.direction);
+    result.direction = length > 1e-4f ? result.direction / length : glm::vec2(0.0f, -1.0f);
+    if (clip.w <= 0.01f)
+        return result;
+    const glm::vec2 ndc(clip.x / clip.w, clip.y / clip.w);
+    result.position = ImVec2((ndc.x * 0.5f + 0.5f) * width, (0.5f - ndc.y * 0.5f) * height);
+    result.visible = std::abs(ndc.x) < 0.95f && std::abs(ndc.y) < 0.93f;
+    return result;
+}
+
+ImVec2 Canvas::measure(const char* text, float size) const
+{
+    return ImGui::GetFont()->CalcTextSizeA(size, 1e6f, 0.0f, text);
+}
+
+float Canvas::text(float x, float y, float size, ImU32 color, const char* string, Align align, float alpha) const
+{
+    const ImVec2 extent = measure(string, size);
+    if (align == Align::Center)
+        x -= 0.5f * extent.x;
+    else if (align == Align::Right)
+        x -= extent.x;
+    ImFont* font = ImGui::GetFont();
+    const int first = list->VtxBuffer.Size;
+    const float border = std::max(std::min(0.075f * size, 5.0f * u), 1.5f);
+    constexpr int kDirections = 12;
+    for (int i = 0; i < kDirections; ++i) {
+        const float a = 6.2831853f * static_cast<float>(i) / kDirections;
+        const ImVec2 offset(x + border * std::cos(a), y + border * std::sin(a) + 0.03f * size);
+        list->AddText(font, size, offset, withAlpha(kInk, alpha), string);
+    }
+    // The font has one weight; two copies side by side make it bold.
+    const float bold = 0.02f * size;
+    list->AddText(font, size, ImVec2(x - bold, y), withAlpha(color, alpha), string);
+    list->AddText(font, size, ImVec2(x + bold, y), withAlpha(color, alpha), string);
+    const float middle = y + 0.5f * size;
+    for (int i = first; i < list->VtxBuffer.Size; ++i)
+        list->VtxBuffer[i].pos.x += kSlant * (middle - list->VtxBuffer[i].pos.y);
+    return extent.x;
+}
+
+void Canvas::slab(float x, float y, float w, float h, ImU32 color) const
+{
+    const float lean = 0.5f * kSlant * h;
+    list->AddQuadFilled(ImVec2(x + lean, y), ImVec2(x + w + lean, y), ImVec2(x + w - lean, y + h), ImVec2(x - lean, y + h), color);
+}
+
+void Canvas::bar(float x, float y, float w, float h, float fraction, ImU32 color, int marks) const
+{
+    const float b = 3.5f * u;
+    slab(x - b, y - b, w + 2.0f * b, h + 2.0f * b, kInk);
+    slab(x, y, w, h, kDark);
+    const float filled = w * glm::clamp(fraction, 0.0f, 1.0f);
+    for (float dx = filled + 5.0f * u; dx < w - 3.0f * u; dx += 8.0f * u) {
+        for (int row = 0; row < 2; ++row)
+            list->AddCircleFilled(ImVec2(x + dx + (row ? 4.0f * u : 0.0f), y + h * (row ? 0.7f : 0.3f)), 1.6f * u, IM_COL32(255, 255, 255, 36), 8);
+    }
+    if (filled > 0.5f) {
+        slab(x, y, filled, h, color);
+        slab(x + 0.32f * kSlant * h, y + 0.14f * h, filled, 0.2f * h, IM_COL32(255, 255, 255, 110));
+    }
+    for (int i = 1; i < marks; ++i)
+        slab(x + w * static_cast<float>(i) / static_cast<float>(marks) - u, y, 2.0f * u, h, withAlpha(kInk, 0.6f));
+}
+
+void Canvas::arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color) const
+{
+    const glm::vec2 n(-d.y, d.x);
+    const auto shape = [&](float s, ImU32 c, const glm::vec2& shift) {
+        const auto at = [&](float along, float across) {
+            const glm::vec2 q = glm::vec2(p.x, p.y) + shift + s * (along * d + across * n);
+            return ImVec2(q.x, q.y);
+        };
+        list->AddTriangleFilled(at(1.0f, 0.0f), at(-0.7f, 0.85f), at(-0.25f, 0.0f), c);
+        list->AddTriangleFilled(at(1.0f, 0.0f), at(-0.25f, 0.0f), at(-0.7f, -0.85f), c);
+    };
+    shape(1.5f * size, kInk, -0.08f * size * d);
+    shape(size, color, glm::vec2(0.0f));
+}
+
+bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color)
+{
+    ImGui::SetNextWindowPos(position);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.055f * size.y);
+    ImGui::PushStyleColor(ImGuiCol_Border, kInk);
+    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+    ImGui::PushStyleColor(ImGuiCol_Button, color);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kPaper);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kGold);
+    ImGui::PushFont(nullptr, textSize / ImGui::GetStyle().FontScaleDpi); // the canvas has the size of the window already
+    ImGui::Begin(label, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+    const bool pressed = ImGui::Button(label, size);
+    ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(3);
+    return pressed;
+}
+
+} // namespace hud

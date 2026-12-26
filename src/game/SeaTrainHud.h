@@ -6,8 +6,9 @@
 #include <optional>
 #include <vector>
 
-struct ImDrawList;
-struct ImFont;
+namespace hud {
+struct Canvas;
+}
 
 // Everything the picture on top of the game shows. Drawn with Dear ImGui only.
 class SeaTrainHud {
@@ -44,7 +45,7 @@ public:
     Action draw(const State& state, Difficulty& difficulty, float width, float height);
 
 private:
-    struct Canvas;
+    using Canvas = hud::Canvas;
 
     void drawMarkers(const Canvas& c, const State& state) const;
     void drawArrows(const Canvas& c, const State& state) const;

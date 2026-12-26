@@ -1,0 +1,53 @@
+#pragma once
+
+#include <glm/glm.hpp>
+#include <imgui.h>
+
+// The look of everything that is drawn over the picture: lettering, bars and buttons as in a comic.
+namespace hud {
+
+constexpr ImU32 kInk = IM_COL32(28, 16, 36, 255);
+constexpr ImU32 kPaper = IM_COL32(255, 244, 222, 255);
+constexpr ImU32 kGold = IM_COL32(255, 200, 48, 255);
+constexpr ImU32 kOrange = IM_COL32(255, 122, 48, 255);
+constexpr ImU32 kRed = IM_COL32(236, 48, 62, 255);
+constexpr ImU32 kViolet = IM_COL32(196, 92, 240, 255);
+constexpr ImU32 kTeal = IM_COL32(60, 214, 204, 255);
+constexpr ImU32 kDark = IM_COL32(46, 26, 58, 235);
+constexpr float kSlant = 0.2f; // everything leans like lettering in a comic
+
+ImU32 withAlpha(ImU32 color, float alpha);
+float easeOutBack(float t); // 0..1, a little too far and back
+
+struct ScreenPoint {
+    ImVec2 position;
+    bool visible = false;   // in front of the camera and inside the picture
+    glm::vec2 direction{0.0f}; // from the middle, y down, for arrows
+};
+
+// Draw list plus sizes; u is one pixel of a 720 pixel high window.
+struct Canvas {
+    enum class Align { Left, Center, Right };
+
+    ImDrawList* list;
+    float width;
+    float height;
+    float u;
+    glm::mat4 toView;
+    glm::mat4 toClip;
+
+    ScreenPoint project(const glm::vec3& world) const;
+    ImVec2 measure(const char* text, float size) const;
+    // Slanted lettering with an ink border; y is the top of the line. Returns the width.
+    float text(float x, float y, float size, ImU32 color, const char* string, Align align = Align::Left, float alpha = 1.0f) const;
+    void slab(float x, float y, float w, float h, ImU32 color) const;
+    // Leaning bar with a thick frame, a highlight and halftone dots in the empty part.
+    void bar(float x, float y, float w, float h, float fraction, ImU32 color, int marks) const;
+    // Arrowhead at p that points along the direction.
+    void arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color) const;
+};
+
+// A button of a page, each with an invisible window of its own.
+bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color);
+
+} // namespace hud

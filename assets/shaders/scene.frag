@@ -51,13 +51,17 @@ uniform mat4 uHeadlightMatrix;
 uniform vec3 uHeadlightPosition;
 uniform vec3 uHeadlightColor;  // times intensity; zero = off
 uniform float uHeadlightRange;
-uniform sampler2D uHeadlightCookie;
+uniform sampler2D uHeadlightCookie; // 0.5 on the outline of the sign, more outside it
 uniform mat4 uHeadlightShadowMatrix; // may be a few frames old
 uniform sampler2DShadow uHeadlightShadow;
 
 uniform float uDissolve;
 uniform vec3 uDissolveGlow;
 uniform vec3 uAim; // see aimOpening()
+
+// The place of the sign in the spot, in radii of the spot: straight ahead of the lamp, which itself looks down.
+const float SIGN_HEIGHT = 0.42;
+const float SIGN_SIZE = 0.45;
 
 bool insideMap(vec3 ndc) { return all(lessThan(abs(ndc), vec3(1.0))); }
 
@@ -249,24 +253,33 @@ vec3 inkGloss(vec3 n, vec3 v, float shadow)
     return color + mix(vec3(0.42, 0.07, 0.30), vec3(1.0, 0.36, 0.16), shadow) * smoothstep(0.38, 0.44, rim) * smoothstep(-0.6, 0.0, n.y + 0.3) * 0.55;
 }
 
-vec3 headlight(vec3 albedo, vec3 n)
+// The lamp is a projector: in the middle of its spot stands the sign of a steam engine. A picture on
+// sunlit ground only looks like dirt, so the sign fades with the sunlight (0 to 1) that reaches the
+// surface. The spot itself is one flat tone, a little brighter than the sun, in light and shade alike.
+vec3 applyHeadlight(vec3 color, vec3 albedo, vec3 n, float sunlight, float reach)
 {
     if (uHeadlightColor == vec3(0.0))
-        return vec3(0.0);
+        return color;
     vec4 p = uHeadlightMatrix * vec4(vWorldPosition, 1.0);
-    if (p.w <= 0.0)
-        return vec3(0.0);
-    vec2 uv = p.xy / p.w * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
-        return vec3(0.0);
+    vec2 at = p.xy / max(p.w, 0.001); // the spot is the unit disc
+    float radius = length(at);
+    float outline = texture(uHeadlightCookie, (at - vec2(0.0, SIGN_HEIGHT)) / SIGN_SIZE * 0.5 + 0.5).r;
+    float w = max(0.7 * fwidth(outline), 1e-3);
+    float edge = max(0.7 * fwidth(radius), 1e-3);
+    if (p.w <= 0.0 || radius > 1.0)
+        return color;
+
+    float lit = 0.35 * smoothstep(0.98 + edge, 0.98 - edge, radius) + 0.65 * smoothstep(0.88 + edge, 0.88 - edge, radius);
+    lit *= mix(smoothstep(0.5 - w, 0.5 + w, outline), 1.0, sunlight);
     vec3 toLight = uHeadlightPosition - vWorldPosition;
     float distanceToLight = length(toLight);
-    float falloff = 1.0 - smoothstep(0.3, 1.0, distanceToLight / uHeadlightRange);
-    float facing = smoothstep(0.0, 0.12, dot(n, toLight / distanceToLight));
+    lit *= 1.0 - smoothstep(0.3, 1.0, distanceToLight / uHeadlightRange);
+    lit *= smoothstep(0.0, 0.12, dot(n, toLight / distanceToLight));
     // Outside the map means closer than its near plane, where there is only the locomotive.
     vec4 s = uHeadlightShadowMatrix * vec4(vWorldPosition + 0.08 * n, 1.0);
-    float visible = uUseShadow && s.w > 0.0 && insideMap(s.xyz / s.w) ? shadowTaps(uHeadlightShadow, s.xyz / s.w) : 1.0;
-    return albedo * uHeadlightColor * texture(uHeadlightCookie, uv).r * falloff * facing * visible;
+    if (uUseShadow && s.w > 0.0 && insideMap(s.xyz / s.w))
+        lit *= shadowTaps(uHeadlightShadow, s.xyz / s.w);
+    return mix(color, max(color, albedo * uHeadlightColor), lit * reach);
 }
 
 // The web of light that the waves cast on everything below the surface.
@@ -346,7 +359,8 @@ void main()
             color += inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0)
             color = applyCaustics(color, albedo, n, shadow);
-        color = color * daylight + headlight(albedo, n) * headlightReach;
+        float sunlight = shadow * smoothstep(0.0, 0.3, dot(n, uSunDirection)) * (1.0 - max(uMood.x, uMood.y));
+        color = applyHeadlight(color * daylight, albedo, n, sunlight, headlightReach);
     }
 
     float outlined = 1.0;

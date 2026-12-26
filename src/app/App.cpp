@@ -854,7 +854,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     const glm::mat4 engine = s.world.train.carPose(s.world.track, 0).body;
     Headlight light;
     light.position = glm::vec3(engine * glm::vec4(models::kHeadlight, 1.0f));
-    light.direction = glm::normalize(glm::vec3(engine[2]) - 0.12f * glm::vec3(engine[1]));
+    light.direction = glm::normalize(glm::vec3(engine[2]) - 0.2f * glm::vec3(engine[1]));
     light.intensity = m_headlight ? 1.6f : 0.0f;
     s.sceneRenderer.setHeadlight(light);
 

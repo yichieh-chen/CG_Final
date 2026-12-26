@@ -184,53 +184,52 @@ Texture makeRockNormalTexture()
     return texture;
 }
 
-bool inBox(const glm::vec2& p, const glm::vec2& center, const glm::vec2& half)
+// Signed distances, negative inside.
+float toBox(const glm::vec2& p, const glm::vec2& center, const glm::vec2& half)
 {
-    const glm::vec2 d = glm::abs(p - center);
-    return d.x < half.x && d.y < half.y;
+    const glm::vec2 d = glm::abs(p - center) - half;
+    return glm::length(glm::max(d, glm::vec2(0.0f))) + std::min(std::max(d.x, d.y), 0.0f);
 }
 
-// The side view of a steam engine, in a unit disc.
-bool insideEngine(const glm::vec2& p)
+float toDisc(const glm::vec2& p, const glm::vec2& center, float radius)
 {
-    const bool window = inBox(p, {-0.27f, 0.16f}, {0.07f, 0.07f});
-    const bool body = inBox(p, {0.08f, -0.04f}, {0.30f, 0.12f})      // boiler
-                   || (inBox(p, {-0.27f, 0.06f}, {0.13f, 0.22f}) && !window) // cab
-                   || inBox(p, {-0.27f, 0.30f}, {0.17f, 0.025f})     // roof
-                   || inBox(p, {0.26f, 0.15f}, {0.05f, 0.09f})       // chimney
-                   || inBox(p, {0.26f, 0.25f}, {0.08f, 0.025f})
-                   || inBox(p, {0.06f, 0.10f}, {0.06f, 0.05f});      // dome
-    const bool cowcatcher = p.y > -0.31f && p.y < -0.16f && p.x > 0.36f && p.x < 0.36f + 0.9f * (-0.16f - p.y);
-    bool wheels = false;
-    for (const glm::vec3 wheel : {glm::vec3(-0.27f, -0.21f, 0.10f), glm::vec3(-0.02f, -0.23f, 0.08f), glm::vec3(0.20f, -0.23f, 0.08f)}) {
-        const float r = glm::distance(p, glm::vec2(wheel)) / wheel.z;
-        wheels = wheels || (r < 1.0f && (r > 0.72f || r < 0.25f));
+    return glm::distance(p, center) - radius;
+}
+
+// The side view of a steam engine as a sign for the unit disc: few, bold shapes that are still
+// readable when the picture lies flat on the track.
+float toEngine(const glm::vec2& p)
+{
+    float d = std::max(toBox(p, {-0.42f, 0.08f}, {0.20f, 0.29f}), -toBox(p, {-0.42f, 0.17f}, {0.10f, 0.10f})); // cab and window
+    for (const float part : {
+             toBox(p, {-0.42f, 0.41f}, {0.27f, 0.045f}),                                 // roof
+             toBox(p, {0.12f, -0.04f}, {0.42f, 0.17f}), toDisc(p, {0.54f, -0.04f}, 0.17f), // boiler
+             toDisc(p, {0.06f, 0.14f}, 0.115f),                                          // dome
+             toBox(p, {0.40f, 0.23f}, {0.065f, 0.14f}), toBox(p, {0.40f, 0.36f}, {0.125f, 0.04f}), // chimney
+             toBox(p, {0.0f, -0.24f}, {0.62f, 0.07f}),                                   // frame
+             std::max({0.848f * (p.x - 0.60f) + 0.530f * (p.y + 0.18f), 0.60f - p.x, -0.50f - p.y}), // cowcatcher
+             toDisc(p, {0.30f, 0.56f}, 0.085f), toDisc(p, {0.10f, 0.64f}, 0.12f),        // steam
+         })
+        d = std::min(d, part);
+    for (const glm::vec3 wheel : {glm::vec3(-0.40f, -0.36f, 0.19f), glm::vec3(0.02f, -0.38f, 0.16f), glm::vec3(0.38f, -0.38f, 0.16f)}) {
+        constexpr float kGap = 0.045f; // of light around the wheel
+        const float rim = toDisc(p, glm::vec2(wheel), wheel.z);
+        d = std::min(std::max(d, kGap - rim), std::max(rim, -toDisc(p, glm::vec2(wheel), 0.3f * wheel.z)));
     }
-    return body || cowcatcher || wheels;
+    return d;
 }
 
-// Light cookie: the engine silhouette inside a bright disc, with rays around it.
+// Light cookie: the distance to the outline of the sign instead of the sign itself. The shader draws
+// the edge where the value is 0.5, so that it is sharp from near and far.
 Texture makeHeadlightCookie()
 {
-    constexpr int samples = 3; // per axis, for smooth edges
+    constexpr float kReach = 0.25f; // distance at which the value ends, in radii of the spot
     std::vector<std::uint8_t> pixels(static_cast<size_t>(kCookieSize) * kCookieSize);
     for (int y = 0; y < kCookieSize; ++y) {
         for (int x = 0; x < kCookieSize; ++x) {
-            float sum = 0.0f;
-            for (int s = 0; s < samples * samples; ++s) {
-                const glm::vec2 offset((static_cast<float>(s % samples) + 0.5f) / samples, (static_cast<float>(s / samples) + 0.5f) / samples);
-                const glm::vec2 p = (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + offset) * (2.0f / kCookieSize) - 1.0f;
-                const float r = glm::length(p);
-                if (r < 0.56f) {
-                    sum += insideEngine(p) ? 0.12f : 1.0f;
-                } else if (r < 0.62f) {
-                    sum += 0.25f;
-                } else {
-                    const float wave = std::cos(16.0f * std::atan2(p.y, p.x));
-                    sum += (wave > 0.0f ? 0.85f : 0.40f) * (1.0f - smooth(0.90f, 0.98f, r));
-                }
-            }
-            pixels[static_cast<size_t>(y) * kCookieSize + x] = static_cast<std::uint8_t>(sum / (samples * samples) * 255.0f + 0.5f);
+            const glm::vec2 p = glm::vec2(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f) * (2.0f / kCookieSize) - 1.0f;
+            const float value = glm::clamp(0.5f + 0.5f * toEngine(p) / kReach, 0.0f, 1.0f);
+            pixels[static_cast<size_t>(y) * kCookieSize + x] = static_cast<std::uint8_t>(value * 255.0f + 0.5f);
         }
     }
     Texture texture = Texture::empty2D(kCookieSize, kCookieSize, GL_R8, GL_LINEAR, GL_CLAMP_TO_EDGE);

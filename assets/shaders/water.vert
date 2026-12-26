@@ -1,8 +1,10 @@
 #include "common.glsl"
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
+#include "water_wall.glsl"
 
 out vec3 vWorld;
+out vec2 vFlat; // before the shift: where the surface is looked up
 
 uniform mat4 uViewProjection;
 uniform int uGridCells;
@@ -11,6 +13,7 @@ uniform float uHalfSize;
 // Grid spacing, see surfaceCoordinate() in Water.cpp.
 uniform float uLinearPart;
 uniform float uPower;
+uniform float uHorizon; // how much further out than uHalfSize the last row of vertices lies
 
 void main()
 {
@@ -21,7 +24,15 @@ void main()
     vec2 cellSize = uHalfSize * 2.0 / float(uGridCells) * (uLinearPart + (1.0 - uLinearPart) * uPower * pow(a, vec2(uPower - 1.0)));
     float spacing = max(cellSize.x, cellSize.y);
 
-    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x + whirlpoolSurface(xz).x;
+    Wall wall = wallAt(xz);
+    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x
+                 + whirlpoolSurface(xz).x + wallSurface(wall).x;
+    vFlat = xz;
+    xz += wallShift(wall);
+    if (max(a.x, a.y) == 1.0) { // the outermost cells are a flat sea up to the horizon
+        height = 0.0;
+        vFlat = xz *= uHorizon;
+    }
     vWorld = vec3(xz.x, height, xz.y);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }

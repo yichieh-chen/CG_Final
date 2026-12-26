@@ -36,7 +36,7 @@ void PostProcess::begin(int width, int height)
         m_scene = Framebuffer(width, height, {GL_RGBA16F, GL_RGBA16F}, GL_DEPTH_COMPONENT24);
         for (Framebuffer& target : m_bloom)
             target = Framebuffer(std::max(width / kBloomDivisor, 1), std::max(height / kBloomDivisor, 1), {GL_RGBA16F}, 0);
-        m_display = Framebuffer(width, height, {GL_RGBA8}, 0);
+        m_display = Framebuffer(width, height, {GL_RGB10_A2}, 0); // finer than the window, or it would bring stripes
         glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_scene.color(0).id(), 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -120,6 +120,7 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     s.set("uBloomStrength", settings.bloom ? settings.bloomStrength : 0.0f);
     s.set("uExposure", settings.exposure);
     s.set("uTonemap", settings.tonemap ? 1 : 0);
+    s.set("uDither", settings.dither && !settings.antialias ? 1 : 0); // see dither.glsl
     s.set("uDashStyle", static_cast<int>(settings.dashStyle));
     s.set("uDash", settings.dash ? glm::clamp(settings.dashStrength, 0.0f, 1.0f) : 0.0f);
     s.set("uTime", frame.time);
@@ -132,6 +133,7 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
         Framebuffer::bindDefault(frame.outputWidth, frame.outputHeight);
         m_fxaaShader.use();
         m_fxaaShader.set("uPicture", 0);
+        m_fxaaShader.set("uDither", settings.dither ? 1 : 0);
         m_display.color().bind(0);
         drawFullscreenTriangle();
     }

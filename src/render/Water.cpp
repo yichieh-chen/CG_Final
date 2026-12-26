@@ -31,7 +31,18 @@ constexpr float kCausticSoftness = 0.09f; // the sun is no point: it draws lines
 // Cells grow slowly near the origin, where the track is, and fast towards the horizon.
 constexpr float kGridLinearPart = 0.34f;
 constexpr float kGridPower = 6.0f;
-constexpr float kHighestWave = 14.0f; // generous, for culling
+constexpr float kHighestWave = 16.0f; // generous, for culling
+// The outermost vertices lie this many eye heights away, less than half a pixel below the true horizon.
+constexpr float kHorizonPerHeight = 3000.0f;
+constexpr float kNearestHorizon = 20000.0f;
+// A wavefront is drawn as a wall this much higher than the hump that the simulation starts with, and with a
+// crest that is thrown forwards by this many widths; see water_wall.glsl.
+constexpr float kWallHeight = 2.0f;
+constexpr float kWallLean = 1.1f;
+constexpr float kWallRise = 0.6f; // seconds
+// Seconds after it breaks: until only the hump is left, and until the foam has gone.
+constexpr float kWallFall = 1.3f;
+constexpr float kWallFoamFade = 3.0f;
 constexpr int kWaveCount = 6;
 constexpr float kPi = 3.14159265f;
 // The swell dies out where the grid gets too coarse to carry it.
@@ -127,7 +138,19 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
 }
 
 struct Water::Impl {
+    // The last wavefront.
+    struct Wall {
+        glm::vec2 crest{0.0f}; // a point on the crest of the hump in the simulation
+        glm::vec2 direction{1.0f, 0.0f};
+        float width = 0.0f; // 0 = there is none
+        float height = 0.0f;
+        float hump = 0.0f; // height that the damping has left in the simulation
+        float age = 0.0f;
+        float breaks = 0.0f; // at this age
+    };
+
     WaterSim ripples;
+    Wall wall;
     HeightMapSequence heightMap;
     IndexGrid surfaceGrid{kSurfaceCells, kCellsPerTile};
     IndexGrid causticGrid{kCausticCells, kCellsPerTile};
@@ -148,6 +171,7 @@ struct Water::Impl {
     Impl();
     // Uniforms and textures of water_surface.glsl; units 0 and 1.
     void bindSurface(const Shader& shader, const WaterSettings& settings, float time) const;
+    void setWall(const Shader& shader, bool shown) const; // uniforms of water_wall.glsl
     void renderCaustics(const WaterSettings& settings, const FrameContext& frame);
 };
 
@@ -173,6 +197,20 @@ void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& setting
     shader.set("uRippleHalfSize", kRippleHalfSize);
     heightMap.surface().bind(0);
     ripples.surface().bind(1);
+}
+
+void Water::Impl::setWall(const Shader& shader, bool shown) const
+{
+    const float broken = wall.age - wall.breaks;
+    const float risen = shown ? glm::smoothstep(0.0f, kWallRise, wall.age) : 0.0f;
+    const float stands = risen * (1.0f - glm::smoothstep(0.0f, kWallFall, broken));
+    const float foam = risen * (1.0f - glm::smoothstep(0.0f, kWallFoamFade, broken));
+    shader.set("uWallCrest", wall.crest);
+    shader.set("uWallDirection", wall.direction);
+    shader.set("uWallSize", glm::vec2(shown ? wall.width : 0.0f, WaterSim::kCrestHalfLength));
+    shader.set("uWallHeight", glm::vec2(glm::mix(risen * wall.hump, wall.height, stands), wall.hump));
+    shader.set("uWallLean", kWallLean * stands);
+    shader.set("uWallShare", glm::vec2(stands, foam));
 }
 
 void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameContext& frame)
@@ -245,14 +283,30 @@ void Water::addDrop(const glm::vec2& xz, float radius, float strength)
     m_impl->ripples.addDrop(xz, radius, strength);
 }
 
-void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength)
+void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength, float reach)
 {
-    m_impl->ripples.addWavefront(point, direction, width, strength);
+    if (glm::dot(direction, direction) < 1e-12f)
+        return;
+    const glm::vec2 forward = glm::normalize(direction);
+    // The crest that one sees is ahead of the hump by the lean.
+    const glm::vec2 hump = point - kWallLean * width * forward;
+    m_impl->ripples.addWavefront(hump, forward, width, strength);
+    if (strength > 0.0f)
+        m_impl->wall = {hump, forward, width, kWallHeight * strength, strength, 0.0f, reach / WaterSim::kWaveSpeed};
 }
 
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
+    Impl::Wall& wall = m_impl->wall;
+    if (wall.width == 0.0f)
+        return;
+    wall.age += dt;
+    wall.crest += WaterSim::kWaveSpeed * dt * wall.direction;
+    // The damping acts on the speed, in which a wave has half its energy.
+    wall.hump *= std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f));
+    if (wall.hump < 0.1f && wall.age > wall.breaks + kWallFoamFade)
+        wall = Impl::Wall();
 }
 
 void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
@@ -300,6 +354,8 @@ void Water::draw(const FrameContext& frame)
 
     const GlStateScope restore;
     glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL); // the horizon is beyond the far plane, where the depth ends at 1
+    glEnable(GL_DEPTH_CLAMP);
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE); // seen from below as well
     glDisable(GL_BLEND);
@@ -313,6 +369,11 @@ void Water::draw(const FrameContext& frame)
     shader.set("uHalfSize", kWaterHalfSize);
     shader.set("uLinearPart", kGridLinearPart);
     shader.set("uPower", kGridPower);
+    const float horizon = std::max(kHorizonPerHeight * std::abs(camera.eye.y - kWaterLevel), kNearestHorizon) / kWaterHalfSize;
+    shader.set("uHorizon", horizon);
+    // Size of a pixel in the world: the same everywhere in the top view, otherwise it grows with the distance.
+    const float pixel = 2.0f / (camera.projection[1][1] * static_cast<float>(frame.height));
+    shader.set("uPixelSize", camera.projection[3][3] == 1.0f ? glm::vec2(pixel, 0.0f) : glm::vec2(0.0f, pixel));
     const glm::mat4 viewProjection = camera.projection * camera.view;
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
@@ -331,6 +392,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uSceneReflection", reflection ? 1 : 0);
     shader.set("uSceneRefraction", refraction ? 1 : 0);
     shader.set("uUnderwater", isUnderwater(settings, frame) ? 1 : 0);
+    impl.setWall(shader, settings.waveEquation);
     shader.set("uWhirlpool", glm::vec4(whirlpool.center, whirlpool.radius, whirlpool.strength));
     shader.set("uWhirlpoolTurn", whirlpool.turn);
     shader.set("uSky", 2);
@@ -348,13 +410,20 @@ void Water::draw(const FrameContext& frame)
     const Frustum frustum(viewProjection);
     const int tiles = impl.surfaceGrid.tilesPerSide();
     const auto edge = [tiles](int i) { return surfaceCoordinate(2.0f * static_cast<float>(i) / static_cast<float>(tiles) - 1.0f); };
+    const float lean = kWallLean * impl.wall.width; // the wall leaves its tile
     const int drawn = impl.surfaceGrid.draw([&](int column, int row) {
         if (!settings.tileCulling)
             return true;
-        const glm::vec3 lo(edge(column), -kHighestWave, edge(row));
-        const glm::vec3 hi(edge(column + 1), kHighestWave, edge(row + 1));
-        return frustum.intersectsSphere(0.5f * (lo + hi), 0.5f * glm::distance(lo, hi));
+        glm::vec3 lo(edge(column) - lean, -kHighestWave, edge(row) - lean);
+        glm::vec3 hi(edge(column + 1) + lean, kHighestWave, edge(row + 1) + lean);
+        if (column == 0 || row == 0 || column == tiles - 1 || row == tiles - 1) { // reaches out to the horizon
+            const glm::vec3 reach(horizon, 1.0f, horizon);
+            lo = glm::min(lo, reach * lo);
+            hi = glm::max(hi, reach * hi);
+        }
+        return frustum.intersectsBox(lo, hi);
     });
+    glDisable(GL_DEPTH_CLAMP);
     impl.triangles += 2LL * drawn * kCellsPerTile * kCellsPerTile;
     ++impl.drawCalls;
 }

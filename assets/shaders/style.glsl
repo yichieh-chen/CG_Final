@@ -52,7 +52,8 @@ vec3 styleShade(vec3 albedo, vec3 n, vec3 v, vec3 l, float shadow, vec2 fragCoor
     return color + vec3(1.0, 0.42, 0.14) * step(0.28, rim) * 0.55;
 }
 
+// Never so thick that the sea and the sky meet without a line.
 vec3 styleFog(vec3 color, vec3 skyAtHorizon, float distanceToEye)
 {
-    return mix(color, skyAtHorizon, smoothstep(180.0, 700.0, distanceToEye) * 0.75);
+    return mix(color, skyAtHorizon, 0.35 * (1.0 - exp(-distanceToEye / 1500.0)));
 }

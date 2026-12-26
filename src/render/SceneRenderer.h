@@ -20,7 +20,7 @@ struct Headlight {
     glm::vec3 position{0.0f};
     glm::vec3 direction{0.0f, 0.0f, 1.0f}; // unit length
     glm::vec3 color{1.0f, 0.86f, 0.55f};
-    float halfAngle = 0.35f;               // radians
+    float halfAngle = 0.42f;               // radians
     float range = 110.0f;
     float intensity = 0.0f;                // 0 = off
 };

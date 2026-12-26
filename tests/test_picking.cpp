@@ -104,6 +104,10 @@ int main()
     CHECK(frustum.intersectsSphere(glm::vec3(120.0f, 100.0f, 180.0f), 200.0f));
     CHECK(Frustum(ortho * topView).intersectsSphere(glm::vec3(82.0f, 0.0f, 0.0f), 3.0f));
     CHECK(!Frustum(ortho * topView).intersectsSphere(glm::vec3(82.0f, 0.0f, 0.0f), 1.0f));
+    CHECK(frustum.intersectsBox(glm::vec3(-1.0f), glm::vec3(1.0f)));
+    CHECK(frustum.intersectsBox(glm::vec3(-2000.0f, -1.0f, -2000.0f), glm::vec3(2000.0f, 1.0f, 2000.0f))); // sticks out on all sides
+    CHECK(!frustum.intersectsBox(glm::vec3(119.0f, 99.0f, 179.0f), glm::vec3(121.0f, 101.0f, 181.0f)));    // behind the eye
+    CHECK(!frustum.intersectsBox(glm::vec3(495.0f, -5.0f, -305.0f), glm::vec3(505.0f, 5.0f, -295.0f)));
     const Frustum above(perspective * perspectiveView, glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
     CHECK(!above.intersectsSphere(glm::vec3(0.0f, -5.0f, 0.0f), 4.0f));
     CHECK(above.intersectsSphere(glm::vec3(0.0f, -5.0f, 0.0f), 6.0f));

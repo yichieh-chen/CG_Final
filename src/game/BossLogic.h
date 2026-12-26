@@ -55,6 +55,7 @@ public:
     Attack attack() const { return m_attack; } // the one that it announces, carries out or rests from
     float stateTime() const { return m_stateTime; }
     float stateProgress() const; // 0..1 for the states with a fixed length
+    float strikeTime() const;    // of this attack
     int phase() const { return m_phase; } // 0..2
     bool raging() const { return m_rage > 0.0f; } // the moment that begins a new phase
     float recoil() const { return m_recoil; }     // 1 while it spits a bomb
@@ -133,7 +134,6 @@ private:
 
     void enterState(State state);
     float telegraphTime() const;
-    float strikeTime() const;
     Attack nextAttack() const { return m_next; }
     void planNext();
     bool canAttack(const World& world, float dt); // the next attack has a place; otherwise it plans another one in the end

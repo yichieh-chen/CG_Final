@@ -24,8 +24,9 @@ using State = BossLogic::State;
 constexpr float kTwoPi = 6.28318531f;
 constexpr float kTentacleSpread[] = {0.72f, -0.72f, 1.45f, -1.45f, 2.25f, -2.25f}; // the front ones slam
 constexpr float kArmsDown = 1.1f;   // seconds after the slam
-constexpr float kSwim = 22.0f;      // how far a front arm moves to be in reach of the rails
+constexpr float kSwim = 30.0f;      // how far a front arm moves to be in reach of the rails, and in one second
 constexpr float kSlamSeconds = 0.5f; // about; from the end of the warning to the blow
+constexpr float kMostTurn = 1.5f;    // radians, away from its side of the boss
 
 const glm::vec3 kSkin(0.014f, 0.160f, 0.260f);
 const glm::vec3 kBelly(0.880f, 0.690f, 0.350f);
@@ -48,6 +49,45 @@ glm::vec2 flat(const glm::vec3& v)
 glm::vec3 onWater(const glm::vec2& p)
 {
     return {p.x, 0.0f, p.y};
+}
+
+float lengthOf(const Train& train)
+{
+    return static_cast<float>(train.carCount()) * (Train::kCarLength + Train::kCarGap);
+}
+
+// Points in the middle of the cars, wherever they are while the train goes from one place to another.
+std::vector<glm::vec3> trainBetween(const World& world, float back, float front)
+{
+    std::vector<glm::vec3> points;
+    for (float s = back; s < front; s += 5.0f) {
+        const Frame frame = world.track.frameAt(s);
+        points.push_back(frame.position + 2.5f * frame.up);
+    }
+    return points;
+}
+
+float distanceTo(const std::vector<glm::vec3>& points, const glm::vec3& p)
+{
+    float nearest = std::numeric_limits<float>::max();
+    for (const glm::vec3& q : points)
+        nearest = std::min(nearest, glm::distance(p, q));
+    return nearest;
+}
+
+// Nothing stands in the way of an arm that rises out of the sea and arches over the rails.
+bool fits(const Terrain& terrain, const std::vector<glm::vec3>& train, const glm::vec3& base, const glm::vec3& rail)
+{
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    if (terrain.height(base.x, base.z) > -4.0f)
+        return false;
+    for (const float t : {0.25f, 0.5f, 0.75f, 1.0f}) {
+        const glm::vec3 low = glm::mix(base, rail, t) - 3.0f * up;
+        const glm::vec3 high = low + 13.0f * up;
+        if (terrain.solid(low) || terrain.solid(high) || distanceTo(train, 0.5f * (low + high)) < 13.0f)
+            return false;
+    }
+    return true;
 }
 
 glm::vec3 transformed(const glm::mat4& m, const glm::vec3& p)
@@ -128,7 +168,7 @@ void BossFight::stop(GameContext& context)
     world.props.erase(std::remove_if(world.props.begin(), world.props.end(), mine), world.props.end());
 }
 
-BossFight::StepResult BossFight::update(GameContext& context, const GameInput& input, float dt)
+BossFight::StepResult BossFight::update(GameContext& context, const Terrain& terrain, const GameInput& input, float dt)
 {
     if (!active())
         return {};
@@ -161,7 +201,7 @@ BossFight::StepResult BossFight::update(GameContext& context, const GameInput& i
     m_face.update(m_logic, events, gun, dt);
     m_eyesOpen = m_face.eyesOpen();
     world.bossRage = m_face.anger();
-    moveTentacles(context, dt);
+    moveTentacles(context, terrain, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
     if (m_logic.wave().running)
@@ -319,30 +359,35 @@ void BossFight::emitWave(GameContext& context)
     context.particles.steamPuff(p, velocity, m_random.range(0.5f, 1.1f));
 }
 
-// Gives each front arm a place on the rails to hit: within its reach, close to the train, but free
-// from the moment it comes down until it has let go again.
-void BossFight::aimTentacles(const World& world)
+// Gives the front arms places on the rails: all four hit them when it makes a wave, and two hold on to them
+// while it spits bombs. Each place is within reach, close to the train, but free from the moment that the arm
+// comes down until it has let go again.
+void BossFight::aimTentacles(const World& world, const Terrain& terrain)
 {
     const Track& track = world.track;
+    const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
     const float length = track.length();
     const float speed = world.train.speed();
     const float warning = m_logic.stateTime() / m_logic.stateProgress();
-    const float nose = world.train.position() + 5.0f + speed * (warning - m_logic.stateTime() + kSlamSeconds);
-    const float ahead = speed * (kArmsDown + 0.6f) + 8.0f;
-    const float behind = static_cast<float>(world.train.carCount()) * (Train::kCarLength + Train::kCarGap) + 12.0f;
-    for (size_t i = 0; i < kFrontTentacles; ++i) {
-        const float reach = m_tentacles[i].reach();
-        const float outward = m_logic.yaw() + kTentacleSpread[i];
-        Strike& strike = m_strikes[i];
+    const float nose = world.train.position() + 5.0f + speed * (warning - m_logic.stateTime() + (wave ? kSlamSeconds : 0.0f));
+    const float ahead = speed * ((wave ? kArmsDown : m_logic.strikeTime()) + 0.6f) + 8.0f;
+    const float behind = lengthOf(world.train) + 12.0f;
+    const std::vector<glm::vec3> occupied = trainBetween(world, nose - behind, nose + ahead);
+    for (Strike& strike : m_strikes)
         strike.aimed = false;
-        float lowest = 200.0f;
+    size_t left = wave ? kFrontTentacles : kHoldingTentacles;
+    for (size_t i = 0; i < kFrontTentacles && left > 0; ++i) {
+        const float reach = m_tentacles[i].reach();
+        Strike& strike = m_strikes[i];
+        const glm::vec2 side = flat(strike.rest) - flat(m_tentacleHome); // on which the arm stands
+        float lowest = std::numeric_limits<float>::max();
         for (float s = 0.0f; s < length; s += 2.0f) {
             const Frame frame = track.frameAt(s);
             const glm::vec2 way = flat(frame.position) - flat(strike.rest);
             const float height = frame.position.y - strike.rest.y;
-            const float turn = std::abs(std::remainder(std::atan2(way.x, way.y) - outward, kTwoPi));
+            const float turn = std::abs(std::remainder(std::atan2(way.x, way.y) - std::atan2(side.x, side.y), kTwoPi));
             const float free = std::remainder(s - nose, length); // positive in front of the train
-            if ((free > 0.0f ? free < ahead : -free < behind) || turn > 1.3f || frame.up.y < 0.7f)
+            if ((free > 0.0f ? free < ahead : -free < behind) || turn > kMostTurn || frame.up.y < 0.7f)
                 continue;
             // The arm swims so close that it can still arch over the rails.
             const float room = std::sqrt(std::max(0.64f * reach * reach - height * height, 0.09f * reach * reach));
@@ -354,23 +399,20 @@ void BossFight::aimTentacles(const World& world)
                 if (m_strikes[other].aimed)
                     cost += 20.0f * std::max(18.0f - glm::distance(m_strikes[other].rail, frame.position), 0.0f);
             }
-            for (const IslandSite& site : world.sites) { // behind a hill or in a tunnel
-                const float t = glm::clamp(glm::dot(flat(site.position) - flat(strike.rest), way) / glm::dot(way, way), 0.0f, 1.0f);
-                if (glm::distance(flat(site.position), flat(strike.rest) + t * way) < site.params.radius + 9.0f)
-                    cost += 1000.0f;
-            }
-            if (cost < lowest) {
+            const glm::vec3 base = strike.rest + swim * onWater(glm::normalize(way));
+            if (cost < lowest && fits(terrain, occupied, base, frame.position)) {
                 lowest = cost;
                 strike.aimed = true;
                 strike.s = s;
                 // On the far rail, so that the tip hangs down behind it.
                 const float across = glm::dot(onWater(way), frame.right) > 0.0f ? 3.0f : -3.0f;
                 strike.rail = frame.position + 1.4f * frame.up + across * frame.right;
-                strike.base = strike.rest + swim * onWater(glm::normalize(way));
+                strike.base = base;
             }
         }
         if (!strike.aimed)
             continue;
+        --left;
         const glm::vec3 up = strike.rail - strike.base + glm::vec3(0.3f * (strike.base.x - strike.rail.x), 20.0f, 0.3f * (strike.base.z - strike.rail.z));
         strike.raised = strike.base + up * std::min(0.94f * reach / glm::length(up), 1.0f);
     }
@@ -383,8 +425,9 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     Tentacle& tentacle = m_tentacles[arm];
     const State state = m_logic.state();
     const float progress = m_logic.stateProgress();
+    const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
     const bool warns = state == State::Telegraph && progress > 0.45f;
-    const bool holds = state == State::Strike || (state == State::Recover && m_logic.stateTime() < kArmsDown);
+    const bool holds = state == State::Strike || (wave && state == State::Recover && m_logic.stateTime() < kArmsDown);
     if (strike.aimed && state != State::Telegraph) {
         // It lets go early when the train is quicker than expected.
         const float left = std::remainder(strike.s - world.train.position() - 5.0f, world.track.length());
@@ -392,7 +435,7 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
         strike.aimed = holds && !close;
     }
     const glm::vec3 before = tentacle.root();
-    tentacle.moveRoot(strike.aimed ? strike.base : strike.rest, (strike.aimed ? 1.2f * kSwim : 0.4f * kSwim) * dt);
+    tentacle.moveRoot(strike.aimed ? strike.base : strike.rest, (strike.aimed ? kSwim : 0.3f * kSwim) * dt);
     if (tentacle.root() != before && std::floor(8.0f * m_logic.stateTime()) != std::floor(8.0f * (m_logic.stateTime() - dt))) {
         context.water.addDrop(flat(before), 3.5f, -2.0f);
         context.particles.splash({before.x, 0.0f, before.z}, 0.6f);
@@ -401,7 +444,15 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     if (strike.aimed && (warns || holds)) {
         strike.share = std::min(strike.share + 1.6f * dt, 1.0f);
         const float fall = std::min(progress / 0.9f, 1.0f);
-        strike.height = state == State::Strike ? 1.0f - fall * fall * fall : state == State::Recover ? 0.0f : 1.0f;
+        const float last = strike.height;
+        if (wave)
+            strike.height = state == State::Strike ? 1.0f - fall * fall * fall : state == State::Recover ? 0.0f : 1.0f;
+        else // it takes hold before the first bomb
+            strike.height = state == State::Telegraph ? 1.0f - glm::smoothstep(0.5f, 0.9f, progress) : 0.0f;
+        if (!wave && last > 0.0f && strike.height <= 0.0f) {
+            context.particles.sparks(strike.rail, {0.0f, 1.0f, 0.0f}, 14);
+            context.audio.playAt(Sound::Explosion, strike.rail, 0.3f);
+        }
     } else {
         strike.share = std::max(strike.share - 1.4f * dt, 0.0f);
         strike.height = std::min(strike.height + 2.2f * dt, 1.0f);
@@ -426,7 +477,7 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     }
 }
 
-void BossFight::moveTentacles(GameContext& context, float dt)
+void BossFight::moveTentacles(GameContext& context, const Terrain& terrain, float dt)
 {
     const State state = m_logic.state();
     const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
@@ -435,11 +486,13 @@ void BossFight::moveTentacles(GameContext& context, float dt)
         context.world.weather.holdLightning(0.3f); // the arms and the mouth must be seen
     if (state != State::Telegraph)
         m_aimed = false;
-    else if (wave && !m_aimed && m_logic.stateProgress() > 0.1f) {
+    else if (!whirlpool && !m_aimed && m_logic.stateProgress() > 0.1f) {
         m_aimed = true;
-        aimTentacles(context.world);
+        aimTentacles(context.world, terrain);
     }
     const glm::vec2 toTarget = m_logic.wave().direction;
+    const Train& train = context.world.train;
+    const std::vector<glm::vec3> cars = trainBetween(context.world, train.position() - lengthOf(train), train.position() + 0.8f * train.speed() + 5.0f);
     for (size_t i = 0; i < m_tentacles.size(); ++i) {
         const bool front = i < kFrontTentacles;
         float direction = m_logic.yaw() + kTentacleSpread[i];
@@ -492,6 +545,14 @@ void BossFight::moveTentacles(GameContext& context, float dt)
             pose = {1.0f, 0.45f + 0.22f * std::cos(turn), 0.95f, 0.8f, 0.15f};
             rate = 4.5f;
         }
+        // It rears up where it would lie across the train.
+        float nearest = std::numeric_limits<float>::max();
+        for (size_t ring = 6; ring < m_tentacles[i].path().size(); ring += 4)
+            nearest = std::min(nearest, distanceTo(cars, m_tentacles[i].path()[ring].position));
+        const float away = 1.0f - glm::smoothstep(9.0f, 18.0f, nearest);
+        pose.lean = glm::mix(pose.lean, -0.1f, away);
+        pose.bend = glm::mix(pose.bend, 0.0f, away);
+        rate = std::max(rate, 5.0f * away);
         if (front)
             updateStrike(context, i, dt, pose, direction, rate);
         m_tentacles[i].update(pose, direction, rate, dt);

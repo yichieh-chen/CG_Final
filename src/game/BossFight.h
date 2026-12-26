@@ -4,6 +4,7 @@
 #include "game/BossLogic.h"
 #include "game/GameMode.h"
 #include "game/Tentacle.h"
+#include "game/Terrain.h"
 
 #include <array>
 #include <optional>
@@ -29,7 +30,7 @@ public:
         std::vector<glm::vec3> bombHits; // where bombs hit the train
     };
     // Appends its props and dynamic meshes to context.world; the caller clears those lists first.
-    StepResult update(GameContext& context, const GameInput& input, float dt);
+    StepResult update(GameContext& context, const Terrain& terrain, const GameInput& input, float dt);
 
     // Tests a bullet. Returns the points that it is worth, or 0 when it missed everything.
     int hit(GameContext& context, const glm::vec3& position, float radius, float damage);
@@ -50,8 +51,8 @@ private:
     void emitWave(GameContext& context);
     void emitUpheaval(GameContext& context, float dt);
     void enrage(GameContext& context);
-    void aimTentacles(const World& world);
-    void moveTentacles(GameContext& context, float dt);
+    void aimTentacles(const World& world, const Terrain& terrain);
+    void moveTentacles(GameContext& context, const Terrain& terrain, float dt);
     // Lets a front arm rear up over its place on the rails, come down on it and let go.
     void updateStrike(GameContext& context, size_t arm, float dt, TentaclePose& pose, float& direction, float& rate);
     void addHead(World& world);
@@ -70,7 +71,8 @@ private:
         float share = 0.0f;    // of the inverse kinematics
         float height = 1.0f;   // 1 = raised, 0 = on the rail
     };
-    static constexpr size_t kFrontTentacles = 4; // the ones that slam
+    static constexpr size_t kFrontTentacles = 4;   // the ones that slam
+    static constexpr size_t kHoldingTentacles = 2; // on to the rails, against the recoil of the bombs
     std::array<Strike, kFrontTentacles> m_strikes;
     bool m_aimed = false; // for this attack
     glm::vec3 m_tentacleHome{0.0f}; // where the boss was when they grew

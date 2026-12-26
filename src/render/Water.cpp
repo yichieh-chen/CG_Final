@@ -298,6 +298,7 @@ void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, flo
 void Water::calm()
 {
     m_impl->ripples.calm();
+    m_impl->wall = Impl::Wall();
     whirlpool = Whirlpool();
 }
 

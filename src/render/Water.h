@@ -58,7 +58,7 @@ public:
     // The last one is drawn as a wall of water, which breaks at the end of its reach.
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength, float reach = 90.0f);
 
-    void calm(); // no ripples and no whirlpool
+    void calm(); // no ripples, no wall of water and no whirlpool
 
     void update(float dt); // fixed step; runs the ripple simulation on the GPU
     // Before the main pass: ripple normals, caustics, reflection and refraction views.

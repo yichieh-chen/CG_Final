@@ -97,6 +97,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     world.train.place(world.track, nearest - 70.0f);
     context.post.dashStrength = 0.0f;
     context.particles.clear();
+    context.water.calm();
     context.audio.setMusic(Audio::Music::Calm);
 }
 
@@ -116,6 +117,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
     m_hints.startRound();
     context.particles.clear();
+    context.water.calm(); // the wave of the last round
     playEvents(context);
     world.props.clear();
     world.dynamicMeshes.clear();
@@ -141,6 +143,7 @@ void SeaTrainMode::leave(GameContext& context)
     }
     context.post.dashStrength = 0.0f;
     context.particles.clear();
+    context.water.calm();
     context.audio.setMusic(Audio::Music::None);
     m_title = m_paused = m_settingsOpen = false;
 }

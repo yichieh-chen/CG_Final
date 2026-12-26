@@ -27,6 +27,7 @@ struct PostSettings {
 
     bool tonemap = true;
     float exposure = 1.0f;
+    bool dither = true;                       // against stripes in smooth gradients
 };
 
 // Owns the HDR scene framebuffer and turns it into the final picture:

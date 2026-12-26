@@ -317,6 +317,8 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Ink outline", &p.outline);
     ImGui::SliderInt("Line width", &p.outlineWidth, 1, 5);
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
+    ImGui::Checkbox("Dithering", &p.dither);
+    tip("Fine noise that hides the steps in the colours of the sky.");
     ImGui::Checkbox("Bloom", &p.bloom);
     ImGui::Checkbox("Shadows", &t.scene.shadows);
     ImGui::Checkbox("Parallax rock", &t.scene.parallax);

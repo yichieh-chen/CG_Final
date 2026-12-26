@@ -1,4 +1,5 @@
 #include "common.glsl"
+#include "dither.glsl"
 
 in vec2 vUv;
 out vec4 oColor;
@@ -95,5 +96,5 @@ void main()
         color = tonemap(color);
     if (uDash > 0.0 && uDashStyle == DASH_SPEED_LINES)
         color = mix(color, vec3(1.0), 0.9 * speedLines(fromCenter));
-    oColor = vec4(linearToSrgb(clamp(color, 0.0, 1.0)), 1.0);
+    oColor = vec4(dither(linearToSrgb(clamp(color, 0.0, 1.0))), 1.0);
 }

@@ -17,7 +17,8 @@ public:
     // The control points of the top view whose discs contain the mouse position, the topmost first.
     static std::vector<int> pointsAt(const glm::vec2& mouse, const Track& track, const PassView& view, const glm::vec2& size, int selected);
 
-    void drawTop(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points, const SampleMarks& marks);
+    // shown: how many of the control points have come up already, 0..1.
+    void drawTop(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points, const SampleMarks& marks, float shown = 1.0f);
     void drawLabels(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points) const;
     // While two samplings are compared: how far each leaves the curve, at the place where that is the most.
     static void drawDeviations(const Track& track, const PassView& view, const glm::vec2& size, const SampleMarks& marks);
@@ -37,7 +38,7 @@ private:
     void drawArrows(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const;
     void drawTrain(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size) const;
     void drawPoints(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size,
-                    const WorldViewSettings& points) const;
+                    const WorldViewSettings& points, float shown) const;
 
     std::vector<PathPoint> m_path;
     std::vector<float> m_bridges; // arc lengths where the track passes over a lower part of itself

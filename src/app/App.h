@@ -86,6 +86,8 @@ private:
     WorldViewSettings editView(const PassView& camera, float height) const; // m_view with what depends on the camera
     float panelShare() const; // of the window width
     void frameTrack();
+    void toggleSketch();
+    void lookAtNewTrack();
     void lookAtShowcase();
     void lookAtDeviation(); // where evenly spaced samples cut a bend short the most
     void lookAt(const glm::vec3& target, float yaw, float pitch, float distance); // from the world view, beside the panel
@@ -147,6 +149,7 @@ private:
     bool m_playing = false;
     bool m_chaseView = true;  // while playing; off: m_camera
     Camera m_editCamera;      // comes back after playing
+    Camera m_beforeSketch;    // comes back when no track has been drawn
     PendingInput m_pending;
     bool m_headlight = true;
     bool m_showUi = true;

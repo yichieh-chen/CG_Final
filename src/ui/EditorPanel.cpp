@@ -176,15 +176,9 @@ void EditorPanel::drawTrack(Targets& t)
         ImGui::TextDisabled("Click a point; drag moves, Ctrl lifts");
     }
 
-    if (ImGui::Button(t.sketch.active() ? "Stop drawing" : "Draw a track (K)")) {
-        if (t.sketch.active()) {
-            t.sketch.cancel();
-        } else {
-            t.camera.mode = CameraMode::TopDown;
-            t.sketch.start();
-        }
-    }
-    tip("Draw a loop with the mouse in the top view. It becomes a B-spline track.");
+    if (ImGui::Button(t.sketch.active() ? "Stop drawing (K)" : "Draw a track (K)"))
+        t.toggleSketch = true;
+    tip("Draw a loop with the mouse in the top view. It becomes a B-spline track.\nEsc or a right click stops it.");
     if (!t.sketch.message().empty())
         ImGui::TextWrapped("%s", t.sketch.message().c_str());
 

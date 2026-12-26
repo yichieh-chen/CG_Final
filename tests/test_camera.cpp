@@ -117,6 +117,23 @@ int main()
     CHECK(glm::distance(camera.view(kAspect).eye, Camera().view(kAspect).eye) < 1e-3f);
     camera.mode = CameraMode::TopDown;
 
+    // A glide ends exactly at its goal, and earlier when somebody else moves the camera.
+    camera = Camera();
+    const CameraPose first = camera.pose(), goal{{40.0f, 10.0f, -30.0f}, 0.6f, 0.9f, 260.0f};
+    camera.glideTo(goal, 1.0f);
+    camera.update(0.5f);
+    CHECK(camera.pose().distance > first.distance + 1.0f && camera.pose().distance < goal.distance - 1.0f);
+    camera.update(0.6f);
+    CHECK(glm::distance(camera.pose().target, goal.target) < 1e-3f && std::abs(camera.pose().yaw - goal.yaw) < 1e-4f);
+    CHECK(std::abs(camera.pose().pitch - goal.pitch) < 1e-4f && std::abs(camera.pose().distance - goal.distance) < 1e-3f);
+    camera.glideTo(first, 1.0f);
+    camera.update(0.1f);
+    camera.zoom(1.0f);
+    const CameraPose stopped = camera.pose();
+    camera.update(0.5f);
+    CHECK(camera.pose().distance == stopped.distance && camera.pose().yaw == stopped.yaw);
+    camera.mode = CameraMode::TopDown;
+
     // Ride view: along the track, banked with it, with mouse look on top.
     Frame frame;
     frame.position = {30.0f, 20.0f, 4.0f};

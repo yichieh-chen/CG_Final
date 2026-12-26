@@ -4,6 +4,7 @@
 #include "core/Assets.h"
 #include "core/Models.h"
 #include "core/Rng.h"
+#include "drawn_shapes.h"
 #include "game/Turret.h"
 #include "world/Earthworks.h"
 #include "world/TrackMesh.h"
@@ -369,27 +370,44 @@ float longestWithout(const Built& built)
     return longest;
 }
 
+// Returns the number of triangles.
+size_t checkSupports(const std::string& name, const Track& track, const Islands& islands, const std::array<Outline, 4>& cars)
+{
+    const Built built(track, islands);
+    const float longest = longestWithout(built);
+    const size_t count = built.supports.mesh.indices.size() / 3;
+    const int inTrain = partsInTheWay(built, cars), inBuildings = partsInBuildings(built, islands), inAir = loose(built);
+    std::printf("%-18s length %5.0f, %3d supports, %5d triangles, %.2f ms, at most %4.1f without; in the way of a train %d, of a building %d, loose %d\n",
+                name.c_str(), static_cast<double>(track.length()), static_cast<int>(built.supports.places.size()), static_cast<int>(count),
+                built.milliseconds, static_cast<double>(longest), inTrain, inBuildings, inAir);
+    CHECK(longest <= 1.5f * TrackMeshOptions().supportSpacing + 1.0f);
+    CHECK(inTrain == 0);
+    CHECK(inBuildings == 0);
+    CHECK(inAir == 0);
+    CHECK(static_cast<float>(count) < std::max(9000.0f, 8.0f * track.length()));
+    return count;
+}
+
 void testAllTracks(const Islands& islands, const std::array<Outline, 4>& cars)
 {
     size_t triangles = 0;
     for (const std::string& name : kTracks) {
         Track track;
         track.load(assetPath("tracks/" + name + ".txt"));
-        const Built built(track, islands);
-        const float longest = longestWithout(built);
-        const size_t count = built.supports.mesh.indices.size() / 3;
-        const int inTrain = partsInTheWay(built, cars), inBuildings = partsInBuildings(built, islands), inAir = loose(built);
-        std::printf("%-14s length %5.0f, %3d supports, %5d triangles, %.2f ms, at most %4.1f without; in the way of a train %d, of a building %d, loose %d\n",
-                    name.c_str(), static_cast<double>(track.length()), static_cast<int>(built.supports.places.size()), static_cast<int>(count),
-                    built.milliseconds, static_cast<double>(longest), inTrain, inBuildings, inAir);
-        CHECK(longest <= 1.5f * TrackMeshOptions().supportSpacing + 1.0f);
-        CHECK(inTrain == 0);
-        CHECK(inBuildings == 0);
-        CHECK(inAir == 0);
-        CHECK(count < 9000);
-        triangles += count;
+        triangles += checkSupports(name, track, islands, cars);
     }
     std::printf("supports of all tracks: %d triangles\n", static_cast<int>(triangles));
+}
+
+// Tracks that were drawn with the mouse.
+void testDrawnTracks(World world, const Islands& islands, const std::array<Outline, 4>& cars)
+{
+    SketchTool tool;
+    for (const DrawnShape& shape : drawnShapes()) {
+        tool.start(world);
+        if (drawWith(tool, world, shape.line))
+            checkSupports(shape.name, world.track, islands, cars);
+    }
 }
 
 // Wherever a player drags a point, no timber may come into the way of the train or hang in the air.
@@ -428,5 +446,6 @@ int main(int, char** argv)
     const std::array<Outline, 4> cars = realCars();
     testAllTracks(islands, cars);
     testDrags(islands, cars);
+    testDrawnTracks(World(), islands, cars);
     std::puts("supports ok");
 }

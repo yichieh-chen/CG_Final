@@ -30,7 +30,7 @@ public:
         WorldViewSettings& view;
         bool& headlight;
         TrackHistory& history;
-        SketchTool& sketch;
+        const SketchTool& sketch;
         Settings& settings;
         Showcase& showcase;
         const SceneStats& stats;
@@ -45,6 +45,7 @@ public:
         bool frameTrack = false;
         bool lookAtShowcase = false;
         bool lookAtDeviation = false;
+        bool toggleSketch = false;
         bool settingsChanged = false;
         bool startTour = false;
     };

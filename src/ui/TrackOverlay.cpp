@@ -1,6 +1,7 @@
 #include "ui/TrackOverlay.h"
 
 #include "core/Picking.h"
+#include "game/HudCanvas.h"
 
 #include <imgui.h>
 
@@ -242,22 +243,30 @@ void TrackOverlay::drawTrain(ImDrawList& list, const World& world, const PassVie
 }
 
 void TrackOverlay::drawPoints(ImDrawList& list, const World& world, const PassView& view, const glm::vec2& size,
-                              const WorldViewSettings& points) const
+                              const WorldViewSettings& points, float shown) const
 {
     const Track& track = world.track;
     const float scale = uiScale(size.y);
     const auto screen = [&](const glm::vec3& p) { return toScreen(p, size, view.view, view.projection).value_or(glm::vec2(0.0f)); };
     const int count = static_cast<int>(track.points().size());
 
+    // One after the other, each a little too large at first.
+    const auto grown = [&](int i) {
+        constexpr float kEach = 0.45f; // of the time for all
+        return hud::easeOutBack((shown - (1.0f - kEach) * static_cast<float>(i) / static_cast<float>(count)) / kEach);
+    };
+
     // From each point to the piece of track that it pulls on.
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count && shown >= 1.0f; ++i)
         list.AddLine(im(screen(track.points()[static_cast<size_t>(i)].position)), im(screen(track.frameAtParam(static_cast<float>(i)).position)), kLeader, 1.5f * scale);
 
     for (const int i : drawingOrder(track, points.selectedPoint)) {
         const ControlPoint& point = track.points()[static_cast<size_t>(i)];
         const bool selected = i == points.selectedPoint;
         const glm::vec2 center = screen(point.position);
-        const float radius = pointRadius(size.y, selected);
+        const float radius = pointRadius(size.y, selected) * grown(i);
+        if (radius < 2.5f * scale)
+            continue;
         const glm::vec2 tilt(point.up.x, point.up.z); // screen x and y in the top view
         if (glm::length(tilt) > 0.1f) {
             const glm::vec2 tip = center + (radius + 16.0f * scale) * tilt;
@@ -270,12 +279,12 @@ void TrackOverlay::drawPoints(ImDrawList& list, const World& world, const PassVi
             list.AddCircleFilled(im(center), radius - 3.5f * scale, kYellow);
         char number[16];
         std::snprintf(number, sizeof(number), "%d", i + 1);
-        const float height = (i + 1 < 100 ? 14.0f : 11.0f) * scale;
+        const float height = (i + 1 < 100 ? 14.0f : 11.0f) * scale * std::max(grown(i), 0.1f);
         centeredText(list, center, height, selected ? kInk : kCream, number);
     }
 }
 
-void TrackOverlay::drawTop(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points, const SampleMarks& marks)
+void TrackOverlay::drawTop(const World& world, const PassView& view, const glm::vec2& size, const WorldViewSettings& points, const SampleMarks& marks, float shown)
 {
     updatePath(world.track);
     ImDrawList& list = *ImGui::GetBackgroundDrawList();
@@ -284,7 +293,7 @@ void TrackOverlay::drawTop(const World& world, const PassView& view, const glm::
         drawArrows(list, world, view, size);
     drawTrain(list, world, view, size);
     if (points.controlPoints) {
-        drawPoints(list, world, view, size, points);
+        drawPoints(list, world, view, size, points, shown);
         drawLabels(world, view, size, points);
     }
 }

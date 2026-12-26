@@ -266,6 +266,29 @@ void testWholeTour()
     CHECK(describe(watched) == before);
 }
 
+// The hand really draws the track with the tool of the editor, and it is always the same one.
+void testDrawnTrack()
+{
+    constexpr int kStop = 4;
+    std::vector<float> first;
+    for (const bool used : {false, true}) {
+        Program p;
+        if (used)
+            useProgram(p);
+        p.settings.quality = Quality::High;
+        p.tour.start(kStop);
+        CHECK(p.sketch.active() && p.camera.mode == CameraMode::TopDown);
+        const std::vector<ControlPoint> before = p.world.track.points();
+        p.run(60 * 8);
+        CHECK(p.tour.stop() == kStop && p.camera.mode == CameraMode::Orbit);
+        CHECK(!p.sketch.active() && p.sketch.message().empty() && !p.view.controlPoints);
+        CHECK(p.world.track.points().front().position != before.front().position && p.world.track.length() > 400.0f);
+        if (!used)
+            first = describe(p);
+        CHECK(describe(p) == first);
+    }
+}
+
 void testEscape()
 {
     Program p;
@@ -393,6 +416,7 @@ int main(int, char** argv)
     }
     testKeys();
     testFrameRate();
+    testDrawnTrack();
     testEscape();
     testWholeTour();
     ImGui::DestroyContext();

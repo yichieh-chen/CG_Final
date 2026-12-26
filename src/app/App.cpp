@@ -252,6 +252,7 @@ void App::createWindow()
     m_noCursor = glfwCreateCursor(&nothing, 0, 0);
     setWindowIcon(m_window);
     if (m_options.interactive()) {
+        m_keys = std::make_unique<KeyGuard>(m_window);
         fitWindow();
         setFullscreen(m_settings.fullscreen);
     }
@@ -293,6 +294,7 @@ void App::shutdown()
         ImGui::DestroyContext();
         m_uiReady = false;
     }
+    m_keys.reset();
     if (m_window) {
         glfwDestroyWindow(m_window);
         m_window = nullptr;
@@ -308,9 +310,12 @@ void App::watchWindow()
 {
     if (!m_options.screenshotPath.empty())
         return;
+    const bool inFront = glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    if (m_keys)
+        m_keys->watch(inFront);
     // A window that never gets the focus, as without a window manager, cannot lose it either.
-    m_hadFocus = m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
-    const bool focused = !m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    m_hadFocus = m_hadFocus || inFront;
+    const bool focused = inFront || !m_hadFocus;
     if (m_focused && !focused && m_playing && !m_tour->running())
         m_scene->game.setPaused(true);
     m_focused = focused;

@@ -1137,7 +1137,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。
 
-一共有 39 個測試，都不需要開啟視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
+一共有 40 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
 
 | 範圍 | 測試 | 檢查的內容 |
 | --- | --- | --- |
@@ -1150,7 +1150,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 | 鏡頭 | `test_camera`、`test_chase_camera` | 鏡頭不低於地面，追蹤鏡頭能通過隧道。 |
 | 編輯器 | `test_picking`、`test_editor` | 選取、復原和重做、量測報表。 |
 | 遊戲 | `test_game`、`test_boss`、`test_boss_view`、`test_round`、`test_ink_bombs`、`test_bonus`、`test_rank`、`test_hints`、`test_pointer` | 規則、海龍的位置和攻擊、道具、評等、提示、滑鼠瞄準，以及用電腦玩家玩完整局。 |
-| 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、導覽的每一站，以及錄影的時間和分工。 |
+| 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_keys`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、Windows 不攔截遊戲的按鍵、導覽的每一站，以及錄影的時間和分工。 |
 | 聲音 | `test_synth` | 合成的聲音不會破音，音量在限制之內。 |
 
 ## 26. 已知限制

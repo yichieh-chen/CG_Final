@@ -18,6 +18,9 @@ target_include_directories(seatrain_lib PUBLIC src)
 # Only for the file that needs it, so that a compiler cache can share all others between working copies.
 set_source_files_properties(src/core/Assets.cpp PROPERTIES COMPILE_DEFINITIONS "SEATRAIN_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
 target_link_libraries(seatrain_lib PUBLIC glfw glad glm imgui stb miniaudio)
+if(WIN32)
+    target_link_libraries(seatrain_lib PUBLIC imm32) # input methods
+endif()
 if(MSVC)
     target_compile_options(seatrain_lib PUBLIC /W4 /utf-8 /permissive-)
     target_compile_definitions(seatrain_lib PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)

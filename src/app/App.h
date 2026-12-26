@@ -2,6 +2,7 @@
 
 #include "app/AimPointer.h"
 #include "app/Camera.h"
+#include "app/KeyGuard.h"
 #include "app/Recorder.h"
 #include "core/Picking.h"
 #include "core/Ticker.h"
@@ -141,6 +142,7 @@ private:
     GLFWcursor* m_noCursor = nullptr; // a transparent picture
     bool m_captured = false;
     AimPointer m_crosshair;
+    std::unique_ptr<KeyGuard> m_keys; // while somebody plays
     bool m_focused = true;
     bool m_hadFocus = false;
     float m_uiScale = 1.0f;

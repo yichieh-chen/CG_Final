@@ -32,7 +32,7 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
             consider(threat.position, -2.0f);
     }
     if (rules.heart())
-        consider(*rules.heart(), -2.0f);
+        consider(*rules.heart(), -4.0f); // the train is an easy target as long as it beats
     for (const FishSchool& school : rules.schools()) {
         for (const FishSchool::Fish& fish : school.fish()) {
             if (fish.inAir() && fish.timer > 0.5f) // a person waits until they hang in the air
@@ -54,7 +54,8 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
     input.aim = {eye, glm::normalize(target - eye)};
     input.fire = found && rules.targetLocked() && rules.onTarget();
     const float cycle = std::fmod(rules.roundTime(), 15.0f);
-    const bool stuck = rules.trainHeld() && rules.heart() && !rules.canPointAt(*rules.heart());
+    constexpr float kPatience = 2.0f; // the gun may reach the heart a little later
+    const bool stuck = rules.heldFor() > kPatience && rules.heart() && !rules.canPointAt(*rules.heart());
     input.dash = stuck || (cycle > 8.0f && cycle < 9.6f);
     return input;
 }

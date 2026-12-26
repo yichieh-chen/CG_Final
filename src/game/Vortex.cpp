@@ -80,7 +80,8 @@ std::optional<Vortex::Place> Vortex::findPlace(const World& world, const glm::ve
     const Track& track = world.track;
     const Train& train = world.train;
     const float way = delay * train.speed();
-    const glm::vec3 gunNow = Turret::pivot(gunCar(world, train, 0.0f, 0.0f));
+    const glm::mat4 carNow = gunCar(world, train, 0.0f, 0.0f);
+    const glm::mat4 carThen = gunCar(world, train, way, 0.0f); // when it opens
     std::vector<glm::vec2> low; // stretches of the track that the spray would reach
     for (float s = 0.0f; s < track.length(); s += 4.0f) {
         const glm::vec3 p = track.frameAt(s).position;
@@ -92,7 +93,7 @@ std::optional<Vortex::Place> Vortex::findPlace(const World& world, const glm::ve
     float lowest = std::numeric_limits<float>::max();
     // How far the engine still has to go when the whirlpool has opened. The best ones come first, which saves
     // most of the work: whatever cannot be better than the best place so far is left out.
-    for (const float ahead : {40.0f, 47.0f, 33.0f, 54.0f, 26.0f, 61.0f, 68.0f, 75.0f, 82.0f}) {
+    for (const float ahead : {33.0f, 40.0f, 26.0f, 47.0f, 54.0f, 61.0f, 68.0f, 75.0f}) {
         const float hold = train.position() + way + ahead;
         for (const float side : {-1.0f, 1.0f}) {
             std::vector<glm::mat4> cars; // the one with the gun while the train creeps forwards
@@ -102,17 +103,18 @@ std::optional<Vortex::Place> Vortex::findPlace(const World& world, const glm::ve
                 if (glm::length(right) < 0.6f)
                     continue;
                 for (float beside = 27.0f; beside <= 57.0f; beside += 5.0f) {
-                    float cost = 0.6f * (beside - 27.0f) + 0.15f * std::abs(ahead - 40.0f);
+                    float cost = 0.6f * (beside - 27.0f) + 0.2f * std::abs(ahead - 33.0f);
                     const glm::vec2 center = flat(frame.position) + side * beside * glm::normalize(right);
                     if (cost >= lowest || !openWater(world, center))
                         continue;
                     if (cars.empty()) {
-                        for (const float crept : {-6.0f, 6.0f, 18.0f})
+                        for (const float crept : {-22.0f, -12.0f, 0.0f}) // the pull stops it a little sooner
                             cars.push_back(gunCar(world, train, way + ahead + crept, side * kLean));
                     }
+                    const auto aside = [&](const glm::mat4& car) { return angleBetween(center - flat(Turret::pivot(car)), flat(glm::vec3(car[2]))); };
                     const glm::vec2 gun = flat(Turret::pivot(cars[1]));
-                    cost += 30.0f * std::max(angleBetween(center - gun, flat(glm::vec3(cars[1][2]))) - 0.8f, 0.0f)
-                          + 12.0f * std::max(angleBetween(center - gun, flat(boss) - gun) - 0.6f, 0.0f)
+                    cost += 30.0f * std::max(aside(cars[1]) - 0.8f, 0.0f) + 40.0f * std::max(aside(carThen) - 0.9f, 0.0f)
+                          + 15.0f * std::max(aside(carNow) - 0.9f, 0.0f) + 12.0f * std::max(angleBetween(center - gun, flat(boss) - gun) - 0.6f, 0.0f)
                           + 2.0f * std::max(48.0f - glm::distance(center, flat(boss)), 0.0f);
                     for (const glm::vec2& p : low)
                         cost += glm::distance(p, center) < kRadius + 6.0f ? 8.0f : 0.0f;
@@ -125,7 +127,7 @@ std::optional<Vortex::Place> Vortex::findPlace(const World& world, const glm::ve
                     if (heart.y > kHighestHeart || cost >= lowest
                         || !std::all_of(cars.begin(), cars.end(), [&](const glm::mat4& car) { return inSight(world, Turret::pivot(car), heart); }))
                         continue;
-                    cost += (inReach(cars[2], heart) ? 0.0f : 8.0f) + (inSight(world, gunNow, heart) ? 0.0f : 10.0f);
+                    cost += (inReach(cars[2], heart) ? 0.0f : 8.0f) + (inSight(world, Turret::pivot(carThen), heart) ? 0.0f : 10.0f);
                     if (cost < lowest) {
                         lowest = cost;
                         best = Place{center, heart.y, hold, side};

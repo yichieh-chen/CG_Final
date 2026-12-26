@@ -79,11 +79,27 @@ MeshData waterSpout()
             mesh.vertices.push_back(v);
         }
     }
+    const auto at = [](int ring, int side) { return static_cast<std::uint32_t>(ring * kSides + side % kSides); };
     for (int ring = 0; ring < kRings; ++ring) {
         for (int side = 0; side < kSides; ++side) {
-            const auto at = [&](int r, int s) { return static_cast<std::uint32_t>(r * kSides + s % kSides); };
             const std::uint32_t a = at(ring, side), b = at(ring, side + 1), c = at(ring + 1, side + 1), d = at(ring + 1, side);
             for (const std::uint32_t i : {a, b, c, a, c, d})
+                mesh.indices.push_back(i);
+        }
+    }
+    // Both ends are closed, the upper one with a hollow. A sharp edge needs its own vertices.
+    for (const bool top : {false, true}) {
+        const auto middle = static_cast<std::uint32_t>(mesh.vertices.size());
+        Vertex v;
+        v.position = {0.0f, top ? 0.8f : 0.0f, 0.0f};
+        v.color = 0.4f * water;
+        mesh.vertices.push_back(v);
+        for (int side = 0; side < kSides; ++side)
+            mesh.vertices.push_back(Vertex(mesh.vertices[at(top ? kRings : 0, side)]));
+        for (int side = 0; side < kSides; ++side) {
+            const std::uint32_t here = middle + 1 + static_cast<std::uint32_t>(side);
+            const std::uint32_t next = middle + 1 + static_cast<std::uint32_t>((side + 1) % kSides);
+            for (const std::uint32_t i : {top ? here : next, top ? next : here, middle})
                 mesh.indices.push_back(i);
         }
     }

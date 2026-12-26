@@ -95,7 +95,7 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_ink.clear();
     m_threats.clear();
     m_heart.reset();
-    m_trainHeld = false;
+    m_heldFor = 0.0f;
     m_schools.clear();
     m_events.clear();
     m_outcome = Outcome::Lost;
@@ -140,7 +140,7 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
 
     m_threats = boss.threats;
     m_heart = boss.heart;
-    m_trainHeld = boss.holdsTrain;
+    m_heldFor = boss.heldFor;
     updateDrive(world, input, dt);
     updateGun(world, input, boss, dt);
     updateShells(boss, dt);

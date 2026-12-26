@@ -38,7 +38,7 @@ constexpr float kShortestStay = 10.0f; // seconds between coming up and diving a
 constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
 
-constexpr float kHeartPerHealth = 0.7f; // bullets for the heart of a whirlpool per health of the boss
+constexpr float kHeartPerHealth = 1.0f; // bullets for the heart of a whirlpool per health of the boss
 constexpr float kSearchTime = 5.0f;     // for a place where a whirlpool can open
 constexpr int kMostThrown = 3;          // bombs at a train that a whirlpool holds
 constexpr float kFirstThrow = 0.8f;     // seconds after it has been caught

@@ -86,7 +86,7 @@ public:
         bool holdFire = false;           // the player is dragging a control point
         std::vector<ballistics::Motion> threats; // what it has thrown; the gun locks on to these as well
         std::optional<glm::vec3> heart; // of its whirlpool, while bullets can hurt it; the same
-        bool holdsTrain = false;        // the whirlpool
+        float heldFor = 0.0f;           // seconds that the whirlpool has held the train
     };
 
     explicit SeaTrainRules(const World& world);
@@ -128,7 +128,7 @@ public:
     const std::vector<Projectile>& ink() const { return m_ink; }
     const std::vector<ballistics::Motion>& threats() const { return m_threats; } // of the boss, as of the last step
     const std::optional<glm::vec3>& heart() const { return m_heart; }            // the same
-    bool trainHeld() const { return m_trainHeld; }
+    float heldFor() const { return m_heldFor; }
     const std::vector<FishSchool>& schools() const { return m_schools; }
     std::vector<Event> takeEvents();                  // everything since the last call
 
@@ -183,7 +183,7 @@ private:
     std::vector<Projectile> m_ink;
     std::vector<ballistics::Motion> m_threats;
     std::optional<glm::vec3> m_heart;
-    bool m_trainHeld = false;
+    float m_heldFor = 0.0f;
     std::vector<FishSchool> m_schools;
     std::vector<Event> m_events;
 

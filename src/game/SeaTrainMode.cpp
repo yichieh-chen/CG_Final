@@ -286,7 +286,7 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
     const Vortex& vortex = m_boss.logic().vortex();
     if (vortex.beating())
         link.heart = vortex.heart();
-    link.holdsTrain = vortex.grip() > 0.5f;
+    link.heldFor = vortex.heldFor();
     return link;
 }
 

@@ -48,10 +48,14 @@ struct FrameContext {
     // The weather, see world/Weather.h. All of it is 0 in the golden evening light.
     float dusk = 0.0f;
     float storm = 0.0f;
-    float flash = 0.0f;    // lightning at this moment
+    float flash = 0.0f;    // of lightning: only silhouettes are left
+    float glow = 0.0f;     // its light in the clouds
+    int strikes = 0;       // so far
+    float strikeAge = 0.0f; // seconds since the last one began
+    glm::vec4 bolt{0.0f};  // where it hits the sea, and how high above it begins
     float wind = 0.0f;     // how far palms sway, 0 = not at all
     bool cloudsMove = false;
-    bool rain = false;
+    float rain = 0.0f;     // 0..1, how much of it falls
     std::vector<Beam> beams; // of all lighthouses; they shine when it gets dark
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};

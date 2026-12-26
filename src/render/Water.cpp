@@ -74,9 +74,8 @@ WaveTerm waveTerm(const SineWave& wave, const WaterSettings& settings)
 {
     const float angle = wave.degrees * kPi / 180.0f;
     const float number = 2.0f * kPi / wave.length;
-    const float amplitude = settings.sineWaves ? settings.sineAmplitude * wave.share : 0.0f;
     // Deep-water dispersion: long waves run faster.
-    return {number * glm::vec2(std::cos(angle), std::sin(angle)), std::sqrt(9.81f * number), amplitude};
+    return {number * glm::vec2(std::cos(angle), std::sin(angle)), std::sqrt(9.81f * number), settings.swell() * wave.share};
 }
 
 const std::array<std::string, kWaveCount>& waveUniformNames()
@@ -192,7 +191,7 @@ void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& setting
     shader.set("uSwellFade", glm::vec2(kSwellFadeStart, kSwellFadeEnd));
     shader.set("uTime", time);
     shader.set("uHeightMap", 0);
-    shader.set("uHeightMapStrength", settings.heightMap ? settings.heightMapStrength : 0.0f);
+    shader.set("uHeightMapStrength", settings.chop());
     shader.set("uRipples", 1);
     shader.set("uRippleStrength", settings.waveEquation ? 1.0f : 0.0f);
     shader.set("uRippleHalfSize", kRippleHalfSize);
@@ -324,7 +323,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
     const bool underwater = isUnderwater(settings, frame);
     const float side = underwater ? -1.0f : 1.0f;
     // Keep a strip beyond the flat plane: wave troughs and crests uncover it.
-    const float swell = settings.sineWaves ? 0.6f * std::abs(settings.sineAmplitude) : 0.0f;
+    const float swell = 0.6f * std::abs(settings.swell());
     const auto pass = [&](Framebuffer& target, int width, int height, PassView view, float keepSide, float margin) {
         ensureSize(target, width, height);
         target.bind();
@@ -379,12 +378,14 @@ void Water::draw(const FrameContext& frame)
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
     shader.set("uFloorY", kSeaFloorY);
-    shader.set("uSwellHeight", settings.sineWaves ? settings.sineAmplitude : 0.0f);
+    shader.set("uSwellHeight", settings.swell());
     shader.set("uEye", camera.eye);
     shader.set("uForward", -glm::vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]));
     shader.set("uViewport", glm::vec2(static_cast<float>(frame.width), static_cast<float>(frame.height)));
     shader.set("uSunDir", glm::normalize(frame.sunDirection));
     shader.set("uMood", frame.mood());
+    shader.set("uRain", frame.rain);
+    shader.set("uBolt", frame.bolt);
     shader.set("uPixelScale", frame.pixelScale());
     LightBeam::setUniforms(shader, frame);
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));

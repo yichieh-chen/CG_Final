@@ -102,7 +102,6 @@ struct App::Scene {
 
     explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
     {
-        sky.bake(world.sunDirection);
         water.setSky(sky.cubemap());
         particles.onWaterHit = [this](const glm::vec3& p, float radius) {
             water.addDrop({p.x, p.z}, 1.2f, -2.0f * radius);
@@ -727,7 +726,8 @@ void App::update(float dt)
     m_camera.update(dt);
     if (!(m_playing && m_scene->game.paused())) {
         m_scene->world.weather.update(dt);
-        m_scene->storm.update(frameContext(), dt);
+        m_scene->water.settings.storm = m_scene->world.weather.storm();
+        m_scene->storm.update(frameContext());
     }
     updateAudio();
 }
@@ -790,7 +790,9 @@ void App::updateAudio()
     s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
     const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
-    s.audio.setRain(s.world.weather.rain ? height * s.world.weather.storm() : 0.0f);
+    s.audio.setRain(height * s.world.weather.rainfall());
+    if (s.storm.thunder())
+        s.audio.playAt(Sound::Thunder, *s.storm.thunder(), 1.4f); // its rolling has to pass the music
 }
 
 FrameContext App::frameContext() const
@@ -807,10 +809,19 @@ FrameContext App::frameContext() const
     frame.time = world.time;
     frame.dusk = weather.dusk();
     frame.storm = weather.storm();
-    frame.flash = weather.lightning ? weather.flash() : 0.0f;
+    // A plan of the track has no sky to flash, and a paused picture must not stay lit.
+    const bool plan = frame.camera.projection[3][3] == 1.0f;
+    const bool paused = m_playing && m_scene->game.paused();
+    if (!plan && !paused) {
+        frame.flash = weather.flash();
+        frame.glow = weather.glow();
+    }
+    frame.strikes = weather.strike().number;
+    frame.strikeAge = weather.strike().age;
+    frame.bolt = m_scene->storm.bolt();
     frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
     frame.cloudsMove = weather.clouds;
-    frame.rain = weather.rain;
+    frame.rain = weather.rainfall();
     if (weather.beams)
         frame.beams = LightBeam::turned(m_scene->worldRenderer.lamps(), world.time);
     return frame;
@@ -856,7 +867,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     Headlight light;
     light.position = glm::vec3(engine * glm::vec4(models::kHeadlight, 1.0f));
     light.direction = glm::normalize(glm::vec3(engine[2]) - 0.2f * glm::vec3(engine[1]));
-    light.intensity = m_headlight ? 1.6f : 0.0f;
+    light.intensity = m_headlight ? 1.6f * (1.0f - 0.9f * frame.flash) : 0.0f; // lightning outshines it
     s.sceneRenderer.setHeadlight(light);
 
     RenderList items = s.worldRenderer.build(s.world, view);
@@ -864,6 +875,8 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.showcase.append(items, view.creatureDetail);
     s.sceneRenderer.stats() = {};
     s.sky.update(frame);
+    if (frame.rain > 0.0f)
+        s.storm.updateShelter(items);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;

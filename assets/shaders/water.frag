@@ -3,6 +3,7 @@
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
 #include "water_wall.glsl"
+#include "storm_sea.glsl"
 #include "beam.glsl"
 
 in vec3 vWorld;
@@ -211,7 +212,7 @@ float wallFoam(Wall wall)
     return 0.95 * flatStep(0.0, lines) * smoothstep(0.08, 0.16, left);
 }
 
-vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
+vec3 skyAt(vec3 direction) { return skyFlash(texture(uSky, direction)); }
 
 void main()
 {
@@ -307,13 +308,14 @@ void main()
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
-        color = mix(color, color * 1.15 + vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
-        color = mix(color, color * 1.2 + vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
+        color = mix(color, color * 1.15 + sunlight() * vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
+        color = mix(color, color * 1.2 + sunlight() * vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
         // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
         vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
-        vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
+        vec3 flatSun = normalize(sunInSky(uSunDir) * vec3(1.0, 0.45, 1.0));
         float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
-        color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint * (1.0 - lost));
+        color = mix(color, mix(vec3(1.25, 0.72, 0.26), vec3(1.25, 0.42, 0.12), uMood.x), 0.92 * glint * sunIsOut() * (1.0 - lost));
+        color = mix(color, vec3(1.6, 1.4, 1.8), 0.9 * uMood.z * boltGlint(vWorld, reflected));
         // Broken foam on tall crests, more of it the taller they are, and a faint line along every ring.
         float patches = valueNoise(vFlat * 0.9 + uTime * 0.5);
         float tall = ripples.x - uWallHeight.y * wall.level; // the big wave has foam of its own
@@ -333,6 +335,8 @@ void main()
         }
         color += beamLight(vWorld, vec3(0.0, 1.0, 0.0)) * (color + vec3(0.30, 0.12, 0.02));
         color = mix(color, BEAM_COLOR, 0.8 * beamMirror(vWorld, reflected));
+        // The steep front would stretch the rings of the rain.
+        foam = max(foam, rainRings(vFlat, distanceToEye) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level)));
         color = mix(color, FOAM_COLOR, foam);
         color = whirlpoolColor(color, vFlat);
 

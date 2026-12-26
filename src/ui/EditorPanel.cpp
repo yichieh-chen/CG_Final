@@ -275,7 +275,12 @@ void EditorPanel::drawWeather(Targets& t)
 {
     Weather& w = t.world.weather;
     int mood = static_cast<int>(w.mood());
-    if (ImGui::Combo("Evening", &mood, "Sunset\0Dusk\0Storm\0"))
+    ImGui::RadioButton("Sunset", &mood, static_cast<int>(Weather::Mood::Sunset));
+    ImGui::SameLine();
+    ImGui::RadioButton("Dusk", &mood, static_cast<int>(Weather::Mood::Dusk));
+    ImGui::SameLine();
+    ImGui::RadioButton("Storm", &mood, static_cast<int>(Weather::Mood::Storm));
+    if (mood != static_cast<int>(w.mood()))
         w.goTo(static_cast<Weather::Mood>(mood));
     ImGui::Checkbox("Moving clouds", &w.clouds);
     ImGui::SameLine();
@@ -285,6 +290,12 @@ void EditorPanel::drawWeather(Targets& t)
     ImGui::SameLine();
     if (ImGui::Checkbox("Lightning", &t.settings.lightning))
         t.settingsChanged = true;
+    tip("Bright flashes. Without them the clouds of the storm only glow.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(w.storm() < 1.0f);
+    if (ImGui::Button("Strike now"))
+        w.strikeNow();
+    ImGui::EndDisabled();
 }
 
 void EditorPanel::drawWater(Targets& t)

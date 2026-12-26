@@ -309,9 +309,9 @@ vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
     float edge = max(1.45, 1.35 * around);
     float line = smoothstep(edge - 0.5 * aa, edge + 0.5 * aa, light);
     // The light of the lines is missing between them. Flat tones instead of dots keep the web readable.
-    color = mix(color, albedo * vec3(0.78, 0.50, 0.55), 0.75 * reach);
-    color = mix(color, albedo * vec3(1.20, 0.80, 0.62) + vec3(0.22, 0.10, 0.07), 0.8 * reach * glow);
-    return mix(color, vec3(2.1, 1.75, 1.05), reach * line);
+    color = mix(color, albedo * vec3(0.78, 0.50, 0.55) * sunlight(), 0.75 * reach);
+    color = mix(color, (albedo * vec3(1.20, 0.80, 0.62) + vec3(0.22, 0.10, 0.07)) * sunlight(), 0.8 * reach * glow);
+    return mix(color, vec3(2.1, 1.75, 1.05) * sunlight() * sunlight(), reach * line);
 }
 
 // Parts marked by kit::glowing() shine when it gets dark: windows in warm light, lamps in their own
@@ -365,7 +365,7 @@ void main()
         }
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
         if (uMaterial == MATERIAL_METAL)
-            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4);
+            color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
         if (uMaterial == MATERIAL_INK)
             color += inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0)

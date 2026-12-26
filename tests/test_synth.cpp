@@ -145,6 +145,30 @@ void testLoop(const synth::Buffer& x)
     CHECK(closeTo(head, tail, 0.25f));
 }
 
+// First a bright crack, then a deeper rolling that lasts for seconds.
+void testThunder()
+{
+    const synth::Buffer x = synth::thunder();
+    const auto part = [&](float from, float to) {
+        return std::vector<float>(x.begin() + static_cast<std::ptrdiff_t>(from * kRate), x.begin() + static_cast<std::ptrdiff_t>(to * kRate));
+    };
+    // Grows with the frequency.
+    const auto brightness = [](const std::vector<float>& sound) {
+        double steps = 0.0;
+        double size = 0.0;
+        for (std::size_t i = 1; i < sound.size(); ++i) {
+            steps += static_cast<double>(std::abs(sound[i] - sound[i - 1]));
+            size += static_cast<double>(std::abs(sound[i]));
+        }
+        return steps / size;
+    };
+    const float crack = measure(part(0.0f, 0.3f)).rms;
+    const float rolling = measure(part(0.5f, 3.0f)).rms;
+    const float tail = measure(part(3.5f, 5.0f)).rms;
+    CHECK(crack > 2.0f * rolling && rolling > 2.0f * tail && tail > 0.005f);
+    CHECK(brightness(part(0.0f, 0.3f)) > 2.0 * brightness(part(2.0f, 4.0f)));
+}
+
 int countBeats(float speed)
 {
     synth::TrainSound train;
@@ -315,6 +339,7 @@ int main()
     testMusic();
     testLoop(synth::sea());
     testLoop(synth::rain());
+    testThunder();
     testTrain();
     testLimiter();
     testMixer();

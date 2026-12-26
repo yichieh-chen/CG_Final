@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/HintPlate.h"
 #include "game/HudCanvas.h"
 #include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
@@ -91,6 +92,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
+    m_hints.startRound();
     context.particles.clear();
     playEvents(context);
     world.props.clear();
@@ -190,6 +192,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const SeaTrainHud::Popup& p) { return p.age >= SeaTrainHud::kPopupLife; }), m_popups.end());
 
     playEvents(context);
+    updateHints(context.settings, input, dt);
     emitTrails(context);
     addProps(world);
 
@@ -258,6 +261,7 @@ void SeaTrainMode::playEvents(GameContext& context)
 
     for (const SeaTrainRules::Event& event : m_rules.takeEvents()) {
         const glm::vec3& p = event.position;
+        m_hints.notice(event.type);
         if (event.points > 0)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
         if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
@@ -370,6 +374,10 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_newBest = !m_autoplayed && m_best.submit(m_rules.difficulty(), m_rules.score());
             m_popups.clear();
             const bool lost = m_rules.outcome() == SeaTrainRules::Outcome::Lost;
+            if (!m_autoplayed && (!lost || m_boss.active())) { // the player has seen every act now
+                context.settings.hints = false;
+                m_settingsChanged = true;
+            }
             if (m_rules.outcome() == SeaTrainRules::Outcome::Won)
                 context.world.weather.goTo(Weather::Mood::Sunset); // the storm is over
             audio.setMusic(Audio::Music::Calm);
@@ -378,6 +386,25 @@ void SeaTrainMode::playEvents(GameContext& context)
         }
         }
     }
+}
+
+void SeaTrainMode::updateHints(const Settings& settings, const GameInput& input, float dt)
+{
+    if (!settings.hints || m_autoplayed) {
+        m_hints = {}; // turned on again, they start from the beginning
+        return;
+    }
+    const std::vector<SeaTrainRules::Monster>& monsters = m_rules.monsters();
+    Hints::Situation now;
+    now.firing = input.fire && !input.mouseOverUi;
+    now.changingSpeed = input.accelerate || input.brake;
+    now.inkComing = !m_rules.ink().empty() || std::any_of(monsters.begin(), monsters.end(), [](const SeaTrainRules::Monster& monster) {
+        return monster.state == SeaTrainRules::Monster::State::Telegraph;
+    });
+    now.bossThere = m_boss.active();
+    now.trackBroken = now.bossThere && m_boss.trackBroken();
+    now.weakSpotOpen = now.bossThere && !now.trackBroken && m_boss.hint();
+    m_hints.update(now, dt);
 }
 
 void SeaTrainMode::emitTrails(GameContext& context)
@@ -500,7 +527,10 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
     state.newBest = m_newBest;
     state.title = m_title;
     state.paused = m_paused;
-    switch (m_hud.draw(state, m_difficulty, width, height)) {
+    const SeaTrainHud::Action action = m_hud.draw(state, m_difficulty, width, height);
+    if (m_hints.shown() && !usesPointer() && !m_rules.ending())
+        drawHint(hud::Canvas(m_view, width, height), *m_hints.shown(), state);
+    switch (action) {
     case SeaTrainHud::Action::Start:
     case SeaTrainHud::Action::Restart:
         m_restart = true;

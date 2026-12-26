@@ -51,6 +51,9 @@ struct Canvas {
     void bar(float x, float y, float w, float h, float fraction, ImU32 color, int marks) const;
     // Arrowhead at p that points along the direction.
     void arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color) const;
+    // Pictures of what the player has to press. The key returns its width.
+    float key(float x, float y, float h, const char* label, bool down) const;
+    void mouse(float x, float y, float h, bool down) const; // its left button; the width is 0.7 h
 };
 
 // A leaning button of a page. Each one lies in an invisible window of its own.

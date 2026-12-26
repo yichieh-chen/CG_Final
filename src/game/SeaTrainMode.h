@@ -4,6 +4,7 @@
 #include "game/BossFight.h"
 #include "game/ChaseCamera.h"
 #include "game/GameMode.h"
+#include "game/Hints.h"
 #include "game/SeaTrainHud.h"
 #include "game/SeaTrainRules.h"
 #include "game/SettingsPage.h"
@@ -58,6 +59,7 @@ private:
     void updateBoss(GameContext& context, const GameInput& input, float dt);
     SeaTrainRules::BossLink bossLink(GameContext& context);
     void playEvents(GameContext& context);
+    void updateHints(const Settings& settings, const GameInput& input, float dt);
     void emitTrails(GameContext& context);
     void addGun(World& world) const;
     void addProps(World& world) const;
@@ -90,6 +92,7 @@ private:
     SettingsPage m_settingsPage; // in front of the title or the pause menu
     bool m_settingsOpen = false;
     bool m_settingsChanged = false;
+    Hints m_hints;
     glm::vec3 m_mendFrom{0.0f}; // of the automatic player's drag
     float m_mendStart = -1.0f;  // negative: not dragging
     bool m_restart = false;

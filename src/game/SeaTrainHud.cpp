@@ -214,12 +214,11 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
         c.text(middle, 18.0f * u, 28.0f * u, kPaper, buffer, Canvas::Align::Center);
     }
 
-    if (rules.roundTime() < 14.0f) {
-        const float alpha = std::min(14.0f - rules.roundTime(), 1.0f);
+    if (state.paused) {
         const float x = c.width - 30.0f * u;
         float y = c.height - 28.0f * u - 24.0f * u * static_cast<float>(std::size(kControls));
         for (const char* line : kControls) {
-            c.text(x, y, 19.0f * u, kPaper, line, Canvas::Align::Right, alpha);
+            c.text(x, y, 19.0f * u, kPaper, line, Canvas::Align::Right);
             y += 24.0f * u;
         }
     }

@@ -124,6 +124,36 @@ void Canvas::arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color)
     shape(size, color, glm::vec2(0.0f));
 }
 
+float Canvas::key(float x, float y, float h, const char* label, bool down) const
+{
+    const float size = 0.5f * h;
+    const float w = std::max(measure(label, size).x + 0.5f * h, h);
+    const float b = 3.0f * u;
+    const float face = 0.8f * h;
+    const float top = y + (down ? 0.13f * h : 0.0f);
+    slab(x - b, y - b, w + 2.0f * b, h + 2.0f * b, kInk);
+    slab(x, y + h - face, w, face, IM_COL32(150, 128, 160, 255));
+    slab(x + 0.5f * kSlant * (h - face), top, w, face, down ? kGold : kPaper);
+    text(x + 0.5f * w, top + 0.5f * (face - size), size, kInk, label, Align::Center);
+    return w;
+}
+
+void Canvas::mouse(float x, float y, float h, bool down) const
+{
+    const float b = 3.0f * u;
+    const ImVec2 lo(x, y);
+    const ImVec2 hi(x + 0.7f * h, y + h);
+    const float middle = 0.5f * (lo.x + hi.x);
+    const float buttons = y + 0.45f * h; // their lower edge
+    const float round = 0.34f * h;
+    list->AddRectFilled(ImVec2(lo.x - b, lo.y - b), ImVec2(hi.x + b, hi.y + b), kInk, round + b);
+    list->AddRectFilled(lo, hi, kPaper, round);
+    list->AddRectFilled(lo, ImVec2(middle, buttons), down ? kOrange : IM_COL32(255, 196, 150, 255), round, ImDrawFlags_RoundCornersTopLeft);
+    list->AddRectFilled(ImVec2(lo.x, buttons), ImVec2(hi.x, buttons + 0.8f * b), kInk);
+    list->AddRectFilled(ImVec2(middle - 0.4f * b, lo.y), ImVec2(middle + 0.4f * b, buttons), kInk);
+    list->AddRectFilled(ImVec2(middle - 1.3f * b, lo.y + 0.12f * h), ImVec2(middle + 1.3f * b, lo.y + 0.34f * h), kInk, 1.3f * b);
+}
+
 bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color)
 {
     ImGui::SetNextWindowPos(position);

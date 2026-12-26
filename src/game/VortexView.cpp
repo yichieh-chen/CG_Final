@@ -107,7 +107,7 @@ void emitSpray(GameContext& context, const Vortex& vortex, float dt)
     const glm::vec2 out(std::cos(a), std::sin(a));
     const float r = pool.rim() * (0.75f + 0.4f * scatter(clock + 0.3f));
     const glm::vec2 p = pool.center + r * out;
-    if (scatter(clock + 0.6f) < pool.strength)
+    if (context.tick && scatter(clock + 0.6f) < pool.strength)
         context.particles.steamPuff(onWater(p, 0.6f), onWater(glm::vec2(out.y, -out.x), 1.5f), 0.32f + 0.4f * scatter(clock + 0.9f));
     constexpr float kPause = 0.25f;
     if (std::floor(vortex.age() / kPause) != std::floor((vortex.age() - dt) / kPause))
@@ -117,7 +117,7 @@ void emitSpray(GameContext& context, const Vortex& vortex, float dt)
 // Thin lines fly from the train into the funnel.
 void emitPull(GameContext& context, const Vortex& vortex)
 {
-    if (vortex.grip() < 0.25f)
+    if (vortex.grip() < 0.25f || !context.tick)
         return;
     const World& world = context.world;
     const float clock = 131.0f * vortex.turn();

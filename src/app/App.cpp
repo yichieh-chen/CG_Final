@@ -2,6 +2,7 @@
 
 #include "app/Audio.h"
 #include "app/Benchmark.h"
+#include "app/FramePacer.h"
 #include "app/Tour.h"
 #include "app/TourCaption.h"
 #include "app/WindowIcon.h"
@@ -51,9 +52,7 @@
 
 namespace {
 
-constexpr float kFixedDt = 1.0f / 60.0f;
-// After a stall, drop time instead of running a long burst of catch-up steps.
-constexpr double kMaxFrameTime = 0.1;
+constexpr float kFixedDt = Ticker::kTick; // of pictures and films, which are the same every time
 constexpr float kMinPointPixels = 9.0f; // radius of a control point in the world view, however far away
 constexpr float kTanHalfFov = 0.466f; // of the world view
 
@@ -516,18 +515,16 @@ void App::run()
     }
 
     double previous = glfwGetTime();
-    double accumulator = 0.0;
+    FramePacer pacer;
     while (!glfwWindowShouldClose(m_window)) {
         glfwPollEvents();
         watchWindow();
         const double now = glfwGetTime();
-        accumulator += std::min(now - previous, kMaxFrameTime);
+        const FramePacer::Steps steps = pacer.next(now - previous);
         watchSpeed(now - previous);
         previous = now;
-        while (accumulator >= kFixedDt) {
-            update(kFixedDt);
-            accumulator -= kFixedDt;
-        }
+        for (int i = 0; i < steps.count; ++i)
+            update(steps.dt);
         render();
         m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
         glfwSwapBuffers(m_window);
@@ -740,7 +737,7 @@ void App::findQuality(double workMilliseconds, double seconds)
 GameContext App::gameContext()
 {
     Scene& s = *m_scene;
-    return {s.world, s.water, s.particles, m_post, s.audio, m_settings};
+    return {s.world, s.water, s.particles, m_post, s.audio, m_settings, m_tick};
 }
 
 void App::setPlaying(bool playing)
@@ -1131,6 +1128,7 @@ void App::endTour()
 
 void App::simulate(float dt)
 {
+    m_tick = m_ticker.step(dt);
     if (m_playing && m_scene->game.wantsToQuit())
         glfwSetWindowShouldClose(m_window, GLFW_TRUE);
     if (m_playing && m_scene->game.wantsTour())

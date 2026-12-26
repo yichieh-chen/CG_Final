@@ -26,7 +26,7 @@ public:
     void catchUp();       // carries out the steps
     // When nobody has looked for longer than half a minute: by then less than a thousandth is left of a wave.
     void forgetOldSteps();
-    void updateSurface(); // heights and slopes for drawing
+    void updateSurface(float part); // heights and slopes for drawing, when this part of the next step has gone by
 
     const Texture& state() const { return m_states[m_current].color(); }
     const Texture& surface() const { return m_surface.color(); } // height, dh/dx, dh/dz; mipmapped

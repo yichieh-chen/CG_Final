@@ -1,12 +1,15 @@
 in vec2 vUv;
 out vec4 fragSurface; // height, dh/dx, dh/dz
 
-uniform sampler2D uState;
+uniform sampler2D uState; // height, previous height
 uniform float uTexelSize; // world units
+uniform float uPart; // of the next step has gone by
 
+// Until then the water moves on as it did in the last step.
 float heightAt(ivec2 p)
 {
-    return texelFetch(uState, clamp(p, ivec2(0), textureSize(uState, 0) - 1), 0).r;
+    vec2 state = texelFetch(uState, clamp(p, ivec2(0), textureSize(uState, 0) - 1), 0).rg;
+    return state.r + uPart * (state.r - state.g);
 }
 
 void main()

@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr float kStep = 1.0f / 60.0f;
+constexpr float kStep = Ticker::kTick;
 constexpr float kStartTime = 60.0f; // of the world, the same at every stop
 
 // The gauges that count what is drawn look at the last picture only six times in a second: a number has
@@ -32,7 +32,7 @@ Tour::Tour(tour::Targets targets, tour::Cut cut) : m_targets(std::move(targets))
 
 float Tour::seconds() const
 {
-    return kStep * current().pace * static_cast<float>(m_step);
+    return kStep * current().pace * m_clock.ticks();
 }
 
 float Tour::length() const
@@ -56,10 +56,11 @@ int Tour::stepsOf(const tour::Stop& stop)
 int Tour::countedSteps() const
 {
     // There may be two steps from one picture to the next.
-    if (!running() || (!countsAt(m_step + 1) && !countsAt(m_step + 2)))
+    const int step = m_clock.count();
+    if (!running() || (!countsAt(step + 1) && !countsAt(step + 2)))
         return 0;
     const bool counted = std::any_of(current().gauges.begin(), current().gauges.end(), [](const tour::Gauge& gauge) { return gauge.counted; });
-    return counted ? stepsOf(current()) - m_step : 0;
+    return counted ? stepsOf(current()) - step : 0;
 }
 
 void Tour::start(int stop)
@@ -113,18 +114,19 @@ void Tour::update(float dt)
     obey(std::exchange(m_command, Command::None));
     if (!running())
         return;
-    if (!m_held && m_step >= stepsOf(current())) {
+    if (!m_held && m_clock.count() >= stepsOf(current())) {
         if (m_index + 1 == static_cast<int>(m_stops.size())) {
             end();
             return;
         }
         begin(m_index + 1);
     }
+    bool ticked = false;
     if (!m_held) {
         doCues();
         if (current().animate)
             current().animate(m_targets, seconds());
-        ++m_step;
+        ticked = m_clock.step(dt);
     }
     // A fight waits while it is held, so that one can walk around in it. Most other things go on.
     if (m_held && (current().act || current().waits))
@@ -132,7 +134,8 @@ void Tour::update(float dt)
     else
         m_targets.stage.simulate(dt);
     moveCamera(dt);
-    recordGauges();
+    if (ticked)
+        recordGauges();
 }
 
 void Tour::obey(Command command)
@@ -161,10 +164,10 @@ void Tour::obey(Command command)
 void Tour::begin(int index)
 {
     m_index = index;
-    m_step = 0;
+    m_clock = {};
     m_cue = 0;
     m_tag.clear();
-    m_tagStep = m_itemStep = 0;
+    m_tagTick = m_itemTick = 0.0f;
     m_held = false;
     m_shot = -1;
     m_offset = {};
@@ -264,11 +267,11 @@ void Tour::doCues()
         if (!cue.tag.empty()) {
             m_tag = cue.tag;
             m_tone = cue.tone;
-            m_tagStep = m_step;
+            m_tagTick = m_clock.ticks();
         }
         if (cue.item) {
             m_item = cue.item;
-            m_itemStep = m_step;
+            m_itemTick = m_clock.ticks();
         }
     }
 }
@@ -320,12 +323,13 @@ void Tour::hold(bool on)
 
 void Tour::recordGauges()
 {
-    if (m_held || m_step < kFirstCount)
+    const int step = m_clock.count();
+    if (step < kFirstCount)
         return;
     const std::vector<tour::Gauge>& gauges = current().gauges;
     for (size_t i = 0; i < gauges.size(); ++i) {
         std::vector<float>& trace = m_traces[i];
-        trace.resize(static_cast<size_t>(m_step), !gauges[i].counted || countsAt(m_step) ? gauges[i].value(m_targets) : trace.back());
+        trace.resize(static_cast<size_t>(step), !gauges[i].counted || countsAt(step) ? gauges[i].value(m_targets) : trace.back());
     }
 }
 
@@ -350,10 +354,10 @@ void Tour::draw(float width, float height) const
     caption.count = static_cast<int>(m_stops.size());
     caption.seconds = seconds();
     caption.item = m_item;
-    caption.itemAge = kStep * static_cast<float>(m_step - m_itemStep);
+    caption.itemAge = kStep * (m_clock.ticks() - m_itemTick);
     caption.tag = m_tag;
     caption.tone = m_tone;
-    caption.tagAge = kStep * static_cast<float>(m_step - m_tagStep);
+    caption.tagAge = kStep * (m_clock.ticks() - m_tagTick);
     caption.traces = &m_traces;
     caption.held = m_held;
     caption.keys = m_held || (m_index == 0 && showKeys);

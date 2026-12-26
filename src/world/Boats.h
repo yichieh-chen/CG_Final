@@ -40,7 +40,7 @@ public:
     static constexpr int kCount = 4;
     using HeightFn = std::function<float(const glm::vec2&)>;
 
-    // Fixed step. sea is the surface that they float on; ground tells where the shores are and is only asked
+    // sea is the surface that they float on; ground tells where the shores are and is only asked
     // the first time.
     void update(const World& world, const HeightFn& ground, const HeightFn& sea, float dt);
 

@@ -73,7 +73,7 @@ public:
 
     void calm(); // no ripples, no wall of water and no whirlpool
 
-    void update(float dt); // fixed step
+    void update(float dt);
     // Runs the ripple simulation on the GPU, all steps since the last picture. prepare() does it too;
     // this is for measuring it alone.
     void catchUp();

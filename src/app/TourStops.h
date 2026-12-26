@@ -27,7 +27,7 @@ class Stage {
 public:
     virtual ~Stage() = default;
 
-    virtual void simulate(float dt) = 0; // one fixed step of the world
+    virtual void simulate(float dt) = 0; // one step of the world
     virtual void mute(bool on) = 0;      // no new sounds, for time that is skipped
     virtual void tidyUp() = 0;           // no particles, ripples, whirlpool or broken creatures from before
     virtual void setQuality(Quality quality) = 0;

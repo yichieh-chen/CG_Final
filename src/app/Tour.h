@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/TourStops.h"
+#include "core/Ticker.h"
 
 #include <optional>
 #include <string>
@@ -8,7 +9,7 @@
 
 // The program presents itself: one stop after another for every graded technique, with a camera
 // move, switches that go on and off by themselves and a caption. The table is in TourStops.
-// Time counts in fixed steps and every stop sets up its whole scene, so a tour is always the same,
+// Time counts in sixtieths of a second and every stop sets up its whole scene, so a tour is always the same,
 // and a stop looks the same from wherever one comes.
 class Tour {
 public:
@@ -18,7 +19,7 @@ public:
     void end();               // and gives it back
     bool running() const { return m_saved.has_value(); }
 
-    void update(float dt);    // one fixed step, instead of a step of the world
+    void update(float dt);    // one step of at most 1/60 s, instead of a step of the world
     void handleKeys();        // inside a frame of Dear ImGui
     void draw(float width, float height) const; // the same
 
@@ -79,13 +80,13 @@ private:
     Command m_command = Command::None;
 
     int m_index = 0;
-    int m_step = 0; // since the stop has begun
+    Ticker m_clock; // since the stop has begun
     size_t m_cue = 0; // the next one
     std::string m_tag;
     tour::Tone m_tone = tour::Tone::Plain;
-    int m_tagStep = 0;
+    float m_tagTick = 0.0f; // when it came
     const char* m_item = "";
-    int m_itemStep = 0;
+    float m_itemTick = 0.0f;
     std::vector<std::vector<float>> m_traces; // of the gauges, one value per step
 
     bool m_held = false;

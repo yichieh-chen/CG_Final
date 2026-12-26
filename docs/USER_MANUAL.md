@@ -243,7 +243,7 @@ cmake --build --preset release
 | `SPREAD SHOT!` | 8 秒內，每次射出 3 發子彈。 |
 | `DOUBLE SCORE!` | 10 秒內，所有得分加倍。 |
 
-![DOUBLE SCORE 生效時，得分顯示成粉紅色](images/double-score.jpg)
+![第二幕的飛魚群。DOUBLE SCORE 生效時，得分顯示成粉紅色](images/double-score.jpg)
 
 ### 計分
 

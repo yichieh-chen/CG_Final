@@ -98,8 +98,8 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
     // the track, where the view has to stay free, and with crags of all sizes on both sides.
     const auto noise = [&](const glm::vec2& p, float scale, unsigned which) { return valueNoise(glm::vec3(p * scale, 0.0f), seed + which); };
     const auto crag = [&](float x) {
-        const auto place = static_cast<size_t>(glm::clamp((x - left) / kStep, 0.0f, static_cast<float>(before.size() - 1)));
-        const float aside = glm::smoothstep(3.0f, 8.0f, std::abs(x)) * glm::smoothstep(0.5f, 5.0f, shape.wallTop(x) - before[place]);
+        const auto column = static_cast<size_t>(glm::clamp((x - left) / kStep, 0.0f, static_cast<float>(before.size() - 1)));
+        const float aside = glm::smoothstep(3.0f, 8.0f, std::abs(x)) * glm::smoothstep(0.5f, 5.0f, shape.wallTop(x) - before[column]);
         return std::max((0.35f + 0.65f * aside) * (0.7f + 0.9f * noise({x, 0.0f}, 0.31f, 5) + 0.6f * noise({x, 0.0f}, 0.9f, 6)), 0.0f);
     };
     const auto covered = [&](const glm::vec2& p) {

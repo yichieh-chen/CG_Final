@@ -315,7 +315,7 @@ vec3 applyHeadlight(vec3 color, vec3 albedo, vec3 n, float sunlight, float reach
     if (p.w <= 0.0 || radius > 1.0)
         return color;
 
-    float lit = 0.35 * smoothstep(0.98 + edge, 0.98 - edge, radius) + 0.65 * smoothstep(0.88 + edge, 0.88 - edge, radius);
+    float lit = 1.0 - 0.35 * smoothstep(0.98 - edge, 0.98 + edge, radius) - 0.65 * smoothstep(0.88 - edge, 0.88 + edge, radius);
     lit *= mix(smoothstep(0.5 - w, 0.5 + w, outline), 1.0, sunlight);
     vec3 toLight = uHeadlightPosition - vWorldPosition;
     float distanceToLight = length(toLight);

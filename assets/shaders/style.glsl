@@ -38,7 +38,7 @@ float halftone(vec2 fragCoord, float cell, float amount)
     float d = length(fract(p) - 0.5);
     float radius = 0.72 * sqrt(clamp(amount, 0.0, 1.0));
     float aa = 0.7 / cell;
-    float dots = smoothstep(radius + aa, radius - aa, d) * step(0.001, amount);
+    float dots = (1.0 - smoothstep(radius - aa, radius + aa, d)) * step(0.001, amount);
     // Cells of two or three pixels only flicker: use the tone that the dots add up to.
     float tone = min(PI * radius * radius, 1.0);
     return mix(tone, dots, smoothstep(2.0, 3.5, cell));

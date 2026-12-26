@@ -20,14 +20,14 @@ float wakeFoam(vec2 xz, vec2 away, float along, float across)
             continue;
         // It lies still in the water, so its noise does not travel with the boat.
         float tear = valueNoise(1.3 * xz) + 0.5 * valueNoise(3.1 * xz);
-        float left = smoothstep(6.0, 0.5, age) * smoothstep(1.0, 3.0, speed);
+        float left = (1.0 - smoothstep(0.5, 6.0, age)) * smoothstep(1.0, 3.0, speed);
         float turned = dot(away, vec2(-ahead.y, ahead.x));
         float grown = 0.5 * length(vec2(turned * along, sqrt(max(1.0 - turned * turned, 0.0)) * across));
         // Two waves run away from the bow at a fixed angle, and churned water stays behind the rudder.
         float arm = max(abs(beside - 0.9 - 0.24 * (behind + 12.5)) - grown, 0.0);
-        float line = smoothstep(0.75, 0.2, arm + 0.6 * tear * (1.4 - left));
+        float line = 1.0 - smoothstep(0.2, 0.75, arm + 0.6 * tear * (1.4 - left));
         float width = 1.1 + 0.05 * behind;
-        float trail = step(0.0, behind) * smoothstep(1.3, 0.7, max(beside - grown, 0.0) / width + 0.8 * tear * (1.3 - left));
+        float trail = step(0.0, behind) * (1.0 - smoothstep(0.7, 1.3, max(beside - grown, 0.0) / width + 0.8 * tear * (1.3 - left)));
         foam = max(foam, max(step(0.35, left * line) * 0.5 / (0.5 + grown), step(0.35, left * trail) * width / (width + grown)));
     }
     return foam;

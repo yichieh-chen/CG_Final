@@ -616,7 +616,20 @@ Stop weather()
     return stop;
 }
 
-// A monster and some of the flying fish stand in the middle of the picture, not too far away.
+// No island comes in the next four seconds. Its hill would hide the monsters.
+bool openSeaAhead(const World& world)
+{
+    for (float way = 0.0f; way < 100.0f; way += 5.0f) {
+        const glm::vec3 p = world.track.frameAt(world.train.position() + way).position;
+        for (const IslandSite& site : world.sites) {
+            if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(site.position.x, site.position.z)) < site.params.radius + 15.0f)
+                return false;
+        }
+    }
+    return true;
+}
+
+// A monster or some of the flying fish are in the middle of the picture, not too far away.
 bool enemiesInSight(const Targets& t)
 {
     const PassView view = t.stage.shownView();
@@ -627,14 +640,14 @@ bool enemiesInSight(const Targets& t)
             return prop.model == model && depth > 10.0f && depth < 110.0f && std::abs(seen.x) < 0.6f * depth && std::abs(seen.y) < 0.4f * depth;
         });
     };
-    return inSight(ModelId::SeaMonster) >= 1 && inSight(ModelId::FlyingFish) >= 2;
+    return (inSight(ModelId::SeaMonster) >= 1 || inSight(ModelId::FlyingFish) >= 3) && openSeaAhead(t.world);
 }
 
 Stop fight()
 {
     Stop stop{"DEFEND THE TRAIN", "The computer plays. It shoots monsters, flying fish and ink.", kGame, 7.0f, 3.4f};
     stop.act = SeaTrainRules::Act::Monsters;
-    stop.warmUp = 15.0f; // until there is a lot to do
+    stop.warmUp = 30.0f; // until there is a lot to do
     stop.ready = enemiesInSight;
     stop.warmUpLimit = 60.0f;
     stop.shots = {{0.0f, View::Gun}};

@@ -1104,6 +1104,7 @@ void App::startTour(int stop)
     m_titleAfterTour = m_playing;
     m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
+    m_dashing = false; // the key may still be down
     m_scene->audio.setMusic(Audio::Music::Calm);
     m_tour->start(stop);
 }

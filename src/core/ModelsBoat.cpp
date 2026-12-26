@@ -192,7 +192,7 @@ MeshData buoy()
     mesh.append(lathe({{2.25f, 0.8f}, {1.95f, 1.25f}, {0.0f, 1.45f}}, 18, kRed));
     // The frame, painted in stripes like the lighthouses.
     constexpr float kFoot = 1.2f, kHead = 5.4f;
-    const auto leg = [](float t) { return glm::vec3(glm::mix(1.25f, 0.5f, t), glm::mix(kFoot, kHead, t), glm::mix(1.25f, 0.5f, t)); };
+    const auto leg = [&](float t) { return glm::vec3(glm::mix(1.25f, 0.5f, t), glm::mix(kFoot, kHead, t), glm::mix(1.25f, 0.5f, t)); };
     constexpr int kStripes = 3;
     for (int side = 0; side < 4; ++side) {
         const glm::mat4 turn = place(glm::vec3(0.0f), {0.0f, 90.0f * static_cast<float>(side), 0.0f});

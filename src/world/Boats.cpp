@@ -32,6 +32,21 @@ glm::vec2 towards(float bearing)
     return {std::cos(bearing), std::sin(bearing)};
 }
 
+// One of the rays that share the full circle.
+float bearingOf(size_t ray, size_t count)
+{
+    return kTwoPi * static_cast<float>(ray) / static_cast<float>(count);
+}
+
+// Between the values of two such rays.
+template <size_t kRayCount>
+float valueAt(const std::array<float, kRayCount>& values, float bearing)
+{
+    const float at = (wrapAngle(bearing) / kTwoPi + 1.0f) * static_cast<float>(kRayCount);
+    const auto i = static_cast<size_t>(at);
+    return glm::mix(values[i % kRayCount], values[(i + 1) % kRayCount], at - std::floor(at));
+}
+
 glm::vec2 flat(const glm::vec3& p)
 {
     return {p.x, p.z};
@@ -123,7 +138,7 @@ void Boats::measureShores(const World& world, const HeightFn& ground)
     for (const IslandSite& site : world.sites) {
         Shore shore;
         for (size_t i = 0; i < kShoreRays; ++i) {
-            const glm::vec2 direction = towards(kTwoPi * static_cast<float>(i) / kShoreRays);
+            const glm::vec2 direction = towards(bearingOf(i, kShoreRays));
             float distance = 1.6f * site.params.radius;
             while (distance > 0.0f && ground(flat(site.position) + distance * direction) < kShallow)
                 distance -= 1.0f;
@@ -137,9 +152,7 @@ void Boats::measureShores(const World& world, const HeightFn& ground)
 float Boats::beyondShore(const IslandSite& site, const Shore& shore, const glm::vec2& p) const
 {
     const glm::vec2 way = p - flat(site.position);
-    const float at = (wrapAngle(std::atan2(way.y, way.x)) / kTwoPi + 1.0f) * kShoreRays;
-    const size_t i = static_cast<size_t>(at);
-    return glm::length(way) - glm::mix(shore[i % kShoreRays], shore[(i + 1) % kShoreRays], at - std::floor(at));
+    return glm::length(way) - valueAt(shore, std::atan2(way.y, way.x));
 }
 
 // In every direction from the middle of the sea, the course runs beyond the last thing that is in the way.
@@ -147,7 +160,7 @@ void Boats::plotCourse(const World& world)
 {
     std::array<glm::vec2, kRays> rays;
     for (size_t i = 0; i < kRays; ++i)
-        rays[i] = towards(kTwoPi * static_cast<float>(i) / kRays);
+        rays[i] = towards(bearingOf(i, kRays));
     m_course.fill(0.0f);
     // Nothing goes through this circle, as far as it lies inside the square.
     const auto keepOut = [&](const glm::vec2& center, float radius, float square) {
@@ -169,10 +182,10 @@ void Boats::plotCourse(const World& world)
     }
     for (size_t k = 0; k < world.sites.size(); ++k)
         for (size_t i = 0; i < kShoreRays; ++i)
-            keepOut(flat(world.sites[k].position) + m_shores[k][i] * towards(kTwoPi * static_cast<float>(i) / kShoreRays), kFromShore, kEverywhere);
+            keepOut(flat(world.sites[k].position) + m_shores[k][i] * towards(bearingOf(i, kShoreRays)), kFromShore, kEverywhere);
 
     // Like a rubber band: it never turns steeply towards the middle.
-    const float fall = std::exp(-0.9f * kTwoPi / kRays);
+    const float fall = std::exp(-0.9f * bearingOf(1, kRays));
     for (size_t i = 0; i < 2 * kRays; ++i)
         m_course[(i + 1) % kRays] = std::max(m_course[(i + 1) % kRays], fall * m_course[i % kRays]);
     for (size_t i = 2 * kRays; i > 0; --i)
@@ -211,11 +224,11 @@ void Boats::placeBuoys(const World& world)
         if (anchor.site >= world.sites.size())
             continue;
         const Shore& shore = m_shores[anchor.site];
-        const auto first = static_cast<int>(std::lround(wrapAngle(glm::radians(anchor.degrees)) / kTwoPi * kShoreRays));
+        const auto first = static_cast<int>(std::lround(glm::radians(anchor.degrees) / bearingOf(1, kShoreRays)));
         for (int step = 0; step < static_cast<int>(kShoreRays); ++step) {
             const int i = first + (step % 2 == 0 ? step / 2 : -(step + 1) / 2);
             const auto ray = static_cast<size_t>(i + 2 * static_cast<int>(kShoreRays)) % kShoreRays;
-            const glm::vec2 p = flat(world.sites[anchor.site].position) + (shore[ray] + kOffShore) * towards(kTwoPi * static_cast<float>(ray) / kShoreRays);
+            const glm::vec2 p = flat(world.sites[anchor.site].position) + (shore[ray] + kOffShore) * towards(bearingOf(ray, kShoreRays));
             if (isFree(p, anchor.site)) {
                 m_buoys.push_back({p});
                 break;
@@ -226,9 +239,7 @@ void Boats::placeBuoys(const World& world)
 
 float Boats::courseAt(float bearing) const
 {
-    const float at = (wrapAngle(bearing) / kTwoPi + 1.0f) * kRays;
-    const size_t i = static_cast<size_t>(at);
-    return glm::mix(m_course[i % kRays], m_course[(i + 1) % kRays], at - std::floor(at));
+    return valueAt(m_course, bearing);
 }
 
 // The bearing of the best place behind an island: the wind does not get there, and the way is not too long.
@@ -237,7 +248,7 @@ float Boats::shelterFor(const World& world, const Boat& boat) const
     float best = boat.bearing;
     float lowest = 1e9f;
     for (size_t i = 0; i < kRays; ++i) {
-        const float bearing = kTwoPi * static_cast<float>(i) / kRays;
+        const float bearing = bearingOf(i, kRays);
         const glm::vec2 p = m_course[i] * towards(bearing);
         float lee = 0.0f;
         for (const IslandSite& site : world.sites) {

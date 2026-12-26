@@ -44,6 +44,8 @@ GameInput aimBotInput(const SeaTrainRules& rules, const glm::vec3& eye, const st
         if (monster.alive() && monster.position.y > -6.0f)
             consider(monster.center(), 0.0f);
     }
+    for (const Bonuses::Item& bonus : rules.bonuses().items())
+        consider(bonus.center(), -1.2f);
     for (const SeaTrainRules::Treasure& treasure : rules.treasures()) {
         if (!treasure.onRails)
             consider(treasure.position + glm::vec3(0.0f, 2.0f, 0.0f), 1.0f);

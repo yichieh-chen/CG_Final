@@ -3,9 +3,13 @@
 #include "game/HudCanvas.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace hud;
 
@@ -43,6 +47,11 @@ constexpr const char* kControls[] = {
     "[MOUSE] aim and fire", "[W] [S] faster, slower", "[SHIFT] dash", "[SPACE] pause", "[1] [2] [3] views", "[F11] full screen",
 };
 
+Picture pictureOf(Bonuses::Kind kind)
+{
+    return kind == Bonuses::Kind::Repair ? Picture::Repair : kind == Bonuses::Kind::Spread ? Picture::Spread : Picture::Double;
+}
+
 // A slab in a thick frame with halftone dots at both ends.
 void drawStrip(const Canvas& c, float left, float right, float y, float h, ImU32 color, float frame, int columns)
 {
@@ -62,16 +71,17 @@ void drawStrip(const Canvas& c, float left, float right, float y, float h, ImU32
     }
 }
 
+constexpr float kActNameFolds = 1.3f; // seconds after the act has begun
+
 // The name of the act comes in as a strip across the picture and soon folds up into a label in the
 // corner. Below the label its goal can be read a little longer.
 void drawActName(const Canvas& c, SeaTrainRules::Act act, float time)
 {
     constexpr float kComes = 0.3f; // seconds
-    constexpr float kFolds = 1.3f;
     constexpr float kFoldTime = 0.35f;
     constexpr float kGoalTime = 7.0f;
     const float u = c.u;
-    const float folded = glm::smoothstep(kFolds, kFolds + kFoldTime, time);
+    const float folded = glm::smoothstep(kActNameFolds, kActNameFolds + kFoldTime, time);
     const auto change = [folded](float strip, float label) { return strip + folded * (label - strip); };
     char name[64];
     std::snprintf(name, sizeof(name), "ACT %d  %s", static_cast<int>(act) + 1, actName(act));
@@ -104,6 +114,118 @@ void drawActName(const Canvas& c, SeaTrainRules::Act act, float time)
     }
 }
 
+constexpr int kRankParts = 3; // score, accuracy, train
+constexpr float kStampAt = 1.5f; // seconds after the results have come up
+
+// One of the parts that the rank is made of: what was reached, and where each rank begins. The mark for the
+// wanted rank is golden, and the bar is teal when it has got there.
+void drawRankBar(const Canvas& c, const ImVec2& p, float width, const RoundResult& result, const DifficultySettings& settings,
+                 const RankMarks& wanted, int part, float grown)
+{
+    constexpr float kScoreForS = 0.8f; // share of the bar
+    constexpr const char* kNames[kRankParts] = {"SCORE", "ACCURACY", "TRAIN"};
+    const auto goal = static_cast<float>(settings.goal);
+    const float shares[kRankParts] = {kScoreForS * static_cast<float>(result.score) / goal, result.accuracy, result.train};
+    const auto markOf = [&](const RankMarks& marks) { return part == 0 ? kScoreForS * marks.score : part == 1 ? marks.accuracy : marks.train; };
+    const float u = c.u;
+    const float share = grown * shares[part];
+    const float y = p.y + 30.0f * u;
+    const float h = 20.0f * u;
+    c.text(p.x + 4.0f * u, p.y + 3.0f * u, 22.0f * u, kOrange, kNames[part]);
+    char value[32];
+    if (part == 0)
+        std::snprintf(value, sizeof(value), "%d", static_cast<int>(std::lround(grown * static_cast<float>(result.score))));
+    else
+        std::snprintf(value, sizeof(value), "%.0f %%", static_cast<double>(100.0f * share));
+    c.text(p.x + width, p.y - 1.0f * u, 28.0f * u, kPaper, value, Canvas::Align::Right);
+    c.bar(p.x, y, width, h, share, share >= markOf(wanted) ? kTeal : kOrange, 0);
+    for (const RankMarks& marks : kRanks) {
+        const float at = p.x + markOf(marks) * width;
+        const bool next = marks.rank == wanted.rank;
+        const float over = (next ? 5.0f : 0.0f) * u;
+        if (markOf(marks) <= 0.0f)
+            continue; // needs nothing
+        c.slab(at - 3.5f * u, y - over - 2.0f * u, 7.0f * u, h + 2.0f * over + 4.0f * u, kInk);
+        c.slab(at - 1.5f * u, y - over, 3.0f * u, h + 2.0f * over, next ? kGold : kPaper);
+        const char letter[2] = {marks.rank, '\0'};
+        const float size = (next ? 21.0f : 16.0f) * u;
+        c.text(at - 0.12f * h, y + h + 4.0f * u, size, next ? kGold : kPaper, letter, Canvas::Align::Center, next ? 1.0f : 0.7f);
+    }
+}
+
+// Points to something important that is out of the picture.
+struct Arrow {
+    enum class Urgency { Mend, Threat, FishAttack, InkComes, WeakSpot, FishLeap, Bonus, Monster, Dragon, Chest };
+    Urgency urgency;
+    glm::vec3 target;
+    float size;
+    ImU32 color;
+    const char* label = nullptr;
+    std::optional<Picture> picture = std::nullopt;
+};
+
+// On an ellipse that keeps clear of the callouts and the bar of the boss above, and of the hints below.
+ImVec2 arrowPlace(const Canvas& c, float angle)
+{
+    const float y = std::sin(angle);
+    return ImVec2((0.5f + 0.44f * std::cos(angle)) * c.width, (0.5f + (y > 0.0f ? 0.24f : 0.16f) * y) * c.height);
+}
+
+// To the nearest chest, as long as none can be seen: ten arrows would be noise.
+void addChestArrow(std::vector<Arrow>& arrows, const SeaTrainHud::State& state, const Canvas& c)
+{
+    const SeaTrainRules::Treasure* nearest = nullptr;
+    for (const SeaTrainRules::Treasure& t : state.rules.treasures()) {
+        if (t.onRails)
+            continue;
+        if (c.project(t.position).visible)
+            return;
+        if (!nearest || glm::distance(t.position, state.view.eye) < glm::distance(nearest->position, state.view.eye))
+            nearest = &t;
+    }
+    if (nearest)
+        arrows.push_back({Arrow::Urgency::Chest, nearest->position, 18.0f, kGold});
+}
+
+std::vector<Arrow> arrowsWanted(const SeaTrainHud::State& state, const Canvas& c)
+{
+    using Urgency = Arrow::Urgency;
+    const SeaTrainRules& rules = state.rules;
+    std::vector<Arrow> arrows;
+    if (rules.heart())
+        arrows.push_back({Urgency::Threat, *rules.heart(), 24.0f, kOrange, "HEART"});
+    else if (state.bossHint)
+        arrows.push_back({state.trackBroken ? Urgency::Mend : Urgency::WeakSpot, *state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT"});
+    else if (state.bossFocus)
+        arrows.push_back({Urgency::Dragon, *state.bossFocus, 24.0f, kOrange, "DRAGON"});
+    for (const SeaTrainRules::Projectile& ink : rules.ink())
+        arrows.push_back({Urgency::Threat, ink.motion.position, 16.0f, kRed});
+    for (const ballistics::Motion& threat : rules.threats())
+        arrows.push_back({Urgency::Threat, threat.position, 16.0f, kRed});
+    for (const FishSchool& school : rules.schools()) {
+        constexpr float kSoon = 3.0f; // seconds before the first of them leaves the water
+        constexpr float kLong = 1.8f; // and until the last one is over the top
+        if (!school.coming() || school.leapIn() > kSoon || school.leapIn() < -kLong)
+            continue;
+        const bool attack = school.attacking();
+        arrows.push_back({attack ? Urgency::FishAttack : Urgency::FishLeap, school.stage(), 18.0f, attack ? kRed : kTeal, nullptr, Picture::Fish});
+    }
+    for (const SeaTrainRules::Monster& monster : rules.monsters()) {
+        const bool angry = monster.state == SeaTrainRules::Monster::State::Telegraph;
+        if (monster.alive())
+            arrows.push_back({angry ? Urgency::InkComes : Urgency::Monster, monster.center(), 20.0f, kViolet, angry ? "!" : nullptr});
+    }
+    for (const Bonuses::Item& bonus : rules.bonuses().items()) {
+        const Picture picture = pictureOf(bonus.kind);
+        const bool passed = glm::dot(glm::vec3(rules.gunCar()[2]), bonus.position - glm::vec3(rules.gunCar()[3])) < 0.0f;
+        if ((!passed || rules.canPointAt(bonus.center())) && !bonus.blinksOff())
+            arrows.push_back({Urgency::Bonus, bonus.center(), 18.0f, colorOf(picture), nullptr, picture});
+    }
+    if (rules.act() == SeaTrainRules::Act::Treasure)
+        addChestArrow(arrows, state, c);
+    return arrows;
+}
+
 } // namespace
 
 SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty, float width, float height)
@@ -127,6 +249,7 @@ SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty
     drawArrows(c, state);
     drawPopups(c, state);
     drawStatus(c, state);
+    drawBonuses(c, state);
     if (state.paused)
         return drawPause(c);
     drawBanner(c, state);
@@ -146,6 +269,15 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
             continue;
         const float bob = 3.0f * c.u * std::sin(4.0f * state.time + static_cast<float>(treasure.id));
         c.arrow(ImVec2(p.position.x, p.position.y + bob), {0.0f, 1.0f}, 8.0f * c.u, treasure.onRails ? kTeal : kGold);
+    }
+    for (const Bonuses::Item& bonus : state.rules.bonuses().items()) {
+        const ScreenPoint p = c.project(bonus.position + glm::vec3(0.0f, 17.0f, 0.0f));
+        if (!p.visible || bonus.blinksOff())
+            continue;
+        const Picture picture = pictureOf(bonus.kind);
+        const float y = p.position.y + 4.0f * c.u * std::sin(5.0f * state.time);
+        c.arrow(ImVec2(p.position.x, y), {0.0f, 1.0f}, 9.0f * c.u, colorOf(picture));
+        c.badge(ImVec2(p.position.x, y - 27.0f * c.u), 16.0f * c.u, picture);
     }
     for (const SeaTrainRules::Monster& monster : state.rules.monsters()) {
         if (!monster.alive())
@@ -199,52 +331,45 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
 
 void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
 {
-    const auto point = [&](const glm::vec3& world, float size, ImU32 color, const char* label) {
-        const ScreenPoint p = c.project(world);
-        if (p.visible)
-            return;
-        // On an ellipse that keeps clear of the bars in the corners and of the hints below.
-        const float tall = p.direction.y > 0.0f ? 0.28f : 0.36f;
-        const ImVec2 at((0.5f + 0.44f * p.direction.x) * c.width, (0.5f + tall * p.direction.y) * c.height);
+    constexpr size_t kMost = 4; // more would be noise
+    std::vector<Arrow> arrows = arrowsWanted(state, c);
+    arrows.erase(std::remove_if(arrows.begin(), arrows.end(), [&](const Arrow& a) { return c.project(a.target).visible; }), arrows.end());
+    std::stable_sort(arrows.begin(), arrows.end(), [](const Arrow& a, const Arrow& b) { return a.urgency < b.urgency; });
+
+    std::vector<std::pair<ImVec2, ImU32>> placed;
+    for (const Arrow& arrow : arrows) {
+        if (placed.size() == kMost)
+            break;
+        const glm::vec2 d = c.project(arrow.target).direction;
+        const auto taken = [&](const ImVec2& p, bool sameColor) {
+            return std::any_of(placed.begin(), placed.end(), [&](const auto& other) {
+                return (!sameColor || other.second == arrow.color) && glm::length(glm::vec2(p.x - other.first.x, p.y - other.first.y)) < 82.0f * c.u;
+            });
+        };
+        const float angle = std::atan2(d.y, d.x);
+        ImVec2 at = arrowPlace(c, angle);
+        if (taken(at, true)) // one arrow is enough for a group
+            continue;
+        for (float shift = 0.15f; taken(at, false) && shift < 1.6f; shift = shift > 0.0f ? -shift : 0.15f - shift)
+            at = arrowPlace(c, angle + shift);
+        placed.emplace_back(at, arrow.color);
+
         const float beat = 1.0f + 0.12f * std::sin(10.0f * state.time);
-        c.arrow(at, p.direction, size * beat * c.u, color);
-        if (label)
-            c.text(at.x, at.y + (p.direction.y > 0.5f ? -58.0f : 28.0f) * c.u, 24.0f * c.u, color, label, Canvas::Align::Center);
-    };
-    const SeaTrainRules& rules = state.rules;
-    if (rules.act() == SeaTrainRules::Act::Treasure) {
-        // One arrow, to the nearest chest, is guidance; ten would be noise.
-        const SeaTrainRules::Treasure* nearest = nullptr;
-        for (const SeaTrainRules::Treasure& t : rules.treasures()) {
-            if (t.onRails)
-                continue;
-            if (c.project(t.position).visible)
-                return;
-            if (!nearest || glm::distance(t.position, state.view.eye) < glm::distance(nearest->position, state.view.eye))
-                nearest = &t;
+        c.arrow(at, d, arrow.size * beat * c.u, arrow.color);
+        if (arrow.picture) {
+            const float back = (arrow.size + 21.0f) * c.u;
+            c.badge(ImVec2(at.x - back * d.x, at.y - back * d.y), 20.0f * c.u, *arrow.picture, arrow.color);
         }
-        if (nearest)
-            point(nearest->position, 18.0f, kGold, nullptr);
+        if (arrow.label)
+            c.text(at.x, at.y + (d.y > 0.5f ? -58.0f : 28.0f) * c.u, 24.0f * c.u, arrow.color, arrow.label, Canvas::Align::Center);
     }
-    for (const SeaTrainRules::Monster& monster : rules.monsters()) {
-        if (monster.alive())
-            point(monster.center(), 20.0f, kViolet, monster.state == SeaTrainRules::Monster::State::Telegraph ? "!" : nullptr);
-    }
-    for (const SeaTrainRules::Projectile& ink : rules.ink())
-        point(ink.motion.position, 16.0f, kRed, nullptr);
-    for (const ballistics::Motion& threat : rules.threats())
-        point(threat.position, 16.0f, kRed, nullptr);
-    if (rules.heart())
-        point(*rules.heart(), 24.0f, kOrange, "HEART");
-    else if (state.bossHint)
-        point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT");
-    else if (state.bossFocus)
-        point(*state.bossFocus, 24.0f, kOrange, "DRAGON");
 }
 
 void SeaTrainHud::drawPopups(const Canvas& c, const State& state) const
 {
-    for (const Popup& popup : state.popups) {
+    std::vector<ImVec2> younger; // a number pushes the older ones at its place up
+    for (auto it = state.popups.rbegin(); it != state.popups.rend(); ++it) {
+        const Popup& popup = *it;
         const ScreenPoint p = c.project(popup.position);
         if (!p.visible)
             continue;
@@ -252,9 +377,16 @@ void SeaTrainHud::drawPopups(const Canvas& c, const State& state) const
         const bool large = popup.points >= 300;
         const std::string text = "+" + std::to_string(popup.points);
         const float size = (large ? 44.0f : 28.0f) * c.u;
-        const float rise = 60.0f * c.u * (1.0f - (1.0f - t) * (1.0f - t));
-        c.text(p.position.x, p.position.y - rise - size, size, large ? kGold : kPaper, text.c_str(), Canvas::Align::Center,
-               std::min((1.0f - t) * 3.0f, 1.0f));
+        float top = p.position.y - size - 60.0f * c.u * (1.0f - (1.0f - t) * (1.0f - t));
+        for (const ImVec2& other : younger)
+            if (std::abs(other.x - p.position.x) < 130.0f * c.u && std::abs(other.y - top) < 40.0f * c.u)
+                top = other.y - 40.0f * c.u;
+        younger.push_back(ImVec2(p.position.x, top));
+        const float alpha = std::min((1.0f - t) * 3.0f, 1.0f);
+        const ImU32 color = popup.doubled ? kPink : large ? kGold : kPaper;
+        const float width = c.text(p.position.x, top, size, color, text.c_str(), Canvas::Align::Center, alpha);
+        if (popup.doubled)
+            c.text(p.position.x + 0.5f * width + 5.0f * c.u, top + 0.28f * size, 0.66f * size, kPaper, "x2", Canvas::Align::Left, alpha);
     }
 }
 
@@ -265,9 +397,9 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
     char buffer[64];
 
     // Score and combo, top left.
-    c.text(30.0f * u, 18.0f * u, 20.0f * u, kOrange, "SCORE");
+    c.text(30.0f * u, 18.0f * u, 20.0f * u, rules.doubleScore() ? kPink : kOrange, rules.doubleScore() ? "SCORE COUNTS TWICE" : "SCORE");
     std::snprintf(buffer, sizeof(buffer), "%06d", rules.score());
-    c.text(28.0f * u, 38.0f * u, 46.0f * u, kPaper, buffer);
+    c.text(28.0f * u, 38.0f * u, 46.0f * u, rules.doubleScore() ? kPink : kPaper, buffer);
     if (rules.combo() > 1) {
         std::snprintf(buffer, sizeof(buffer), "x%d", rules.multiplier());
         const float w = c.text(30.0f * u, 94.0f * u, 40.0f * u, kGold, buffer);
@@ -306,6 +438,39 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
     drawSchools(c, rules);
 }
 
+// Over the bars of the train: what the gun or the score has at the moment, and for how long.
+void SeaTrainHud::drawBonuses(const Canvas& c, const State& state) const
+{
+    constexpr float kRadius = 25.0f;
+    const float u = c.u;
+    const auto slot = [&](int index) { return ImVec2((66.0f + 78.0f * static_cast<float>(index)) * u, c.height - 170.0f * u); };
+    const Catch* caught = state.caught && state.caught->age < kCatchFlight ? state.caught : nullptr;
+    int used = 0;
+    ImVec2 goal(180.0f * u, c.height - 88.0f * u); // the health
+    for (const Bonuses::Kind kind : {Bonuses::Kind::Spread, Bonuses::Kind::Double}) {
+        const float left = state.rules.bonuses().left(kind);
+        if (left <= 0.0f)
+            continue;
+        const ImVec2 p = slot(used++);
+        if (caught && caught->kind == kind) {
+            goal = p;
+            continue;
+        }
+        const Picture picture = pictureOf(kind);
+        const float hurry = left < 2.0f ? 0.08f * std::sin(18.0f * state.time) : 0.0f;
+        c.badge(p, kRadius * (1.0f + hurry) * u, picture);
+        c.timeRing(p, (kRadius + 8.0f) * u, left / Bonuses::duration(kind), colorOf(picture));
+    }
+    if (!caught)
+        return;
+    const float t = caught->age / kCatchFlight;
+    const float way = t * t * (3.0f - 2.0f * t);
+    const ScreenPoint from = c.project(caught->position);
+    const ImVec2 start = from.visible ? from.position : ImVec2(0.5f * c.width, 0.5f * c.height);
+    const ImVec2 at(glm::mix(start.x, goal.x, way), glm::mix(start.y, goal.y, way) - 90.0f * u * std::sin(3.14159f * way));
+    c.badge(at, kRadius * (1.7f - 0.7f * way) * u, pictureOf(caught->kind));
+}
+
 void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
 {
     const SeaTrainRules& rules = state.rules;
@@ -338,7 +503,7 @@ void SeaTrainHud::drawSchools(const Canvas& c, const SeaTrainRules& rules) const
 
 void SeaTrainHud::drawCallout(const Canvas& c, const State& state) const
 {
-    if (!state.callout || state.callout->age >= kCalloutLife || state.rules.ending())
+    if (!state.callout || state.callout->age >= kCalloutLife || state.rules.ending() || state.rules.actTime() < kActNameFolds)
         return;
     const Callout& callout = *state.callout;
     const float middle = 0.5f * c.width;
@@ -365,6 +530,16 @@ void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const
     }
     c.list->AddCircleFilled(p, 4.5f * u, kInk, 16);
     c.list->AddCircleFilled(p, 2.6f * u, color, 16);
+
+    // How wide the fan is.
+    if (state.rules.spreadShot()) {
+        const glm::vec3 side = glm::normalize(glm::cross(state.aimDirection, glm::vec3(0.0f, 1.0f, 0.0f)));
+        for (const float turn : {-SeaTrainRules::kFan, SeaTrainRules::kFan}) {
+            const ImVec2 q = c.project(state.view.eye + 100.0f * (state.aimDirection + turn * side)).position;
+            c.list->AddCircleFilled(q, 7.5f * u, kInk, 20);
+            c.list->AddCircleFilled(q, 5.0f * u, locked ? kRed : kBlue, 20);
+        }
+    }
 
     // The barrel turns more slowly than the mouse; the ring closes in when it has caught up.
     if (!state.rules.onTarget())
@@ -456,74 +631,78 @@ SeaTrainHud::Action SeaTrainHud::drawResults(const Canvas& c, const State& state
     const float middle = 0.5f * c.width;
     c.list->AddRectFilled(ImVec2(0, 0), ImVec2(c.width, c.height), IM_COL32(28, 12, 40, 120));
 
-    const float w = 720.0f * u;
-    const float h = 470.0f * u;
+    const float w = 830.0f * u;
+    const float h = 520.0f * u;
     const float x = middle - 0.5f * w;
-    const float y = 0.5f * (c.height - h);
+    const float y = 0.5f * (c.height - h) + 14.0f * u;
     c.slab(x + 12.0f * u, y + 14.0f * u, w, h, IM_COL32(28, 16, 36, 190));
     c.slab(x - 6.0f * u, y - 6.0f * u, w + 12.0f * u, h + 12.0f * u, kInk);
     c.slab(x, y, w, h, IM_COL32(92, 44, 108, 255));
     for (int row = 0; row < 12; ++row) {
         const float size = 7.0f * u * (1.0f - static_cast<float>(row) / 12.0f);
-        for (int column = 0; column < 48; ++column) {
+        for (int column = 0; column < 55; ++column) {
             const float dy = h - (static_cast<float>(row) + 0.7f) * 13.0f * u;
-            const float dx = (static_cast<float>(column) + (row % 2 ? 0.75f : 0.25f)) * w / 48.0f;
+            const float dx = (static_cast<float>(column) + (row % 2 ? 0.75f : 0.25f)) * w / 55.0f;
             c.list->AddCircleFilled(ImVec2(x + dx + kSlant * (0.5f * h - dy), y + dy), size, IM_COL32(28, 16, 36, 90), 10);
         }
     }
 
     const bool won = rules.outcome() == SeaTrainRules::Outcome::Won;
     const char* title = won ? "VICTORY!" : rules.outcome() == SeaTrainRules::Outcome::Lost ? "TRAIN LOST" : "IT GOT AWAY";
-    c.text(middle, y - 34.0f * u, 84.0f * u, won ? kGold : kOrange, title, Canvas::Align::Center);
+    c.text(middle, y - 48.0f * u, 84.0f * u, won ? kGold : kOrange, title, Canvas::Align::Center);
 
-    // Numbers count up, one line after the other.
+    // What counts for the rank, one bar after the other.
+    const RoundResult result = rules.result();
     const float t = rules.actTime();
-    const float left = x + 74.0f * u;
-    const float right = x + 420.0f * u;
-    const auto line = [&](int index, const char* label, const char* value) {
-        const float dy = y + (80.0f + 48.0f * static_cast<float>(index)) * u;
-        const float shift = -kSlant * (dy - y - 0.5f * h);
-        const float alpha = glm::clamp((t - 0.2f * static_cast<float>(index)) * 4.0f, 0.0f, 1.0f);
-        c.text(left + shift, dy, 26.0f * u, kOrange, label, Canvas::Align::Left, alpha);
-        c.text(right + shift, dy - 4.0f * u, 33.0f * u, kPaper, value, Canvas::Align::Right, alpha);
-    };
-    char buffer[64];
-    std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(static_cast<float>(rules.score()) * glm::clamp(t / 1.2f, 0.0f, 1.0f)));
-    line(0, "SCORE", buffer);
-    std::snprintf(buffer, sizeof(buffer), "%.0f %%", static_cast<double>(100.0f * rules.accuracy()));
-    line(1, "ACCURACY", buffer);
-    std::snprintf(buffer, sizeof(buffer), "%d", rules.treasuresTaken());
-    line(2, "TREASURE", buffer);
-    std::snprintf(buffer, sizeof(buffer), "%d / %d", rules.monstersBeaten(), SeaTrainRules::kMonsters);
-    line(3, "MONSTERS", buffer);
-    std::snprintf(buffer, sizeof(buffer), "%d / %d", rules.fishShot(), SeaTrainRules::kFish);
-    line(4, "FLYING FISH", buffer);
-    const int best = state.best ? state.best->of(rules.difficulty()) : 0;
-    const std::string label = state.newBest ? "NEW BEST!" : std::string("BEST ON ") + rules.settings().name;
-    line(5, label.c_str(), best > 0 ? std::to_string(best).c_str() : "NONE");
+    const char rank = rules.rank();
+    const float left = x + 64.0f * u;
+    const auto lean = [&](float at) { return -kSlant * (at - y - 0.5f * h); }; // of the panel
+    char buffer[128];
+    for (int part = 0; part < kRankParts; ++part) {
+        const float at = y + (54.0f + 76.0f * static_cast<float>(part)) * u;
+        const float grown = glm::smoothstep(0.0f, 0.8f, t - 0.25f * static_cast<float>(part));
+        drawRankBar(c, ImVec2(left + lean(at), at), 484.0f * u, result, rules.settings(), rankAfter(rank), part, grown);
+    }
 
-    // The rank lands like a stamp.
-    if (t > 1.2f) {
-        const float drop = 1.0f + 1.2f * std::max(1.0f - (t - 1.2f) / 0.18f, 0.0f);
-        const char letter[2] = {rules.rank(), '\0'};
-        const ImVec2 center(x + 570.0f * u, y + 190.0f * u);
+    // The rank lands like a stamp, and the line below it says how to get a better one.
+    if (t > kStampAt) {
+        const float drop = 1.0f + 1.2f * std::max(1.0f - (t - kStampAt) / 0.18f, 0.0f);
+        const char letter[2] = {rank, '\0'};
+        const ImVec2 center(x + 702.0f * u, y + 164.0f * u);
         c.list->AddCircleFilled(center, 98.0f * u * drop, kInk, 48);
         c.list->AddCircleFilled(center, 90.0f * u * drop, kRed, 48);
         c.list->AddCircle(center, 80.0f * u * drop, kPaper, 48, 3.0f * u);
         c.text(center.x, center.y - 74.0f * u * drop, 136.0f * u * drop, kGold, letter, Canvas::Align::Center);
-        c.text(center.x - 10.0f * u, center.y + 104.0f * u, 28.0f * u, kPaper, "RANK", Canvas::Align::Center);
+        const float line = y + 290.0f * u;
+        c.text(left + lean(line), line, 27.0f * u, kGold, wayToNextRank(result, rules.settings()).c_str(), Canvas::Align::Left, (t - kStampAt - 0.2f) * 4.0f);
     }
 
-    const ImVec2 size(208.0f * u, 56.0f * u);
-    const float by = y + h - 88.0f * u;
-    const float bx = middle - 1.5f * size.x - 16.0f * u - kSlant * 170.0f * u; // the panel leans to the left there
-    const float step = size.x + 16.0f * u;
+    // The rest in small print.
+    const float facts = glm::clamp((t - 0.8f) * 4.0f, 0.0f, 1.0f);
+    const float first = y + 344.0f * u;
+    std::snprintf(buffer, sizeof(buffer), "TREASURE %d     MONSTERS %d / %d     FISH %d / %d     BONUSES %d / %d", rules.treasuresTaken(), rules.monstersBeaten(),
+                  SeaTrainRules::kMonsters, rules.fishShot(), SeaTrainRules::kFish, rules.bonusesTaken(), rules.bonusesSeen());
+    c.text(left + lean(first), first, 21.0f * u, kPaper, buffer, Canvas::Align::Left, facts);
+    const int best = state.best ? state.best->of(rules.difficulty()) : 0;
+    const float second = first + 32.0f * u;
+    if (state.newBest)
+        std::snprintf(buffer, sizeof(buffer), "NEW BEST ON %s!", rules.settings().name);
+    else if (best > 0)
+        std::snprintf(buffer, sizeof(buffer), "BEST ON %s  %d", rules.settings().name, best);
+    else
+        std::snprintf(buffer, sizeof(buffer), "NO SCORE ON %s YET", rules.settings().name);
+    c.text(left + lean(second), second, 21.0f * u, state.newBest ? kGold : kPaper, buffer, Canvas::Align::Left, facts);
+
+    const ImVec2 size(226.0f * u, 56.0f * u);
+    const float by = y + h - 82.0f * u;
+    const float step = size.x + 18.0f * u;
+    const float bx = middle - 0.5f * size.x - step + lean(by + 0.5f * size.y);
     Action action = Action::None;
-    if (hudButton("PLAY AGAIN (R)", ImVec2(bx, by), size, 21.0f * u, kGold) || ImGui::IsKeyPressed(ImGuiKey_R, false))
+    if (hudButton("PLAY AGAIN (R)", ImVec2(bx, by), size, 22.0f * u, kGold) || ImGui::IsKeyPressed(ImGuiKey_R, false))
         action = Action::Restart;
-    if (hudButton("TITLE (Esc)", ImVec2(bx + step, by), size, 21.0f * u, kTeal))
+    if (hudButton("TITLE (Esc)", ImVec2(bx + step, by), size, 22.0f * u, kTeal))
         action = Action::Title;
-    if (hudButton("EDIT TRACK (Tab)", ImVec2(bx + 2.0f * step, by), size, 21.0f * u, kTeal))
+    if (hudButton("EDIT TRACK (Tab)", ImVec2(bx + 2.0f * step, by), size, 22.0f * u, kTeal))
         action = Action::Leave;
     return action;
 }

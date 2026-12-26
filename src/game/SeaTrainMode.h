@@ -82,6 +82,7 @@ private:
 
     std::vector<SeaTrainHud::Popup> m_popups;
     SeaTrainHud::Callout m_callout;
+    SeaTrainHud::Catch m_catch;
     float m_hitMarker = 0.0f;
     float m_damageFlash = 0.0f;
     float m_time = 0.0f;

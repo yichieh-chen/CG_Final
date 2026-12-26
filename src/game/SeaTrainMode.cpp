@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/BonusView.h"
 #include "game/FishView.h"
 #include "game/HintPlate.h"
 #include "game/HudCanvas.h"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 namespace {
@@ -25,6 +27,22 @@ constexpr glm::vec3 kCaseColor{0.95f, 0.55f, 0.12f};
 constexpr float kBossRadius = 13.0f;
 constexpr float kWeakSpotRadius = 7.0f;
 constexpr glm::vec3 kTitleTarget{0.0f, 26.0f, 0.0f};
+
+SeaTrainHud::Callout bonusCallout(Bonuses::Kind kind)
+{
+    char detail[64];
+    switch (kind) {
+    case Bonuses::Kind::Repair:
+        return {"REPAIR KIT!", "The train gets a quarter of its health back", true, 0.0f};
+    case Bonuses::Kind::Spread:
+        std::snprintf(detail, sizeof(detail), "Three bullets at once for %.0f seconds", static_cast<double>(Bonuses::kSpreadTime));
+        return {"SPREAD SHOT!", detail, true, 0.0f};
+    case Bonuses::Kind::Double:
+        break;
+    }
+    std::snprintf(detail, sizeof(detail), "Every point counts twice for %.0f seconds", static_cast<double>(Bonuses::kDoubleTime));
+    return {"DOUBLE SCORE!", detail, true, 0.0f};
+}
 
 } // namespace
 
@@ -112,6 +130,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
     m_popups.clear();
     m_callout = {};
+    m_catch = {};
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
@@ -218,6 +237,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const SeaTrainHud::Popup& p) { return p.age >= SeaTrainHud::kPopupLife; }), m_popups.end());
 
     m_callout.age += dt;
+    m_catch.age += dt;
     playEvents(context);
     updateHints(context.settings, input, dt);
     emitTrails(context);
@@ -303,10 +323,11 @@ void SeaTrainMode::popup(const glm::vec3& position, int points)
         if (p.age < 0.6f && glm::distance(p.position, position) < 14.0f) {
             p.points += points;
             p.age = std::min(p.age, 0.15f);
+            p.doubled = m_rules.doubleScore();
             return;
         }
     }
-    m_popups.push_back({position, points, 0.0f});
+    m_popups.push_back({position, points, 0.0f, m_rules.doubleScore()});
 }
 
 void SeaTrainMode::playEvents(GameContext& context)
@@ -353,7 +374,7 @@ void SeaTrainMode::playEvents(GameContext& context)
             particles.shatter(Turret::pivot(m_rules.gunCar()) + glm::vec3(0.0f, 0.6f, 0.0f), 0.5f, 1, kCaseColor, 0.3f); // the empty case
             if (m_shots % 4 == 0)
                 particles.steamPuff(p + 0.5f * event.direction, 7.0f * event.direction, 0.45f);
-            audio.playAt(Sound::Gunshot, p, 0.7f);
+            audio.playAt(m_rules.spreadShot() ? Sound::FanShot : Sound::Gunshot, p, 0.7f);
             break;
         case Type::ShellSplash:
             ripple(p, 2.2f, -1.6f);
@@ -438,6 +459,20 @@ void SeaTrainMode::playEvents(GameContext& context)
         case Type::SchoolBeaten:
             m_callout = {"WHOLE SCHOOL!", "+" + std::to_string(event.points), true, 0.0f};
             audio.play(Sound::PowerUp);
+            break;
+        case Type::BonusCame:
+            bonusview::appear(context, event.bonus, p);
+            if (m_rules.bonusesSeen() == 1)
+                m_callout = {"BONUS!", "Shoot it before it sinks", false, 0.0f};
+            break;
+        case Type::BonusTaken:
+            bonusview::burst(context, event.bonus, p);
+            m_callout = bonusCallout(event.bonus);
+            m_catch = {event.bonus, p, 0.0f};
+            m_hitMarker = 1.0f;
+            break;
+        case Type::BonusGone:
+            bonusview::sink(context, p);
             break;
         case Type::Dash:
             audio.play(Sound::Whistle, 0.8f);
@@ -537,17 +572,24 @@ void SeaTrainMode::addProps(World& world) const
     };
     const float flash = m_rules.turret().recoil();
     if (flash > 0.35f) {
-        const float size = flash * (0.8f + 0.35f * std::sin(2.4f * static_cast<float>(m_shots)));
+        const bool fan = m_rules.spreadShot();
+        const glm::vec4 hot = fan ? glm::vec4(1.0f, 2.2f, 3.4f, 1.0f) : glm::vec4(3.0f, 2.2f, 1.0f, 1.0f);
+        const glm::vec4 warm = fan ? glm::vec4(0.3f, 0.9f, 3.0f, 1.0f) : glm::vec4(2.4f, 1.2f, 0.3f, 1.0f);
+        const float size = flash * (0.8f + 0.35f * std::sin(2.4f * static_cast<float>(m_shots))) * (fan ? 1.35f : 1.0f);
         const glm::mat4 muzzle = pointAlong(m_rules.turret().muzzle(m_rules.gunCar()), m_rules.turret().direction(m_rules.gunCar()));
         const glm::mat4 star = glm::rotate(muzzle, 1.3f * static_cast<float>(m_shots), glm::vec3(0.0f, 0.0f, 1.0f));
-        add(ModelId::Marker, glm::scale(glm::translate(star, {0.0f, 0.0f, 1.0f}), size * glm::vec3(0.6f, 0.6f, 2.0f)), glm::vec4(3.0f, 2.2f, 1.0f, 1.0f)).emissive = true;
-        add(ModelId::Marker, glm::scale(star, size * glm::vec3(1.7f, 0.3f, 0.35f)), glm::vec4(2.4f, 1.2f, 0.3f, 1.0f)).emissive = true;
-        add(ModelId::Marker, glm::scale(star, size * glm::vec3(0.3f, 1.7f, 0.35f)), glm::vec4(2.4f, 1.2f, 0.3f, 1.0f)).emissive = true;
+        for (const float turn : {0.0f, -0.55f, 0.55f}) { // one tongue for each bullet
+            if (fan || turn == 0.0f)
+                add(ModelId::Marker, glm::scale(glm::translate(glm::rotate(muzzle, turn, up), {0.0f, 0.0f, 1.0f}), size * glm::vec3(0.6f, 0.6f, 2.0f)), hot).emissive = true;
+        }
+        add(ModelId::Marker, glm::scale(star, size * glm::vec3(1.7f, 0.3f, 0.35f)), warm).emissive = true;
+        add(ModelId::Marker, glm::scale(star, size * glm::vec3(0.3f, 1.7f, 0.35f)), warm).emissive = true;
     }
 
-    for (const SeaTrainRules::Projectile& shell : m_rules.shells()) {
+    for (const SeaTrainRules::Shell& shell : m_rules.shells()) {
         const glm::mat4 m = pointAlong(shell.motion.position, glm::normalize(shell.motion.velocity));
-        add(ModelId::Bullet, glm::scale(m, {1.5f, 1.5f, 1.8f}), glm::vec4(2.2f * kTracerColor, 1.0f)).emissive = true;
+        const glm::vec3 color = shell.fan ? 2.4f * bonusview::colorOf(Bonuses::Kind::Spread) : 2.2f * kTracerColor;
+        add(ModelId::Bullet, glm::scale(m, {1.5f, 1.5f, 1.8f}), glm::vec4(color, 1.0f)).emissive = true;
     }
     world.ink.clear();
     for (const SeaTrainRules::Projectile& drop : m_rules.ink())
@@ -568,6 +610,9 @@ void SeaTrainMode::addProps(World& world) const
         }
         add(ModelId::Treasure, glm::scale(m, glm::vec3(std::max(grow, 0.01f))));
     }
+
+    bonusview::addProps(world, m_rules.bonuses(), Turret::pivot(m_rules.gunCar()));
+    bonusview::addCatch(world, m_catch.kind, m_catch.position, m_catch.age);
 
     for (const FishSchool& school : m_rules.schools())
         fishview::addProps(world, school);
@@ -611,6 +656,7 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
     state.damageFlash = m_damageFlash;
     state.time = m_time;
     state.callout = &m_callout;
+    state.caught = &m_catch;
     state.endingTime = m_endingTime;
     state.best = &m_best;
     state.newBest = m_newBest;

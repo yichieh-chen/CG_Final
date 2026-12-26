@@ -226,6 +226,7 @@ glm::mat4 fishWingPose(float side, float raise, float fold);
 MeshData repairKit();
 MeshData spreadShot();
 MeshData doubleScore();
+MeshData bonusRing();                              // white hoop around them: radius 1, faces +Z
 MeshData bullet();                                 // white tracer, flies along +Z
 
 } // namespace models

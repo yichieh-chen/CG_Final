@@ -10,14 +10,14 @@ class ParticleSystem;
 
 struct ShowcaseSettings {
     bool visible = false;
-    int creature = 0;            // 0 = sea monster, 1 = boss head, 2 = flying fish
+    int creature = 0;            // 0 = sea monster, 1 = boss head, 2 = flying fish, 3 = the bonuses
     bool compareLevels = false;  // all four subdivision levels side by side
     bool wireframe = false;
     float dissolve = 0.0f;       // 0 = intact, 1 = gone
 };
 
-// Creatures of the game on stone stands in the sea, so that their subdivision, the pixel shatter
-// and the beating wings of the flying fish can be shown in the editor.
+// Creatures and bonuses of the game on stone stands in the sea, so that the subdivision, the pixel
+// shatter and the beating wings of the flying fish can be shown in the editor.
 class Showcase {
 public:
     static constexpr int kLevels = 4; // 0..3
@@ -36,7 +36,7 @@ public:
 
     struct Tag {
         glm::vec3 position; // above the creature
-        std::string text;   // level and number of triangles
+        std::string text;   // name or level, and number of triangles
     };
     std::vector<Tag> tags(int level) const;
     float halfWidth() const; // of the whole exhibition
@@ -44,22 +44,25 @@ public:
 private:
     struct Exhibit {
         glm::vec3 stand;
-        int level;
+        int level; // or which bonus
     };
     struct CreatureMesh {
         Mesh surface;
         Mesh edges; // the same shape in white, for the wireframe
     };
     bool isFish() const { return settings.creature == 2; }
+    bool isBonus() const { return settings.creature == 3; }
+    int standCount() const;
     std::vector<Exhibit> exhibits(int level) const;
     const CreatureMesh& load(int level);
     void addFish(RenderList& items, const glm::mat4& stand);
     void add(RenderList& items, const CreatureMesh& mesh, const glm::mat4& model) const;
 
     std::array<std::array<CreatureMesh, kLevels>, 2> m_creatures;
+    std::array<CreatureMesh, 3> m_bonuses;
     CreatureMesh m_fish;
     CreatureMesh m_fishWing;
     Mesh m_stand;
-    float m_time = 0.0f;         // for the wings
+    float m_time = 0.0f;         // for the wings and the turning bonuses
     float m_shatterTime = -1.0f; // negative = not running
 };

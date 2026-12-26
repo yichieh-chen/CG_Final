@@ -18,6 +18,13 @@ public:
         glm::vec3 position{0.0f};
         int points = 0;
         float age = 0.0f;
+        bool doubled = false; // by the bonus
+    };
+    // A bonus that has just been shot: its picture flies from there to the display of the train.
+    struct Catch {
+        Bonuses::Kind kind = Bonuses::Kind::Repair;
+        glm::vec3 position{0.0f};
+        float age = 1e3f; // seconds
     };
     // Something that has just happened, in large letters.
     struct Callout {
@@ -42,6 +49,7 @@ public:
         float damageFlash = 0.0f; // 1 right after damage
         float time = 0.0f;
         const Callout* callout = nullptr;
+        const Catch* caught = nullptr;
         float endingTime = 0.0f; // since the round has been decided
         const BestScores* best = nullptr;
         bool newBest = false;
@@ -53,6 +61,7 @@ public:
 
     static constexpr float kPopupLife = 1.2f;
     static constexpr float kCalloutLife = 2.6f;
+    static constexpr float kCatchFlight = 0.65f; // seconds until the picture has arrived
 
     // difficulty is the choice on the title, which the player changes there.
     Action draw(const State& state, Difficulty& difficulty, float width, float height);
@@ -64,6 +73,7 @@ private:
     void drawArrows(const Canvas& c, const State& state) const;
     void drawPopups(const Canvas& c, const State& state) const;
     void drawStatus(const Canvas& c, const State& state) const;
+    void drawBonuses(const Canvas& c, const State& state) const;
     void drawBanner(const Canvas& c, const State& state) const;
     void drawSchools(const Canvas& c, const SeaTrainRules& rules) const;
     void drawCallout(const Canvas& c, const State& state) const;

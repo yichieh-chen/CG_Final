@@ -187,6 +187,7 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
     constexpr float kFastest = 55.0f;
     constexpr float kOutOfSight = 1.5f; // cost of something that the gun cannot reach
     constexpr float kReach = 2.0f;      // the gun cannot point steeply down
+    constexpr float kUnderTrack = 4.0f; // cost of a leap through the supports
     const bool deep = hidden();
     const float dive = deep ? 0.0f : std::max(m_rowBegins + kLeapTime - m_age, 0.0f); // the leader's
     const float shortest = deep ? kApproachTime : kSwimTime;
@@ -197,6 +198,10 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
     std::array<Glimpse, kMoments + 4> guns;
     for (size_t i = 0; i < guns.size(); ++i)
         guns[i] = gunIn(world, dive + shortest + 0.3f + kLater * static_cast<float>(i));
+
+    std::vector<glm::vec2> rails; // the track seen from above
+    for (float s = 0.0f; s < world.track.length(); s += 6.0f)
+        rails.push_back(flat(world.track.frameAt(s).position));
 
     std::vector<std::pair<Plan, size_t>> tries;
     tries.reserve(kMoments * kTries);
@@ -245,6 +250,11 @@ FishSchool::Plan FishSchool::findPlan(const World& world, const Terrain& terrain
         if (!open)
             continue;
         Plan plan = attempt;
+        const auto close = [&](const glm::vec2& rail) {
+            const glm::vec2 from = rail - way.to;
+            return glm::distance(from, glm::clamp(glm::dot(from, direction), -26.0f, 38.0f) * direction) < 7.0f;
+        };
+        plan.cost += std::any_of(rails.begin(), rails.end(), close) ? kUnderTrack : 0.0f;
         const float height = leapHeight(guns[m + 2].gun.y);
         for (const float share : {0.35f, 0.7f}) {
             const glm::vec3 target = level(way.to + kToMiddle * direction, share * height);

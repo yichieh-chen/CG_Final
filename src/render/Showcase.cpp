@@ -13,11 +13,12 @@ namespace {
 constexpr float kStandTop = 1.8f;
 constexpr float kSpacing = 20.0f;
 // The game models float; this puts their lowest point on the stand.
-constexpr float kScale[] = {1.0f, 0.42f, 4.0f};
-constexpr float kLift[] = {3.7f, 4.2f, 8.0f};
-constexpr float kTop[] = {12.5f, 17.0f, 7.0f}; // above the lifted origin
-constexpr float kMiddle[] = {7.5f, 10.2f, 8.0f}; // above the stand
-const glm::vec3 kChipColor[] = {{0.27f, 0.08f, 0.55f}, {0.45f, 0.08f, 0.30f}, {0.95f, 0.16f, 0.09f}};
+constexpr float kScale[] = {1.0f, 0.42f, 4.0f, 2.2f};
+constexpr float kLift[] = {3.7f, 4.2f, 8.0f, 2.0f};
+constexpr float kTop[] = {12.5f, 17.0f, 7.0f, 11.0f}; // above the lifted origin
+constexpr float kMiddle[] = {7.5f, 10.2f, 8.0f, 7.5f}; // above the stand
+const glm::vec3 kChipColor[] = {{0.27f, 0.08f, 0.55f}, {0.45f, 0.08f, 0.30f}, {0.95f, 0.16f, 0.09f}, {1.0f, 0.82f, 0.35f}};
+const char* const kBonusName[] = {"Repair kit", "Spread shot", "Double score"};
 
 // The same speed as in the game, then a pause and the way back.
 constexpr float kBreakTime = 1.2f;
@@ -44,23 +45,35 @@ const Showcase::CreatureMesh& Showcase::load(int level)
         }
         return m_fish;
     }
+    if (isBonus()) {
+        CreatureMesh& mesh = m_bonuses[static_cast<size_t>(level)];
+        return mesh.surface.empty() ? make(mesh, level == 0 ? models::repairKit() : level == 1 ? models::spreadShot() : models::doubleScore()) : mesh;
+    }
     CreatureMesh& mesh = m_creatures[static_cast<size_t>(settings.creature)][static_cast<size_t>(level)];
     return mesh.surface.empty() ? make(mesh, settings.creature == 0 ? models::seaMonster(level) : models::bossHead(level)) : mesh;
 }
 
+int Showcase::standCount() const
+{
+    if (isBonus())
+        return static_cast<int>(m_bonuses.size());
+    return settings.compareLevels && !isFish() ? kLevels : 1; // the body of a fish is not subdivided
+}
+
 std::vector<Showcase::Exhibit> Showcase::exhibits(int level) const
 {
-    if (!settings.compareLevels || isFish()) // its body is not subdivided
+    const int count = standCount();
+    if (count == 1)
         return {{kCenter, level}};
     std::vector<Exhibit> row;
-    for (int i = 0; i < kLevels; ++i)
-        row.push_back({kCenter + glm::vec3(kSpacing * (static_cast<float>(i) - 0.5f * static_cast<float>(kLevels - 1)), 0.0f, 0.0f), i});
+    for (int i = 0; i < count; ++i)
+        row.push_back({kCenter + glm::vec3(kSpacing * (static_cast<float>(i) - 0.5f * static_cast<float>(count - 1)), 0.0f, 0.0f), i});
     return row;
 }
 
 float Showcase::halfWidth() const
 {
-    return (settings.compareLevels && !isFish() ? 0.5f * kSpacing * static_cast<float>(kLevels - 1) : 0.0f) + 9.0f;
+    return 0.5f * kSpacing * static_cast<float>(standCount() - 1) + 9.0f;
 }
 
 void Showcase::update(float dt, ParticleSystem& particles)
@@ -130,7 +143,9 @@ void Showcase::append(RenderList& items, int level)
         item.material = Material::Rock;
         items.push_back(item);
 
-        const glm::mat4 lifted = glm::translate(item.model, glm::vec3(0.0f, kStandTop + kLift[creature], 0.0f));
+        glm::mat4 lifted = glm::translate(item.model, glm::vec3(0.0f, kStandTop + kLift[creature], 0.0f));
+        if (isBonus())
+            lifted = glm::rotate(lifted, 0.7f * std::sin(0.8f * m_time), glm::vec3(0.0f, 1.0f, 0.0f));
         if (isFish())
             addFish(items, lifted);
         else
@@ -145,10 +160,13 @@ std::vector<Showcase::Tag> Showcase::tags(int level) const
         return list;
     const size_t creature = static_cast<size_t>(settings.creature);
     for (const Exhibit& exhibit : exhibits(level)) {
-        const int triangles = isFish() ? m_fish.surface.triangleCount() + 2 * m_fishWing.surface.triangleCount()
-                                       : m_creatures[creature][static_cast<size_t>(exhibit.level)].surface.triangleCount();
+        const size_t index = static_cast<size_t>(exhibit.level);
+        const int triangles = isFish()    ? m_fish.surface.triangleCount() + 2 * m_fishWing.surface.triangleCount()
+                              : isBonus() ? m_bonuses[index].surface.triangleCount()
+                                          : m_creatures[creature][index].surface.triangleCount();
+        const std::string name = isFish() ? "Flying fish" : isBonus() ? kBonusName[index] : "Level " + std::to_string(exhibit.level);
         list.push_back({exhibit.stand + glm::vec3(0.0f, kStandTop + kLift[creature] + kTop[creature] + 2.0f, 0.0f),
-                        (isFish() ? "Flying fish" : "Level " + std::to_string(exhibit.level)) + "\n" + std::to_string(triangles) + " triangles"});
+                        name + "\n" + std::to_string(triangles) + " triangles"});
     }
     return list;
 }

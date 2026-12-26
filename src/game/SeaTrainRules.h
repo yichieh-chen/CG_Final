@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/Rng.h"
+#include "game/Bonuses.h"
 #include "game/Difficulty.h"
 #include "game/FlyingFish.h"
 #include "game/GameMode.h"
+#include "game/Rank.h"
 #include "game/Terrain.h"
 #include "game/Turret.h"
 #include "game/Waves.h"
@@ -21,7 +23,7 @@
 class SeaTrainRules {
 public:
     enum class Act { Treasure, Monsters, Boss, Results };
-    enum class Outcome { Won, Escaped, Lost }; // Escaped: the boss outlasted the round
+    using Outcome = RoundOutcome;
 
     static constexpr int kActs = 3;
     static constexpr int kSeaTreasures = 10;
@@ -32,6 +34,7 @@ public:
     static constexpr float kInkRadius = 1.9f;    // of the core, which must reach a car
     static constexpr float kInkHitRadius = 3.8f; // for bullets; the drops around the core go this far
     static constexpr float kMonsterRadius = 8.0f;
+    static constexpr float kFan = 0.07f; // radians between two bullets of the spread shot
 
     struct Monster {
         enum class State { Rising, Swimming, Telegraph, Dying, Leaving };
@@ -62,17 +65,22 @@ public:
         ballistics::Motion motion;
         float age = 0.0f;
     };
+    struct Shell : Projectile {
+        size_t shot = 0; // counted from the start of the round; the bullets of a fan are one shot
+        bool fan = false;
+    };
 
     struct Event {
         enum class Type {
             ActStarted, Shot, ShellSplash, ShellExploded, TreasureTaken, MonsterRose, MonsterHit, MonsterBeaten,
             InkThrown, InkShot, InkSplash, TrainHit, SchoolCame, FishLeapt, FishDived, FishShot, FishHitTrain, SchoolBeaten,
-            Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
+            BonusCame, BonusTaken, BonusGone, Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
         };
         Type type;
         glm::vec3 position{0.0f};
         glm::vec3 direction{0.0f};
         int points = 0; // awarded, with the combo already applied
+        Bonuses::Kind bonus = Bonuses::Kind::Repair;
     };
 
     // What the rules must know about the boss, which lives in its own class.
@@ -109,7 +117,8 @@ public:
     bool ending() const { return m_endingIn > 0.0f; }
     Outcome outcome() const { return m_outcome; }
     int score() const { return m_score; }
-    char rank() const;
+    RoundResult result() const { return {m_score, accuracy(), m_health, m_outcome}; }
+    char rank() const { return rankOf(result(), settings()); }
     float health() const { return m_health; }         // 0..1
     float energy() const { return m_energy; }         // 0..1
     bool dashing() const { return m_dashing; }
@@ -117,19 +126,24 @@ public:
     int multiplier() const { return 1 + std::min(m_combo / 15, 4); }
     float comboTime() const;                          // 0..1 until the combo ends
     float accuracy() const;                           // 0..1
+    bool spreadShot() const { return m_bonuses.left(Bonuses::Kind::Spread) > 0.0f; }
+    bool doubleScore() const { return m_bonuses.left(Bonuses::Kind::Double) > 0.0f; }
     int treasuresTaken() const { return m_treasuresTaken; }
     int seaTreasuresLeft() const;                     // still floating or still to come
     int monstersBeaten() const { return m_monstersBeaten; }
     int fishShot() const { return m_fishShot; }
+    int bonusesTaken() const { return m_bonusesTaken; }
+    int bonusesSeen() const { return m_bonusesSeen; }
 
     const std::vector<Monster>& monsters() const { return m_monsters; }
     const std::vector<Treasure>& treasures() const { return m_treasures; }
-    const std::vector<Projectile>& shells() const { return m_shells; }
+    const std::vector<Shell>& shells() const { return m_shells; }
     const std::vector<Projectile>& ink() const { return m_ink; }
     const std::vector<ballistics::Motion>& threats() const { return m_threats; } // of the boss, as of the last step
     const std::optional<glm::vec3>& heart() const { return m_heart; }            // the same
     float heldFor() const { return m_heldFor; }
     const std::vector<FishSchool>& schools() const { return m_schools; }
+    const Bonuses& bonuses() const { return m_bonuses; }
     std::vector<Event> takeEvents();                  // everything since the last call
 
     const Turret& turret() const { return m_turret; }
@@ -159,6 +173,7 @@ private:
     void updateMonsters(const World& world, const WaterSettings& water, float dt);
     void updateFish(const World& world, const WaterSettings& water, float dt);
     void updateInk(float dt);
+    void updateBonuses(const World& world, const WaterSettings& water, const BossLink& boss, float dt);
     void updateAct(const World& world, const BossLink& boss, float dt);
 
     void beginAct(Act act);
@@ -169,9 +184,13 @@ private:
     bool addMonster(const World& world);
     void hitMonster(Monster& monster, const glm::vec3& shellVelocity);
     bool shootFish(const glm::vec3& from, const glm::vec3& to);
+    void countHit(const Shell& shell);
     void throwInk(const World& world, Monster& monster);
-    std::optional<glm::vec3> findSeaSpot(const World& world, float nearest, float farthest);
+    std::optional<glm::vec3> findSeaSpot(const World& world, float nearest, float farthest, float farthestAhead = 140.0f);
     void addRailTreasure(const World& world);
+    int secondsInReach(const World& world, const glm::vec3& target) const;
+    bool leaveBonus(const World& world, const glm::vec3& position, int seconds); // it must be in reach that long
+    void takeBonus(size_t index);
 
     Terrain m_terrain;
     Rng m_rng{1};
@@ -179,12 +198,13 @@ private:
     std::vector<TrainCarPose> m_cars;
     std::vector<Monster> m_monsters;
     std::vector<Treasure> m_treasures;
-    std::vector<Projectile> m_shells;
+    std::vector<Shell> m_shells;
     std::vector<Projectile> m_ink;
     std::vector<ballistics::Motion> m_threats;
     std::optional<glm::vec3> m_heart;
     float m_heldFor = 0.0f;
     std::vector<FishSchool> m_schools;
+    Bonuses m_bonuses;
     std::vector<Event> m_events;
 
     Difficulty m_difficulty = Difficulty::Normal;
@@ -204,11 +224,13 @@ private:
     int m_score = 0;
     int m_combo = 0;
     float m_comboLeft = 0.0f;
-    int m_shotsFired = 0;
+    std::vector<bool> m_shots; // one for each time the gun has fired: has it hit something?
     int m_shotsHit = 0;
     int m_treasuresTaken = 0;
     int m_monstersBeaten = 0;
     int m_fishShot = 0;
+    int m_bonusesTaken = 0;
+    int m_bonusesSeen = 0;
 
     Waves m_waves;
     float m_schoolSide = 1.0f; // of the train, for the next one
@@ -216,4 +238,7 @@ private:
     int m_seaTreasuresAdded = 0;
     float m_nextSeaTreasure = 0.0f;
     float m_nextRailTreasure = 0.0f;
+    std::optional<glm::vec3> m_schoolPlace; // where a whole school was shot
+    float m_nextBonusTry = 0.0f;
+    int m_bossBonuses = 0; // that the last act still has
 };

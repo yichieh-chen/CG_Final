@@ -114,6 +114,7 @@ void testAllModels()
         {"repairKit", models::repairKit, 1500},
         {"spreadShot", models::spreadShot, 1500},
         {"doubleScore", models::doubleScore, 1500},
+        {"bonusRing", models::bonusRing, 500},
         {"gunBarrels", models::gunBarrels, 1500},
         {"bullet", models::bullet, 500},
         {"bossEye", models::bossEye, 1000},

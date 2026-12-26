@@ -239,7 +239,7 @@ void App::createWindow()
     glfwWindowHint(GLFW_VISIBLE, m_options.record ? GLFW_FALSE : GLFW_TRUE);
     m_window = glfwCreateWindow(m_options.width, m_options.height, "Sea Train", nullptr, nullptr);
     if (!m_window)
-        throw std::runtime_error("cannot create an OpenGL 4.1 core window");
+        throw std::runtime_error("This computer cannot open a window with OpenGL 4.1.\nA newer driver of the graphics card may help.");
 
     glfwMakeContextCurrent(m_window);
     if (!gladLoadGL(glfwGetProcAddress))

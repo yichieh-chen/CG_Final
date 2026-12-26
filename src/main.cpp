@@ -1,5 +1,6 @@
 #include "app/App.h"
 #include "core/Assets.h"
+#include "core/Platform.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +69,7 @@ std::string besideProgram(const char* program, const char* name)
 
 int main(int argc, char** argv)
 {
+    platform::closeOwnTerminal();
     AppOptions options;
     std::optional<StartScreen> start;
     RecordOptions record;
@@ -194,7 +196,7 @@ int main(int argc, char** argv)
         App app(options);
         app.run();
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "Fatal: %s\n", e.what());
+        platform::showError(e.what());
         return 1;
     }
     return 0;

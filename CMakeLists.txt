@@ -27,6 +27,9 @@ endif()
 
 add_executable(SeaTrain src/main.cpp)
 target_link_libraries(SeaTrain PRIVATE seatrain_lib)
+if(MSVC)
+    target_sources(SeaTrain PRIVATE src/SeaTrain.manifest) # folders may have names in any language
+endif()
 # Keep the executable's folder complete, so it can be copied and handed in as is.
 add_custom_command(TARGET SeaTrain POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:SeaTrain>/assets)

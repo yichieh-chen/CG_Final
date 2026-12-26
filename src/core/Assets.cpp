@@ -22,7 +22,7 @@ void initAssets(const char* argv0)
             return;
         }
     }
-    throw std::runtime_error("cannot find the assets folder; keep it next to the executable");
+    throw std::runtime_error("The folder \"assets\" is missing. It belongs next to the program.");
 }
 
 std::string assetPath(const std::string& relative)

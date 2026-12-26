@@ -2,9 +2,11 @@
 
 #include "core/Rng.h"
 #include "game/Difficulty.h"
+#include "game/FlyingFish.h"
 #include "game/GameMode.h"
 #include "game/Terrain.h"
 #include "game/Turret.h"
+#include "game/Waves.h"
 #include "render/Water.h"
 #include "world/World.h"
 
@@ -23,7 +25,8 @@ public:
 
     static constexpr int kActs = 3;
     static constexpr int kSeaTreasures = 10;
-    static constexpr int kMonsters = 12;
+    static constexpr int kMonsters = Waves::kMonsters;
+    static constexpr int kFish = Waves::kSchools * FishSchool::kFish;
     static constexpr float kMonsterScale = 1.5f;
     static constexpr float kTreasureScale = 2.2f;
     static constexpr float kInkRadius = 1.9f;    // of the core, which must reach a car
@@ -63,7 +66,8 @@ public:
     struct Event {
         enum class Type {
             ActStarted, Shot, ShellSplash, ShellExploded, TreasureTaken, MonsterRose, MonsterHit, MonsterBeaten,
-            InkThrown, InkShot, InkSplash, TrainHit, Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
+            InkThrown, InkShot, InkSplash, TrainHit, FishLeapt, FishDived, FishShot, FishHitTrain, SchoolBeaten,
+            Dash, BossHit, TrainFell, TrackRepaired, RoundEnded
         };
         Type type;
         glm::vec3 position{0.0f};
@@ -110,11 +114,13 @@ public:
     int treasuresTaken() const { return m_treasuresTaken; }
     int seaTreasuresLeft() const;                     // still floating or still to come
     int monstersBeaten() const { return m_monstersBeaten; }
+    int fishShot() const { return m_fishShot; }
 
     const std::vector<Monster>& monsters() const { return m_monsters; }
     const std::vector<Treasure>& treasures() const { return m_treasures; }
     const std::vector<Projectile>& shells() const { return m_shells; }
     const std::vector<Projectile>& ink() const { return m_ink; }
+    const std::vector<FishSchool>& schools() const { return m_schools; }
     std::vector<Event> takeEvents();                  // everything since the last call
 
     const Turret& turret() const { return m_turret; }
@@ -140,7 +146,9 @@ private:
     void updateGun(const World& world, const GameInput& input, const BossLink& boss, float dt);
     void updateShells(const BossLink& boss, float dt);
     void updateTreasures(const World& world, const WaterSettings& water, float dt);
+    void updateWaves(const World& world, float dt);
     void updateMonsters(const World& world, const WaterSettings& water, float dt);
+    void updateFish(const World& world, const WaterSettings& water, float dt);
     void updateInk(float dt);
     void updateAct(const World& world, const BossLink& boss, float dt);
 
@@ -148,7 +156,10 @@ private:
     void beginEnding(Outcome outcome, float delay);
     void award(Event::Type type, const glm::vec3& position, int points, const glm::vec3& direction = glm::vec3(0.0f));
     void hurtTrain(Event::Type type, const glm::vec3& position, float damage);
+    bool touchesTrain(const glm::vec3& position, float radius) const;
+    bool addMonster(const World& world);
     void hitMonster(Monster& monster, const glm::vec3& shellVelocity);
+    bool shootFish(const glm::vec3& from, const glm::vec3& to);
     void throwInk(const World& world, Monster& monster);
     std::optional<glm::vec3> findSeaSpot(const World& world, float nearest, float farthest);
     void addRailTreasure(const World& world);
@@ -161,6 +172,7 @@ private:
     std::vector<Treasure> m_treasures;
     std::vector<Projectile> m_shells;
     std::vector<Projectile> m_ink;
+    std::vector<FishSchool> m_schools;
     std::vector<Event> m_events;
 
     Difficulty m_difficulty = Difficulty::Normal;
@@ -184,11 +196,11 @@ private:
     int m_shotsHit = 0;
     int m_treasuresTaken = 0;
     int m_monstersBeaten = 0;
+    int m_fishShot = 0;
 
+    Waves m_waves;
     int m_nextId = 0;
     int m_seaTreasuresAdded = 0;
-    int m_monstersAdded = 0;
     float m_nextSeaTreasure = 0.0f;
     float m_nextRailTreasure = 0.0f;
-    float m_nextMonster = 0.0f;
 };

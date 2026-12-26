@@ -127,6 +127,22 @@ void ParticleSystem::splash(const glm::vec3& position, float size)
     }
 }
 
+void ParticleSystem::spray(const glm::vec3& position, const glm::vec3& velocity, int count)
+{
+    for (int i = 0; i < count; ++i) {
+        Particle* p = spawn(Kind::Drop);
+        if (!p)
+            return;
+        p->position = position + 0.8f * randomInSphere();
+        p->velocity = velocity + 1.5f * randomInSphere();
+        p->colorStart = p->colorEnd = i % 2 ? kWaterDrop : kFoam;
+        p->life = 6.0f; // until it lands
+        p->radius = random(0.10f, 0.22f);
+        p->gravity = kGravity;
+        p->reportsWaterHit = true;
+    }
+}
+
 void ParticleSystem::explosion(const glm::vec3& position, float size)
 {
     for (int i = 0; i < 46; ++i) {

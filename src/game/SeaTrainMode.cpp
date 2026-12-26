@@ -3,6 +3,7 @@
 #include "app/Audio.h"
 #include "core/Models.h"
 #include "game/AimBot.h"
+#include "game/FishView.h"
 #include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -250,7 +251,7 @@ void SeaTrainMode::playEvents(GameContext& context)
         if (event.points > 0)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
         if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
-            || event.type == Type::TrainHit)
+            || event.type == Type::FishShot || event.type == Type::TrainHit)
             context.world.flock.scare(p);
         switch (event.type) {
         case Type::ActStarted:
@@ -343,6 +344,26 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_damageFlash = 1.0f;
             audio.playAt(Sound::Explosion, p);
             break;
+        case Type::FishLeapt:
+            fishview::leap(context, p);
+            break;
+        case Type::FishDived:
+            fishview::dive(context, p);
+            break;
+        case Type::FishShot:
+            fishview::burst(context, p);
+            m_hitMarker = 1.0f;
+            audio.playAt(Sound::Explosion, p, 0.35f);
+            break;
+        case Type::FishHitTrain:
+            fishview::burst(context, p);
+            particles.splash(p, 0.8f);
+            m_damageFlash = std::max(m_damageFlash, 0.5f);
+            audio.playAt(Sound::Explosion, p, 0.6f);
+            break;
+        case Type::SchoolBeaten:
+            audio.play(Sound::PowerUp);
+            break;
         case Type::Dash:
             audio.play(Sound::Whistle, 0.8f);
             break;
@@ -376,6 +397,8 @@ void SeaTrainMode::emitTrails(GameContext& context)
         for (const SeaTrainRules::Projectile& ink : m_rules.ink())
             particles.shatter(ink.motion.position, 0.8f, 1, kInkColor);
     }
+    for (const FishSchool& school : m_rules.schools())
+        fishview::emitTrails(context, school, m_step);
     for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
         if (monster.state == SeaTrainRules::Monster::State::Dying && monster.dissolve < 0.85f)
             particles.shatter(monster.center() - glm::vec3(0.0f, 2.0f, 0.0f), 0.8f * SeaTrainRules::kMonsterRadius, 9, kMonsterColor);
@@ -447,6 +470,9 @@ void SeaTrainMode::addProps(World& world) const
         }
         add(ModelId::Treasure, glm::scale(m, glm::vec3(std::max(grow, 0.01f))));
     }
+
+    for (const FishSchool& school : m_rules.schools())
+        fishview::addProps(world, school);
 
     for (const SeaTrainRules::Monster& monster : m_rules.monsters()) {
         using State = SeaTrainRules::Monster::State;

@@ -30,7 +30,7 @@ struct PassView {
     glm::vec3 eye{0.0f};
     glm::vec4 clipPlane{0.0f};   // keeps points with dot(plane, vec4(p, 1)) >= 0; zero = no clipping
     float resolution = 1.0f;     // of the target relative to the frame
-    bool sky = true;             // off: nobody can see it in this view
+    bool wholeSky = true;        // off: the clip plane cuts the sky too
 };
 
 // The light of a lighthouse: two opposite cones that turn around its lamp.

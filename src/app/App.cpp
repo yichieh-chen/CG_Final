@@ -1196,8 +1196,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.sceneRenderer.renderShadowMap(items, frame);
     const auto drawOpaque = [&](const PassView& pass) {
         s.sceneRenderer.draw(items, pass, frame, s.water.settings.caustics ? &s.water.causticsTexture() : nullptr);
-        if (pass.sky)
-            s.sky.draw(pass, frame);
+        s.sky.draw(pass, frame);
     };
     s.gpuTimer.begin(FramePass::WaterMaps);
     s.water.prepare(frame, [&](const PassView& pass) {

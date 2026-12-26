@@ -356,8 +356,8 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
         glClearBufferfv(GL_DEPTH, 0, &farthest);
         view.resolution = static_cast<float>(height) / static_cast<float>(frame.height);
         view.clipPlane = glm::vec4(0.0f, keepSide, 0.0f, margin - keepSide * kWaterLevel);
-        // From above, the floor or the murk covers the sky below the water.
-        view.sky = keepSide > 0.0f || frame.budget.refractionDivisor == 1;
+        // Half of the view below the water is sky above the horizon, which the waves never show.
+        view.wholeSky = keepSide > 0.0f || frame.budget.refractionDivisor == 1;
         drawScene(view);
     };
     const int divisor = settings.halfReflection ? 2 : 1;

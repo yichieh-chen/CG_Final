@@ -32,6 +32,7 @@ public:
     void endFrame();
 
     const PassTimes& smoothed() const { return m_smoothed; } // steady enough to read
+    double lastFrame() const { return m_lastFrame; } // milliseconds of all passes together; 0 before the first result
 
     // For averages over a stretch of frames.
     void resetSum();
@@ -52,6 +53,7 @@ private:
     std::vector<Segment> m_current;
     std::deque<std::vector<Segment>> m_waiting; // finished frames, the oldest first
     PassTimes m_smoothed{};
+    double m_lastFrame = 0.0;
     PassTimes m_sum{};
     int m_summedFrames = 0;
 };

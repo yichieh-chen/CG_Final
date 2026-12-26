@@ -30,12 +30,28 @@ struct PassView {
     glm::vec3 eye{0.0f};
     glm::vec4 clipPlane{0.0f};   // keeps points with dot(plane, vec4(p, 1)) >= 0; zero = no clipping
     float resolution = 1.0f;     // of the target relative to the frame
+    bool sky = true;             // off: nobody can see it in this view
 };
 
 // The light of a lighthouse: two opposite cones that turn around its lamp.
 struct Beam {
     glm::vec3 lamp{0.0f};
     glm::vec3 axis{1.0f, 0.0f, 0.0f}; // of one of them, unit length
+};
+
+// How much work a picture may cost. It comes from the quality level, see render/Quality; the values here are
+// those of High. These are limits next to the switches of the user: what is switched off stays off.
+struct RenderBudget {
+    int mostPixels = 0;        // of the picture that is drawn; a larger window gets it enlarged. 0 = no limit
+    int shading = 2;           // work for one pixel of the scene, 0 to 2: uShading in scene.frag
+    int shadingInWater = 2;    // the same for the mirrored view and the view below the water
+    int shadowSize = 2048;     // of both maps of the sun
+    int refractionDivisor = 1; // of width and height of the view below the water
+    int surfaceCells = 352;    // per side of the grid of the sea; a multiple of 16
+    int causticSize = 1024;    // of the map
+    int causticCells = 288;    // per side of the grid of light rays; a multiple of 16
+    int skySize = 512;         // of a side of the cube map that the water mirrors
+    bool smallFormats = false; // 8 instead of 16 bytes for colour and normal of a pixel
 };
 
 struct FrameContext {
@@ -46,6 +62,7 @@ struct FrameContext {
     int height = 0;
     int outputWidth = 0;   // of the window, which it may be enlarged to
     int outputHeight = 0;
+    RenderBudget budget;
     // The weather, see world/Weather.h. All of it is 0 in the golden evening light.
     float dusk = 0.0f;
     float storm = 0.0f;

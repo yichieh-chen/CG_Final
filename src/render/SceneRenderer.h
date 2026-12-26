@@ -51,7 +51,7 @@ public:
 private:
     // The sun has two maps: one for all islands, and a finer one for the part that the camera looks at.
     struct SunShadow {
-        SunShadow();
+        void resize(int size); // does nothing when it has that size
         Framebuffer map;
         Framebuffer still; // only the casters that stand still
         glm::mat4 matrix{1.0f};

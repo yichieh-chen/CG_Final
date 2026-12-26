@@ -131,7 +131,7 @@ public:
         m_scene.showcase.mend();
         m_app.m_steamTimer = 0.0f;
     }
-    void setQuality(Quality quality) override { applyQuality(quality, m_scene.sceneRenderer, m_scene.water.settings, m_app.m_post, m_app.m_view); }
+    void setQuality(Quality quality) override { m_app.m_quality = quality; }
     int railSamples() const override { return m_scene.worldRenderer.railSamples(); }
     PassView shownView() const override
     {
@@ -591,7 +591,9 @@ void App::runBenchmark()
 void App::applySettings()
 {
     Scene& s = *m_scene;
-    applyQuality(m_settings.quality, s.sceneRenderer, s.water.settings, m_post, m_view);
+    if (m_quality != m_settings.quality || s.resolution.enabled != m_settings.dynamicResolution)
+        s.resolution.reset();
+    m_quality = m_settings.quality;
     s.resolution.enabled = m_settings.dynamicResolution;
     s.audio.masterVolume = m_settings.masterVolume;
     s.audio.musicVolume = m_settings.musicVolume;
@@ -1051,9 +1053,10 @@ FrameContext App::frameContext() const
     const Weather& weather = world.weather;
     FrameContext frame;
     glfwGetFramebufferSize(m_window, &frame.outputWidth, &frame.outputHeight);
-    const float scale = m_scene->resolution.scale();
-    frame.width = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputWidth)));
-    frame.height = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputHeight)));
+    frame.budget = budgetOf(m_quality);
+    const glm::ivec2 size = pictureSize(frame.budget, m_scene->resolution.scale(), {frame.outputWidth, frame.outputHeight});
+    frame.width = size.x;
+    frame.height = size.y;
     frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
     frame.sunDirection = world.sunDirection;
     frame.time = world.time;
@@ -1097,7 +1100,7 @@ void App::render()
     if (m_playing && m_chaseView && !s.game.usesPointer())
         frame.aim = s.game.aim();
 
-    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.height));
+    WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.outputHeight));
     view.hideTrain = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
     view.controlPoints = view.controlPoints && m_camera.mode == CameraMode::Orbit; // the overlay draws those of the top view
     view.flatMarks = m_camera.mode == CameraMode::TopDown;
@@ -1137,10 +1140,10 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.storm.updateShelter(items);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
-    const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
     const auto drawOpaque = [&](const PassView& pass) {
-        s.sceneRenderer.draw(items, pass, frame, caustics);
-        s.sky.draw(pass, frame);
+        s.sceneRenderer.draw(items, pass, frame, s.water.settings.caustics ? &s.water.causticsTexture() : nullptr);
+        if (pass.sky)
+            s.sky.draw(pass, frame);
     };
     s.gpuTimer.begin(FramePass::WaterMaps);
     s.water.prepare(frame, [&](const PassView& pass) {
@@ -1150,7 +1153,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.gpuTimer.begin(FramePass::WaterMaps);
     });
     s.gpuTimer.begin(FramePass::Scene);
-    s.post.begin(frame.width, frame.height);
+    s.post.begin(frame);
     drawOpaque(frame.camera);
     s.gpuTimer.begin(FramePass::Water);
     s.water.draw(frame);

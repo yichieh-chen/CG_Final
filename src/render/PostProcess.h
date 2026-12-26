@@ -43,7 +43,7 @@ public:
 
     // Binds and clears the scene framebuffer. Colour 0 is linear HDR, colour 1 is the world
     // normal * 0.5 + 0.5 with a = outline strength, normally 1. Every shader that draws here must write both.
-    void begin(int width, int height);
+    void begin(const FrameContext& frame);
     // Draws the outlines, then leaves a framebuffer bound that has the scene colour but no
     // depth attachment, so that depth() may be sampled. Skip it when there are no particles.
     void beginParticles(const FrameContext& frame, const PostSettings& settings);
@@ -61,10 +61,13 @@ private:
     Shader m_blurShader;
     Shader m_finalShader;
     Shader m_fxaaShader;
+    Shader m_enlargeShader;
     Framebuffer m_scene;
     Framebuffer m_bloom[2];
     Framebuffer m_display; // finished picture before anti-aliasing
+    Framebuffer m_smooth;  // and after it, only for a picture that gets enlarged
     GLuint m_colorOnly = 0;
+    bool m_smallFormats = false;
     bool m_particlesBegun = false;
 };
 

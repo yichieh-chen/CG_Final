@@ -8,12 +8,11 @@
 
 namespace {
 
-constexpr int kCubeSize = 512;
 constexpr int kSides = 6;
 
-Texture makeCube()
+Texture makeCube(int size)
 {
-    Texture cube = Texture::emptyCube(kCubeSize, GL_RGBA16F);
+    Texture cube = Texture::emptyCube(size, GL_RGBA16F);
     cube.bind(0);
     glGenerateMipmap(GL_TEXTURE_CUBE_MAP); // makes room for the smaller levels
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -23,8 +22,7 @@ Texture makeCube()
 } // namespace
 
 Sky::Sky()
-    : m_cube(makeCube()), m_nextCube(makeCube()), m_bakeShader("fullscreen.vert", "sky_bake.frag"),
-      m_drawShader("skybox.vert", "skybox.frag")
+    : m_bakeShader("fullscreen.vert", "sky_bake.frag"), m_drawShader("skybox.vert", "skybox.frag")
 {
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     glGenFramebuffers(2, m_framebuffers);
@@ -60,6 +58,13 @@ void Sky::setUniforms(const Shader& shader, const Moment& moment, float flash, f
     shader.set("uPixelScale", pixelScale);
 }
 
+void Sky::resize(int size)
+{
+    m_cube = makeCube(size);
+    m_nextCube = makeCube(size);
+    m_size = size;
+}
+
 void Sky::drawSide(int side) const
 {
     // Right and up are the directions of growing s and t of each face, as the GL specification lays them out.
@@ -80,7 +85,7 @@ void Sky::drawSide(int side) const
     glDisable(GL_CLIP_DISTANCE0);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffers[0]);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, m_nextCube.id(), 0);
-    glViewport(0, 0, kCubeSize, kCubeSize);
+    glViewport(0, 0, m_size, m_size);
     m_bakeShader.use();
     setUniforms(m_bakeShader, m_next, 0.0f, 0.1f); // so small that dots become a tone
     m_bakeShader.set("uForward", faces[side].forward);
@@ -90,9 +95,9 @@ void Sky::drawSide(int side) const
 
     // Far waves bend the rays wildly from pixel to pixel; mipmaps turn that into a calm colour.
     // glGenerateMipmap() would do all six sides.
-    for (int level = 1; (kCubeSize >> level) > 0; ++level) {
-        const int from = kCubeSize >> (level - 1);
-        const int to = kCubeSize >> level;
+    for (int level = 1; (m_size >> level) > 0; ++level) {
+        const int from = m_size >> (level - 1);
+        const int to = m_size >> level;
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffers[(level - 1) % 2]);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_framebuffers[level % 2]);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, m_nextCube.id(), level);
@@ -110,9 +115,12 @@ void Sky::showNext()
 void Sky::update(const FrameContext& frame)
 {
     const Moment now = momentOf(frame);
-    if (same(now, m_shown) && m_side == 0)
+    const bool empty = m_size != frame.budget.skySize;
+    if (empty)
+        resize(frame.budget.skySize);
+    if (!empty && same(now, m_shown) && m_side == 0)
         return;
-    if (jumped(now, m_shown)) {
+    if (empty || jumped(now, m_shown)) {
         m_next = now;
         for (int side = 0; side < kSides; ++side)
             drawSide(side);

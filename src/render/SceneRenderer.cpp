@@ -13,7 +13,6 @@
 
 namespace {
 
-constexpr int kShadowSize = 2048;
 constexpr int kHeadlightShadowSize = 512;
 constexpr int kHeadlightShadowInterval = 3; // frames
 constexpr float kNearShadowEdge = 0.88f; // where the near map starts to fade into the far one; as in scene.frag
@@ -248,7 +247,7 @@ glm::vec3 anyPerpendicularUp(const glm::vec3& direction)
 // Smallest orthographic box around lo..hi as seen from the sun, moved in whole texels
 // so that shadow edges do not crawl when the box moves. It is deeper than needed, for
 // tall things near the edge whose shadows leave the box.
-glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, const glm::vec3& lo, const glm::vec3& hi, float& texelWorld)
+glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, const glm::vec3& lo, const glm::vec3& hi, int mapSize, float& texelWorld)
 {
     const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), -sunDirection, anyPerpendicularUp(sunDirection));
     glm::vec3 boxLo(1e9f);
@@ -260,7 +259,7 @@ glm::mat4 fitLightMatrix(const glm::vec3& sunDirection, const glm::vec3& lo, con
         boxHi = glm::max(boxHi, q);
     }
     const float extent = std::ceil(std::max(boxHi.x - boxLo.x, boxHi.y - boxLo.y));
-    texelWorld = extent / kShadowSize;
+    texelWorld = extent / static_cast<float>(mapSize);
     const glm::vec2 center = glm::floor(0.5f * glm::vec2(boxLo + boxHi) / texelWorld) * texelWorld;
     const float half = 0.5f * extent;
     return glm::ortho(center.x - half, center.x + half, center.y - half, center.y + half, -boxHi.z - 1.0f, -boxLo.z + kShadowReach) * view;
@@ -317,9 +316,13 @@ SceneRenderer::SceneRenderer()
     useAsShadowMap(m_headlightShadow.depth());
 }
 
-SceneRenderer::SunShadow::SunShadow()
-    : map(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24), still(kShadowSize, kShadowSize, {}, GL_DEPTH_COMPONENT24)
+void SceneRenderer::SunShadow::resize(int size)
 {
+    if (size == map.width())
+        return;
+    map = Framebuffer(size, size, {}, GL_DEPTH_COMPONENT24);
+    still = Framebuffer(size, size, {}, GL_DEPTH_COMPONENT24);
+    stillMatrix = glm::mat4(0.0f); // nothing is drawn yet
     useAsShadowMap(map.depth());
 }
 
@@ -396,7 +399,8 @@ void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, c
         }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, shadow.still.id());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shadow.map.id());
-        glBlitFramebuffer(0, 0, kShadowSize, kShadowSize, 0, 0, kShadowSize, kShadowSize, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        const int size = shadow.map.width();
+        glBlitFramebuffer(0, 0, size, size, 0, 0, size, size, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
         shadow.map.bind();
     } else {
         shadow.map.bind();
@@ -437,8 +441,11 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     const FocusArea focus = focusArea(frame.camera);
     const glm::vec3 lo(focus.center.x - focus.halfSize, kSeaFloorY, focus.center.y - focus.halfSize);
     const glm::vec3 hi(focus.center.x + focus.halfSize, kHighest, focus.center.y + focus.halfSize);
-    m_farShadow.matrix = fitLightMatrix(frame.sunDirection, kSceneLo, kSceneHi, m_farShadow.texelWorld);
-    m_nearShadow.matrix = fitLightMatrix(frame.sunDirection, lo, hi, m_nearShadow.texelWorld);
+    const int size = frame.budget.shadowSize;
+    m_farShadow.resize(size);
+    m_nearShadow.resize(size);
+    m_farShadow.matrix = fitLightMatrix(frame.sunDirection, kSceneLo, kSceneHi, size, m_farShadow.texelWorld);
+    m_nearShadow.matrix = fitLightMatrix(frame.sunDirection, lo, hi, size, m_nearShadow.texelWorld);
 
     std::vector<const RenderItem*> casters;
     for (const RenderItem& item : items) {
@@ -507,6 +514,9 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uComic", frame.comic);
     s.set("uPixelScale", frame.pixelScale() * view.resolution);
     LightBeam::setUniforms(s, frame);
+    const bool mirrored = view.eye != frame.camera.eye;
+    const bool mainView = !mirrored && view.clipPlane == glm::vec4(0.0f);
+    s.set("uShading", mainView ? frame.budget.shading : frame.budget.shadingInWater);
 
     s.set("uUseShadow", shadows ? 1 : 0);
     s.set("uShadowMap", kShadowUnit);
@@ -546,8 +556,6 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uHeadlightCookie", kCookieUnit);
     m_headlightCookie.bind(kCookieUnit);
     s.set("uDissolveGlow", dissolveGlow);
-    const bool mirrored = view.eye != frame.camera.eye;
-    const bool mainView = !mirrored && view.clipPlane == glm::vec4(0.0f);
 
     for (const RenderItem& item : items) {
         if (!item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0) || (mirrored && !item.reflected))

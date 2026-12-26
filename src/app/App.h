@@ -101,6 +101,7 @@ private:
     void updateAudio();
     GameInput gameInput();
     void applySettings();
+    void watchSpeed(double seconds); // since the last call; chooses the size of the picture and, once, the quality
     void changeSettings(); // after the player has changed m_settings
     FrameContext frameContext() const; // of the current view
     void render();
@@ -139,6 +140,8 @@ private:
     bool m_settingsUnsaved = false;
     PostSettings m_post;
     WorldViewSettings m_view;
+    Quality m_quality = Quality::High; // drawn with; the tour and the trial borrow it
+    QualityTrial m_trial;
     bool m_playing = false;
     bool m_chaseView = true;  // while playing; off: m_camera
     Camera m_editCamera;      // comes back after playing

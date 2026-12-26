@@ -58,9 +58,17 @@ join() {
     ffmpeg -y -hide_banner -loglevel warning -f concat -i parts.txt -i sound.wav -c:v copy -c:a aac -b:a 192k -movflags +faststart SeaTrain.mp4
     [ "$(ffprobe -v error -select_streams v -count_packets -show_entries stream=nb_read_packets -of csv=p=0 SeaTrain.mp4)" = "$total" ] ||
         fail "the video does not have $total pictures"
-    ffmpeg -y -hide_banner -loglevel warning -i SeaTrain.mp4 -r 30 -c:v libx264 -preset slow -crf 23 "${COLOURS[@]}" -c:a copy -movflags +faststart SeaTrain-small.mp4
+    small "$((total / FPS))"
     ls -l SeaTrain.mp4 SeaTrain-small.mp4
     describe SeaTrain-small.mp4
+}
+
+# SeaTrain-small.mp4 of SeaTrain.mp4, which lasts $1 seconds. Many pages take files of up to 100 MB,
+# so the first pass finds out how to share out 95 MB (8000 kbit each, less the sound).
+small() {
+    local video=(-r 30 -c:v libx264 -preset slow -b:v "$(((95 * 8000 - 192 * $1) / $1))k" "${COLOURS[@]}")
+    ffmpeg -y -hide_banner -loglevel warning -i SeaTrain.mp4 "${video[@]}" -pass 1 -an -f null /dev/null
+    ffmpeg -y -hide_banner -loglevel warning -i SeaTrain.mp4 "${video[@]}" -pass 2 -c:a copy -movflags +faststart SeaTrain-small.mp4
 }
 
 # Two recordings of the same tour agree in these numbers. A part that went wrong would stand out.

@@ -4,6 +4,7 @@
 #include "render/RenderTypes.h"
 
 #include <optional>
+#include <vector>
 
 struct TunnelPassage {
     glm::vec3 eye{0.0f}; // behind the car of the gun, low enough for a tunnel
@@ -15,15 +16,17 @@ struct TunnelPassage {
 // picture, so small corrections do not move it. It also turns by itself, slowly,
 // towards a point of interest until the player steers the other way. While it is
 // frozen it only keeps that point inside the picture. It follows the train through
-// tunnels, unless there is something to look at elsewhere: then it rises over the hill.
+// tunnels, unless there is something to look at elsewhere: then it rises over the hill. In a loop or a
+// corkscrew, where the rails go over the train, it goes around them.
 class ChaseCamera {
 public:
     static TunnelPassage passage(const World& world, const Terrain& terrain);
+    static std::vector<glm::vec3> railsAround(const World& world); // points on those near the gun
 
     // gun is the turret's pivot, car the pose of the car it stands on.
     void reset(const glm::vec3& gun, const glm::mat4& car);
     void update(const glm::vec3& gun, const glm::mat4& car, const glm::vec3& aim, const Terrain& terrain, bool frozen, float dt,
-                const std::optional<glm::vec3>& interest = std::nullopt, const TunnelPassage& passage = {});
+                const std::optional<glm::vec3>& interest = std::nullopt, const TunnelPassage& passage = {}, const std::vector<glm::vec3>& rails = {});
 
     PassView view(float aspect) const; // width / height
     const glm::vec3& eye() const { return m_eye; }

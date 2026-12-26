@@ -27,6 +27,24 @@ float ease(float rate, float dt)
     return 1.0f - std::exp(-rate * dt);
 }
 
+float positionOfGun(const Train& train)
+{
+    return train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
+}
+
+// Moves a point out of a tube around the rails.
+glm::vec3 clearOf(const std::vector<glm::vec3>& rails, glm::vec3 p, float radius)
+{
+    for (int pass = 0; pass < 3 && !rails.empty(); ++pass) {
+        const glm::vec3 nearest = *std::min_element(rails.begin(), rails.end(), [&p](const glm::vec3& a, const glm::vec3& b) { return glm::distance(a, p) < glm::distance(b, p); });
+        const float distance = glm::distance(nearest, p);
+        if (distance >= radius)
+            break;
+        p = nearest + radius * (distance > 1e-3f ? (p - nearest) / distance : glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+    return p;
+}
+
 } // namespace
 
 TunnelPassage ChaseCamera::passage(const World& world, const Terrain& terrain)
@@ -36,10 +54,19 @@ TunnelPassage ChaseCamera::passage(const World& world, const Terrain& terrain)
     constexpr float kAside = 2.1f; // beside the spine that hangs from the vault, to look past the car
     constexpr float kRibs = 22.0f; // in front of a portal the spine goes on
     constexpr float kRamp = 45.0f;
-    const Train& train = world.train;
-    const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
+    const float gun = positionOfGun(world.train);
     const Frame frame = world.track.frameAt(gun - kFollow);
     return {frame.position + kAside * frame.right + glm::vec3(0.0f, kRoof, 0.0f), terrain.inTunnel(gun, kRibs - kFollow, kRibs + kFollow, kRamp)};
+}
+
+std::vector<glm::vec3> ChaseCamera::railsAround(const World& world)
+{
+    constexpr float kFar = 60.0f;
+    const float gun = positionOfGun(world.train);
+    std::vector<glm::vec3> points;
+    for (float s = gun - kFar; s <= gun + kFar; s += 2.0f)
+        points.push_back(world.track.frameAt(s).position);
+    return points;
 }
 
 glm::vec3 ChaseCamera::forward() const
@@ -88,7 +115,7 @@ void ChaseCamera::reset(const glm::vec3& gun, const glm::mat4& car)
 }
 
 void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::vec3& aim, const Terrain& terrain, bool frozen, float dt,
-                         const std::optional<glm::vec3>& interest, const TunnelPassage& passage)
+                         const std::optional<glm::vec3>& interest, const TunnelPassage& passage, const std::vector<glm::vec3>& rails)
 {
     // In a tunnel the view points ahead. That is of no use to somebody who fights the boss or looks back.
     constexpr float kAhead = 2.0f; // radians
@@ -126,7 +153,9 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
         lead(*interest, 0.5f, dt);
     }
 
-    glm::vec3 wanted = wantedEye(gun);
+    constexpr float kBesideRails = 6.5f; // closer only for a moment
+    constexpr float kClosest = 4.5f;
+    glm::vec3 wanted = clearOf(rails, wantedEye(gun), kBesideRails);
     // Rise before the hill arrives: look at the ground from the eye up to just past the gun, and at what stands
     // close by at the sides of the picture, such as the rock beside a portal.
     float ground = kWaterLevel;
@@ -141,6 +170,7 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
     }
     wanted.y = std::max(wanted.y, ground + kClearance);
     m_eye += ease(9.0f, dt) * (glm::mix(wanted, passage.eye, m_inside) - m_eye);
+    m_eye = clearOf(rails, m_eye, kClosest);
     if (m_inside < 1.0f)
         m_eye.y = std::max(m_eye.y, std::max(terrain.height(m_eye.x, m_eye.z), kWaterLevel) + kClearance);
 }

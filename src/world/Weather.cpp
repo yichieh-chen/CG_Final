@@ -30,6 +30,7 @@ void Weather::jumpTo(Mood mood)
     m_dusk = mood == Mood::Sunset ? 0.0f : 1.0f;
     m_storm = mood == Mood::Storm ? 1.0f : 0.0f;
     m_strike.age = Strike{}.age;
+    m_untilStrike = kFirstStrike;
 }
 
 void Weather::update(float dt)

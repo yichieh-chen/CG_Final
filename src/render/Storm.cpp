@@ -69,8 +69,8 @@ void Storm::aimBolt(const FrameContext& frame)
     Rng rng(static_cast<std::uint32_t>(m_strike));
     const glm::vec2 place(rng.range(-0.4f, 0.75f), rng.range(-0.1f, 0.3f)); // on the screen, not behind the panel of the editor
     const glm::vec3& eye = frame.camera.eye;
-    const glm::vec4 far = glm::inverse(frame.camera.projection * frame.camera.view) * glm::vec4(place, 1.0f, 1.0f);
-    const glm::vec3 ray = glm::vec3(far) / far.w - eye;
+    const glm::vec4 beyond = glm::inverse(frame.camera.projection * frame.camera.view) * glm::vec4(place, 1.0f, 1.0f);
+    const glm::vec3 ray = glm::vec3(beyond) / beyond.w - eye;
     const float level = std::max(glm::length(glm::vec2(ray.x, ray.z)), 1e-3f);
     const float distance = ray.y < 0.0f && eye.y > 0.0f ? glm::clamp(level * eye.y / -ray.y, kNearestStrike, kFarthestStrike) : kFarthestStrike;
     const glm::vec3 ahead(ray.x / level, 0.0f, ray.z / level);
@@ -159,7 +159,6 @@ void Storm::drawRain(const FrameContext& frame, const glm::mat4& viewProjection)
     for (int i = 0; i < 3; ++i)
         fallen[i] = static_cast<float>(std::fmod(static_cast<double>(kRainVelocity[i]) * frame.time, static_cast<double>(kRainBox[i])));
     s.set("uFallen", fallen);
-    s.set("uMood", frame.mood());
     s.set("uShelterMatrix", shelterMatrix());
     s.set("uShelter", 1);
     m_shelter.depth().bind(1);

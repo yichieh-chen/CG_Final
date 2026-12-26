@@ -866,7 +866,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     Headlight light;
     light.position = glm::vec3(engine * glm::vec4(models::kHeadlight, 1.0f));
     light.direction = glm::normalize(glm::vec3(engine[2]) - 0.12f * glm::vec3(engine[1]));
-    light.intensity = m_headlight ? 1.6f : 0.0f;
+    light.intensity = m_headlight ? 1.6f * (1.0f - 0.9f * frame.flash) : 0.0f; // lightning outshines it
     s.sceneRenderer.setHeadlight(light);
 
     RenderList items = s.worldRenderer.build(s.world, view);
@@ -874,7 +874,8 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.showcase.append(items, view.creatureDetail);
     s.sceneRenderer.stats() = {};
     s.sky.update(frame);
-    s.storm.updateShelter(items);
+    if (frame.rain > 0.0f)
+        s.storm.updateShelter(items);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;

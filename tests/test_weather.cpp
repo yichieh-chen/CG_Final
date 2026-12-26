@@ -86,6 +86,9 @@ void testRhythm()
     again.goTo(Weather::Mood::Storm);
     CHECK(strikes(again, 600.0f) == times);
 
+    weather.jumpTo(Weather::Mood::Storm);
+    CHECK(near(strikes(weather, 3.0f).at(0), 1.0f, 0.05f)); // a moment to look around
+
     weather.goTo(Weather::Mood::Sunset);
     run(weather, 1.5f);
     CHECK(strikes(weather, 60.0f).empty());

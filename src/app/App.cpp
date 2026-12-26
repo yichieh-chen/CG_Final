@@ -1102,7 +1102,8 @@ void App::update(float dt)
 
 void App::startTour(int stop)
 {
-    m_titleAfterTour = m_playing;
+    if (!m_tour->running()) // it may only change to another stop
+        m_titleAfterTour = m_playing;
     m_trial = QualityTrial(); // from the beginning when the title page is back
     setPlaying(false);
     m_scene->audio.setMusic(Audio::Music::Calm);

@@ -270,6 +270,7 @@ void App::shutdown()
     m_tour.reset();
     m_tourStage.reset();
     m_scene.reset(); // needs the context
+    Framebuffer::replaceDefault(nullptr);
     m_canvas.reset();
     if (m_uiReady) {
         if (ImGui::GetIO().BackendRendererUserData)

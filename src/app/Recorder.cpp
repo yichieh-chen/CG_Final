@@ -375,7 +375,8 @@ bool Recorder::run(const Program& program)
 void Recorder::showProgress(int done, int wanted, double seconds) const
 {
     const double each = seconds / done;
-    std::printf("\r%d of %d pictures, %.2f s each, %s left   ", done, wanted, each, minutes(each * (wanted - done)).c_str());
+    // Whatever is printed next takes the place of this line.
+    std::printf("%d of %d pictures, %.2f s each, %s left   \r", done, wanted, each, minutes(each * (wanted - done)).c_str());
     std::fflush(stdout);
 }
 
@@ -397,14 +398,16 @@ std::string Recorder::movieCommand() const
     if (m_options.movie.empty())
         movie += ".mp4";
     // Players take the colours of a large picture for BT.709, so they are converted to that.
-    return "ffmpeg -y -framerate " + std::to_string(m_options.fps) + " -i \"" + pictures + "\" -i \"" + soundFile() + "\" -frames:v " + std::to_string(m_pictures)
+    return "ffmpeg -y -hide_banner -loglevel warning -stats -framerate " + std::to_string(m_options.fps) + " -i \"" + pictures + "\" -i \"" + soundFile() + "\" -frames:v " + std::to_string(m_pictures)
         + " -vf scale=out_color_matrix=bt709:out_range=tv -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p"
           " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 192k -movflags +faststart \"" + movie.string() + "\"";
 }
 
 void Recorder::finish(int done, double seconds) const
 {
-    std::printf("\nSaved %d pictures%s in %s after %s minutes.\n", done, savesSound(m_options) ? " and the sound" : "", m_options.folder.c_str(), minutes(seconds).c_str());
+    const std::string pictures = std::to_string(done) + " pictures";
+    const std::string saved = m_options.soundOnly ? "the sound" : savesSound(m_options) ? pictures + " and the sound" : pictures;
+    std::printf("\nSaved %s in %s after %s minutes.\n", saved.c_str(), m_options.folder.c_str(), minutes(seconds).c_str());
     if (isSoundOfPart())
         return;
     const int missing = missingPictures();
@@ -418,4 +421,5 @@ void Recorder::finish(int done, double seconds) const
     std::fflush(stdout);
     if (std::system(movieCommand().c_str()) != 0)
         throw std::runtime_error("ffmpeg has not made " + m_options.movie + ". Is it installed? All pictures are kept; the command was\n" + movieCommand());
+    std::printf("Made %s.\n", m_options.movie.c_str());
 }

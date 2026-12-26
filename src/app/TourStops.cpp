@@ -608,9 +608,11 @@ Stop weather()
     stop.shots = {{0.0f, View::World, {{0.0f, {20.0f, 40.0f, 0.0f}, 196.0f, -6.0f, 90.0f}, {8.0f, {16.0f, 42.0f, 0.0f}, 188.0f, -8.0f, 84.0f}}}};
     stop.cues = {
         {0.0f, "DUSK", Tone::Plain},
-        {2.4f, "STORM", Tone::Plain, [](Targets& t) { t.world.weather.goTo(Weather::Mood::Storm); }},
-        {5.6f, "LIGHTNING", Tone::Plain, [](Targets& t) { t.world.weather.strikeNow(); }}, // its thunder follows within the stop
+        {1.2f, "STORM", Tone::Plain, [](Targets& t) { t.world.weather.goTo(Weather::Mood::Storm); }},
+        {4.2f, "LIGHTNING", Tone::Plain, [](Targets& t) { t.world.weather.strikeNow(); }},
     };
+    // Its thunder needs 3.1 seconds to the camera, and another strike would take the place of it.
+    stop.animate = [](Targets& t, float) { t.world.weather.holdLightning(1.0f); };
     return stop;
 }
 

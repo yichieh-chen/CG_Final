@@ -59,6 +59,7 @@ private:
     void drawWeather(Targets& t);
     void drawWater(Targets& t);
     void drawRendering(Targets& t);
+    void drawPlayer(Targets& t);
     void drawShowcase(Targets& t);
     void drawPerformance(Targets& t);
     void refreshFiles();

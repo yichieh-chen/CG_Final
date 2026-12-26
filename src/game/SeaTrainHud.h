@@ -7,8 +7,9 @@
 #include <string>
 #include <vector>
 
-struct ImDrawList;
-struct ImFont;
+namespace hud {
+struct Canvas;
+}
 
 // Everything the picture on top of the game shows. Drawn with Dear ImGui only.
 class SeaTrainHud {
@@ -40,12 +41,13 @@ public:
         float damageFlash = 0.0f; // 1 right after damage
         float time = 0.0f;
         const Callout* callout = nullptr;
+        float endingTime = 0.0f; // since the round has been decided
         const BestScores* best = nullptr;
         bool newBest = false;
         bool title = false;
         bool paused = false;
     };
-    enum class Action { None, Start, Restart, Resume, Title, Leave, Quit };
+    enum class Action { None, Start, Restart, Resume, Title, Settings, Leave, Quit };
 
     static constexpr float kPopupLife = 1.2f;
     static constexpr float kCalloutLife = 2.6f;
@@ -54,7 +56,7 @@ public:
     Action draw(const State& state, Difficulty& difficulty, float width, float height);
 
 private:
-    struct Canvas;
+    using Canvas = hud::Canvas;
 
     void drawMarkers(const Canvas& c, const State& state) const;
     void drawArrows(const Canvas& c, const State& state) const;

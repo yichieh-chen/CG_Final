@@ -59,6 +59,8 @@ void EditorPanel::draw(Targets& t)
             drawWater(t);
         if (ImGui::CollapsingHeader("Rendering"))
             drawRendering(t);
+        if (ImGui::CollapsingHeader("Sound and controls"))
+            drawPlayer(t);
         if (ImGui::CollapsingHeader("Showcase"))
             drawShowcase(t);
         if (ImGui::CollapsingHeader("Performance"))
@@ -364,6 +366,24 @@ void EditorPanel::drawRendering(Targets& t)
     if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
         p.dashStyle = static_cast<DashStyle>(style);
     tip("Hold the left Shift key while the train runs to see it.");
+}
+
+// The rest of what the settings page of the game offers.
+void EditorPanel::drawPlayer(Targets& t)
+{
+    Settings& s = t.settings;
+    const auto slider = [&](const char* label, float& value, float lowest, float highest) {
+        t.settingsChanged |= ImGui::SliderFloat(label, &value, lowest, highest, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    };
+    slider("Volume", s.masterVolume, 0.0f, 1.0f);
+    slider("Music", s.musicVolume, 0.0f, 1.0f);
+    slider("Effects", s.effectsVolume, 0.0f, 1.0f);
+    slider("Mouse speed", s.mouseSpeed, Settings::kSlowestMouse, Settings::kFastestMouse);
+    tip("Of the crosshair in the game; 1 is the speed of the pointer on the desktop.");
+    t.settingsChanged |= ImGui::Checkbox("Full screen (F11)", &s.fullscreen);
+    ImGui::SameLine();
+    t.settingsChanged |= ImGui::Checkbox("Hints", &s.hints);
+    tip("Explain the game while it is played. They stop after the first round.");
 }
 
 void EditorPanel::drawShowcase(Targets& t)

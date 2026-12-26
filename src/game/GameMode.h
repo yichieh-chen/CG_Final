@@ -7,6 +7,7 @@ struct World;
 class Water;
 class ParticleSystem;
 struct PostSettings;
+struct Settings;
 
 // What a mode may touch. It never draws; it changes the world and fires effects.
 struct GameContext {
@@ -15,6 +16,7 @@ struct GameContext {
     ParticleSystem& particles;
     PostSettings& post;
     Audio& audio;
+    Settings& settings; // of the player
 };
 
 struct GameInput {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/AimPointer.h"
 #include "app/Camera.h"
 #include "core/Picking.h"
 #include "game/GameMode.h"
@@ -13,8 +14,9 @@
 #include <string>
 #include <vector>
 
-struct GLFWwindow;
 struct GLFWcursor;
+struct GLFWmonitor;
+struct GLFWwindow;
 
 enum class StartScreen { Title, Editor, Game };
 
@@ -30,10 +32,13 @@ struct AppOptions {
     std::string track; // file name in assets/tracks; empty = the default track
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
+    std::string settingsFile; // the same for the settings
 
     bool benchmark = false; // measure the performance tricks and exit
     std::string benchmarkPath = "benchmark.txt";
     int benchmarkFrames = 0; // per run; 0 = as many as fit into two minutes
+
+    bool interactive() const { return screenshotPath.empty() && !benchmark; } // somebody sits in front of it
 };
 
 // Owns the window, the OpenGL context, the UI context and the main loop.
@@ -60,9 +65,13 @@ private:
     };
 
     void setPlaying(bool playing);
-    void watchWindow();   // focus and scale; once per frame
-    void toggleFullscreen();
+    void watchWindow(); // focus, scale, full screen and pointer; once per frame
+    void fitWindow();   // into the desktop
+    void setFullscreen(bool on);
+    GLFWmonitor* monitorOfWindow() const;
     void updatePointer(); // keeps it in the window while the crosshair stands for it
+    void capturePointer();
+    void freePointer();
     GameContext gameContext();
 
     void handleInput();
@@ -86,6 +95,7 @@ private:
     void updateAudio();
     GameInput gameInput();
     void applySettings();
+    void changeSettings(); // after the player has changed m_settings
     FrameContext frameContext() const; // of the current view
     void render();
     void renderScene(const FrameContext& frame, const WorldViewSettings& view);
@@ -97,6 +107,7 @@ private:
     PassView currentView(float aspect) const;
     Ray mouseRay() const;
     glm::vec2 windowSize() const;
+    glm::vec2 pointer() const; // in the window: the crosshair or the arrow of the desktop
 
     AppOptions m_options;
     GLFWwindow* m_window = nullptr;
@@ -104,17 +115,17 @@ private:
     bool m_uiReady = false;
     GLFWcursor* m_noCursor = nullptr; // a transparent picture
     bool m_captured = false;
-    std::optional<glm::vec2> m_aimAt; // where the pointer was when the game last let it go
+    AimPointer m_crosshair;
     bool m_focused = true;
     bool m_hadFocus = false;
     float m_uiScale = 1.0f;
     float m_panelScale = 1.0f; // the scale for which the windows of the editor have their size
-    bool m_fullscreen = false;
-    int m_windowed[4] = {};    // position and size to return to
+    int m_windowed[4] = {}; // position and size to return to from the full screen
     std::unique_ptr<Scene> m_scene;
 
     Camera m_camera;
     Settings m_settings;
+    bool m_settingsUnsaved = false;
     PostSettings m_post;
     WorldViewSettings m_view;
     bool m_playing = false;

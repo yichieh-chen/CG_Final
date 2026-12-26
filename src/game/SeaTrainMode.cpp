@@ -4,6 +4,8 @@
 #include "core/Models.h"
 #include "game/AimBot.h"
 #include "game/FishView.h"
+#include "game/HintPlate.h"
+#include "game/HudCanvas.h"
 #include "game/InkDrops.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -62,7 +64,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     world.gapBegin = world.gapEnd = 0.0f;
     world.weather.jumpTo(Weather::Mood::Dusk); // the lighthouses are lit
     m_title = true;
-    m_paused = m_restart = m_toTitle = false;
+    m_paused = m_restart = m_toTitle = m_settingsOpen = false;
     m_time = 0.0f;
     // The train begins a little before the stretch in front of the camera and comes into view at once.
     const glm::vec3 eye = titleView(1.0f).eye;
@@ -92,6 +94,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_hitMarker = m_damageFlash = 0.0f;
     m_time = 0.0f;
     m_title = m_paused = m_restart = m_toTitle = m_newBest = m_autoplayed = false;
+    m_hints.startRound();
     context.particles.clear();
     playEvents(context);
     world.props.clear();
@@ -119,11 +122,21 @@ void SeaTrainMode::leave(GameContext& context)
     context.post.dashStrength = 0.0f;
     context.particles.clear();
     context.audio.setMusic(Audio::Music::None);
-    m_title = m_paused = false;
+    m_title = m_paused = m_settingsOpen = false;
+}
+
+void SeaTrainMode::setPaused(bool paused)
+{
+    if (!m_settingsOpen) // which one leaves first
+        m_paused = paused && !m_title && m_rules.act() != SeaTrainRules::Act::Results;
 }
 
 bool SeaTrainMode::goBack()
 {
+    if (m_settingsOpen) {
+        m_settingsOpen = false;
+        return true;
+    }
     if (m_title)
         return false;
     if (m_rules.act() == SeaTrainRules::Act::Results)
@@ -173,6 +186,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
     if (m_boss.active())
         updateBoss(context, input, dt);
     m_rules.step(world, context.water.settings, input, bossLink(context), dt);
+    m_endingTime = m_rules.ending() ? m_endingTime + dt : 0.0f;
 
     m_hitMarker = std::max(m_hitMarker - 4.0f * dt, 0.0f);
     m_damageFlash = std::max(m_damageFlash - 2.0f * dt, 0.0f);
@@ -182,6 +196,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
 
     m_callout.age += dt;
     playEvents(context);
+    updateHints(context.settings, input, dt);
     emitTrails(context);
     addProps(world);
 
@@ -254,6 +269,7 @@ void SeaTrainMode::playEvents(GameContext& context)
 
     for (const SeaTrainRules::Event& event : m_rules.takeEvents()) {
         const glm::vec3& p = event.position;
+        m_hints.notice(event.type);
         if (event.points > 0 && event.type != Type::SchoolBeaten)
             popup(p + glm::vec3(0.0f, 4.0f, 0.0f), event.points);
         if (event.type == Type::Shot || event.type == Type::ShellExploded || event.type == Type::MonsterBeaten || event.type == Type::InkShot
@@ -390,6 +406,10 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_newBest = !m_autoplayed && m_best.submit(m_rules.difficulty(), m_rules.score());
             m_popups.clear();
             const bool lost = m_rules.outcome() == SeaTrainRules::Outcome::Lost;
+            if (!m_autoplayed && (!lost || m_boss.active())) { // the player has seen every act now
+                context.settings.hints = false;
+                m_settingsChanged = true;
+            }
             if (m_rules.outcome() == SeaTrainRules::Outcome::Won)
                 context.world.weather.goTo(Weather::Mood::Sunset); // the storm is over
             audio.setMusic(Audio::Music::Calm);
@@ -398,6 +418,26 @@ void SeaTrainMode::playEvents(GameContext& context)
         }
         }
     }
+}
+
+void SeaTrainMode::updateHints(const Settings& settings, const GameInput& input, float dt)
+{
+    if (!settings.hints || m_autoplayed) {
+        m_hints = {}; // turned on again, they start from the beginning
+        return;
+    }
+    using Kind = Hints::Kind;
+    const bool boss = m_boss.active();
+    const std::vector<SeaTrainRules::Monster>& monsters = m_rules.monsters();
+    const bool threatened = std::any_of(monsters.begin(), monsters.end(), [](const SeaTrainRules::Monster& monster) {
+        return monster.state == SeaTrainRules::Monster::State::Telegraph;
+    });
+    m_hints.offer(Kind::Mend, boss && m_boss.trackBroken());
+    m_hints.offer(Kind::WeakSpot, boss && !m_boss.trackBroken() && m_boss.hint());
+    m_hints.offer(Kind::Ink, threatened || !m_rules.ink().empty());
+    for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})
+        m_hints.offer(firstStep, !boss); // it leaves no time for them
+    m_hints.update(input, dt);
 }
 
 void SeaTrainMode::emitTrails(GameContext& context)
@@ -496,8 +536,17 @@ void SeaTrainMode::addProps(World& world) const
     }
 }
 
-void SeaTrainMode::drawHud(const GameContext&, float width, float height)
+void SeaTrainMode::drawHud(const GameContext& context, float width, float height)
 {
+    if (m_settingsOpen) {
+        const SettingsPage::Result result = m_settingsPage.draw(hud::Canvas(m_view, width, height), context.settings);
+        m_settingsChanged |= result.changed;
+        if (result.effectsChanged)
+            context.audio.play(Sound::Gunshot);
+        if (result.back)
+            m_settingsOpen = false;
+        return;
+    }
     SeaTrainHud::State state(m_rules, m_view, m_popups);
     state.aimDirection = m_aim;
     if (m_boss.active()) {
@@ -510,11 +559,15 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
     state.damageFlash = m_damageFlash;
     state.time = m_time;
     state.callout = &m_callout;
+    state.endingTime = m_endingTime;
     state.best = &m_best;
     state.newBest = m_newBest;
     state.title = m_title;
     state.paused = m_paused;
-    switch (m_hud.draw(state, m_difficulty, width, height)) {
+    const SeaTrainHud::Action action = m_hud.draw(state, m_difficulty, width, height);
+    if (m_hints.shown() && !usesPointer() && !m_rules.ending())
+        drawHint(hud::Canvas(m_view, width, height), *m_hints.shown(), state);
+    switch (action) {
     case SeaTrainHud::Action::Start:
     case SeaTrainHud::Action::Restart:
         m_restart = true;
@@ -524,6 +577,10 @@ void SeaTrainMode::drawHud(const GameContext&, float width, float height)
         break;
     case SeaTrainHud::Action::Title:
         m_toTitle = true;
+        break;
+    case SeaTrainHud::Action::Settings:
+        m_settingsPage.open();
+        m_settingsOpen = true;
         break;
     case SeaTrainHud::Action::Leave:
         m_wantsToLeave = true;

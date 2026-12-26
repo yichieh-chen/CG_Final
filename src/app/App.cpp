@@ -2,6 +2,7 @@
 
 #include "app/Audio.h"
 #include "app/Benchmark.h"
+#include "app/WindowIcon.h"
 #include "core/Assets.h"
 #include "core/Models.h"
 #include "game/BombView.h"
@@ -115,7 +116,7 @@ struct App::Scene {
     }
 };
 
-App::App(const AppOptions& options) : m_options(options)
+App::App(const AppOptions& options) : m_options(options), m_settings(loadSettings(options.settingsFile))
 {
     m_camera.mode = options.camera.value_or(CameraMode::Orbit);
     m_showUi = options.showUi;
@@ -162,7 +163,6 @@ void App::createWindow()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE); // full screen stays while another window has the focus
     if (m_options.screenshotPath.empty()) // a picture has exactly the size asked for
         glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     m_window = glfwCreateWindow(m_options.width, m_options.height, "Sea Train", nullptr, nullptr);
@@ -175,8 +175,14 @@ void App::createWindow()
     glfwSwapInterval(1);
 
     unsigned char pixels[4 * 16 * 16] = {};
+    pixels[3] = 1; // Windows ignores the alpha of a picture without any, and would show a black square
     const GLFWimage nothing{16, 16, pixels};
     m_noCursor = glfwCreateCursor(&nothing, 0, 0);
+    setWindowIcon(m_window);
+    if (m_options.interactive()) {
+        fitWindow();
+        setFullscreen(m_settings.fullscreen);
+    }
 }
 
 void App::initUi()
@@ -223,6 +229,8 @@ void App::watchWindow()
     if (m_focused && !focused && m_playing)
         m_scene->game.setPaused(true);
     m_focused = focused;
+    updatePointer(); // first: after a change of the window it has to wait for the next frame
+    setFullscreen(m_settings.fullscreen);
 
     // On a dense screen the content is to be larger, as far as the units of the window are not larger already.
     float content = 1.0f;
@@ -242,19 +250,54 @@ void App::watchWindow()
     }
 }
 
-void App::toggleFullscreen()
+// On a dense screen the window is larger than asked for, on a small one the desktop may be too small.
+void App::fitWindow()
 {
-    if (m_fullscreen) {
+    GLFWmonitor* monitor = monitorOfWindow();
+    if (!monitor)
+        return;
+    int desktop[4] = {}; // position and size, without the task bar
+    int frame[4] = {};   // left, top, right, bottom
+    glm::ivec2 size(0);
+    glfwGetMonitorWorkarea(monitor, &desktop[0], &desktop[1], &desktop[2], &desktop[3]);
+    glfwGetWindowFrameSize(m_window, &frame[0], &frame[1], &frame[2], &frame[3]);
+    glfwGetWindowSize(m_window, &size.x, &size.y);
+    const glm::ivec2 room(desktop[2] - frame[0] - frame[2], desktop[3] - frame[1] - frame[3]);
+    if (size.x <= 0 || size.y <= 0 || room.x <= 0 || room.y <= 0)
+        return;
+    const glm::vec2 share = glm::vec2(room) / glm::vec2(size);
+    size = glm::ivec2(std::min(std::min(share.x, share.y), 1.0f) * glm::vec2(size));
+    glfwSetWindowSize(m_window, size.x, size.y);
+    glfwSetWindowPos(m_window, desktop[0] + frame[0] + (room.x - size.x) / 2, desktop[1] + frame[1] + (room.y - size.y) / 2);
+}
+
+// GLFW keeps a window in full screen above all others and hides it when it loses the focus. Both
+// belong together: without the hiding, a program chosen with Alt+Tab would stay behind the game.
+void App::setFullscreen(bool on)
+{
+    if (on == (glfwGetWindowMonitor(m_window) != nullptr))
+        return;
+    if (m_captured)
+        freePointer(); // or the move of the window would look like one of the hand
+    if (!on) {
         glfwSetWindowMonitor(m_window, nullptr, m_windowed[0], m_windowed[1], m_windowed[2], m_windowed[3], GLFW_DONT_CARE);
-        m_fullscreen = false;
         return;
     }
     glfwGetWindowPos(m_window, &m_windowed[0], &m_windowed[1]);
     glfwGetWindowSize(m_window, &m_windowed[2], &m_windowed[3]);
+    GLFWmonitor* monitor = monitorOfWindow();
+    if (const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr) // the current one, so nothing flickers
+        glfwSetWindowMonitor(m_window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+}
 
-    // The monitor that shows the middle of the window. Its current mode is kept, so nothing flickers.
-    const int x = m_windowed[0] + m_windowed[2] / 2;
-    const int y = m_windowed[1] + m_windowed[3] / 2;
+// The one that shows the middle of the window.
+GLFWmonitor* App::monitorOfWindow() const
+{
+    int x = 0;
+    int y = 0;
+    glfwGetWindowPos(m_window, &x, &y);
+    x += static_cast<int>(0.5f * windowSize().x);
+    y += static_cast<int>(0.5f * windowSize().y);
     int count = 0;
     GLFWmonitor** monitors = glfwGetMonitors(&count);
     GLFWmonitor* best = glfwGetPrimaryMonitor();
@@ -266,36 +309,59 @@ void App::toggleFullscreen()
         if (mode && x >= left && x < left + mode->width && y >= top && y < top + mode->height)
             best = monitors[i];
     }
-    const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr;
-    if (!mode)
-        return;
-    glfwSetWindowMonitor(m_window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
-    m_fullscreen = true;
+    return best;
 }
 
 void App::updatePointer()
 {
-    const bool capture = m_playing && !m_scene->game.usesPointer() && m_focused && m_options.screenshotPath.empty();
-    ImGuiIO& io = ImGui::GetIO();
-    if (capture && m_captured && ImGui::IsMousePosValid())
-        m_aimAt = glm::clamp(glm::vec2(io.MousePos.x, io.MousePos.y), glm::vec2(0.0f), windowSize());
-    if (capture == m_captured)
+    const bool capture = m_playing && !m_scene->game.usesPointer() && m_focused;
+    if (capture && !m_captured)
+        capturePointer();
+    if (!capture && m_captured)
+        freePointer();
+    if (!m_captured)
         return;
-    m_captured = capture;
-    if (capture) {
-        // Dear ImGui would release the pointer again when it sets its own cursor.
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-        const glm::vec2 at = m_aimAt.value_or(0.5f * windowSize());
-        glfwSetCursorPos(m_window, static_cast<double>(at.x), static_cast<double>(at.y));
-        io.AddMousePosEvent(at.x, at.y); // GLFW reports only what the hand does
+    glm::dvec2 at(0.0);
+    glfwGetCursorPos(m_window, &at.x, &at.y);
+    if (glfwGetInputMode(m_window, GLFW_CURSOR) == GLFW_CURSOR_CAPTURED)
+        m_crosshair.place(at, windowSize());
+    else
+        m_crosshair.follow(at, windowSize(), m_settings.mouseSpeed);
+}
+
+// At the speed of the desktop the crosshair is where the pointer is. That is the safest way, also for
+// a touch screen or a remote desktop. For another speed GLFW counts the steps of a pointer without borders.
+void App::capturePointer()
+{
+    m_captured = true;
+    m_pending = {}; // the click on the button was not meant for the gun
+    // Dear ImGui would release the pointer again when it sets its own cursor.
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    if (m_settings.mouseSpeed == 1.0f) {
+        const glm::dvec2 at(m_crosshair.position(windowSize()));
+        glfwSetCursorPos(m_window, at.x, at.y);
         glfwSetCursor(m_window, m_noCursor); // the crosshair takes its place
         glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_CAPTURED);
-        m_pending = {}; // the click on the button was not meant for the gun
     } else {
-        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-        glfwSetCursor(m_window, nullptr);
-        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+        glm::dvec2 at(0.0);
+        glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        glfwGetCursorPos(m_window, &at.x, &at.y);
+        m_crosshair.hold(at);
     }
+}
+
+void App::freePointer()
+{
+    m_captured = false;
+    glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    glfwSetCursor(m_window, nullptr);
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+    if (!m_focused)
+        return; // it belongs to another program now
+    const glm::vec2 at = m_crosshair.position(windowSize());
+    glfwSetCursorPos(m_window, static_cast<double>(at.x), static_cast<double>(at.y));
+    io.AddMousePosEvent(at.x, at.y); // GLFW reports only what the hand does
 }
 
 glm::vec2 App::windowSize() const
@@ -313,12 +379,19 @@ PassView App::currentView(float aspect) const
     return m_playing && m_chaseView ? m_scene->game.chaseView(aspect) : m_camera.view(aspect);
 }
 
+glm::vec2 App::pointer() const
+{
+    if (m_captured)
+        return m_crosshair.position(windowSize());
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    return {mouse.x, mouse.y};
+}
+
 Ray App::mouseRay() const
 {
     const glm::vec2 size = windowSize();
     const PassView view = currentView(size.x / size.y);
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    return screenRay({mouse.x, mouse.y}, size, view.view, view.projection);
+    return screenRay(pointer(), size, view.view, view.projection);
 }
 
 void App::run()
@@ -459,13 +532,20 @@ void App::applySettings()
     s.resolution.enabled = m_settings.dynamicResolution;
     s.audio.masterVolume = m_settings.masterVolume;
     s.audio.musicVolume = m_settings.musicVolume;
+    s.audio.effectsVolume = m_settings.effectsVolume;
     s.world.weather.lightning = m_settings.lightning;
+}
+
+void App::changeSettings()
+{
+    applySettings();
+    m_settingsUnsaved = true;
 }
 
 GameContext App::gameContext()
 {
     Scene& s = *m_scene;
-    return {s.world, s.water, s.particles, m_post, s.audio};
+    return {s.world, s.water, s.particles, m_post, s.audio, m_settings};
 }
 
 void App::setPlaying(bool playing)
@@ -475,7 +555,7 @@ void App::setPlaying(bool playing)
     m_playing = playing;
     m_pending = {};
     m_dashing = m_dragging = false;
-    m_aimAt.reset();
+    m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
         m_editCamera = m_camera;
@@ -489,8 +569,10 @@ void App::setPlaying(bool playing)
 
 void App::handleKeys()
 {
-    if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
-        toggleFullscreen();
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+        m_settings.fullscreen = !m_settings.fullscreen;
+        changeSettings();
+    }
     if (ImGui::GetIO().WantTextInput)
         return;
     // Reserve Tab for the next frame: Dear ImGui would move the focus into a field of the
@@ -639,7 +721,7 @@ void App::handleInput()
         if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || (top && ImGui::IsMouseDown(ImGuiMouseButton_Right)))
             m_camera.pan(delta, size.y);
         if (io.MouseWheel != 0.0f)
-            m_camera.zoom(io.MouseWheel, 2.0f * (glm::vec2(io.MousePos.x, io.MousePos.y) - 0.5f * size) / size.y);
+            m_camera.zoom(io.MouseWheel, 2.0f * (pointer() - 0.5f * size) / size.y);
     }
     if (m_playing) {
         m_pending.pressed |= ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse;
@@ -921,7 +1003,13 @@ void App::render()
 
     s.game.setView(frame.camera);
     drawUi();
-    updatePointer();
+    if (s.game.takeSettingsChange())
+        changeSettings();
+    if (m_settingsUnsaved && !ImGui::IsAnyItemActive()) { // a slider has come to rest
+        m_settingsUnsaved = false;
+        if (!m_options.settingsFile.empty() && !saveSettings(m_settings, m_options.settingsFile))
+            std::fprintf(stderr, "Cannot save the settings in %s\n", m_options.settingsFile.c_str());
+    }
     ImGui::Render();
     s.gpuTimer.begin(FramePass::Interface);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1017,7 +1105,7 @@ void App::drawUi()
                                      s.particles.count()};
         s.editor.draw(targets);
         if (targets.settingsChanged)
-            applySettings();
+            changeSettings();
         if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
             for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
                 if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))

@@ -4,8 +4,10 @@
 #include "game/BossFight.h"
 #include "game/ChaseCamera.h"
 #include "game/GameMode.h"
+#include "game/Hints.h"
 #include "game/SeaTrainHud.h"
 #include "game/SeaTrainRules.h"
+#include "game/SettingsPage.h"
 
 #include <optional>
 #include <string>
@@ -33,10 +35,11 @@ public:
 
     bool atTitle() const { return m_title; }
     bool paused() const { return m_paused; }
-    void setPaused(bool paused) { m_paused = paused && !m_title && m_rules.act() != SeaTrainRules::Act::Results; }
+    void setPaused(bool paused);
     bool goBack(); // one step towards the editor: the pause menu, the title; false when it is already there
     bool wantsToLeave() const { return m_wantsToLeave; }
     bool wantsToQuit() const { return m_wantsToQuit; }
+    bool takeSettingsChange() { return std::exchange(m_settingsChanged, false); } // the player has changed them since the last call
     bool usesPointer() const { return m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
 
     GameInput autoplay(); // input of the automatic player
@@ -56,6 +59,7 @@ private:
     void updateBoss(GameContext& context, const GameInput& input, float dt);
     SeaTrainRules::BossLink bossLink(GameContext& context);
     void playEvents(GameContext& context);
+    void updateHints(const Settings& settings, const GameInput& input, float dt);
     void emitTrails(GameContext& context);
     void addGun(World& world) const;
     void addProps(World& world) const;
@@ -76,6 +80,7 @@ private:
     float m_hitMarker = 0.0f;
     float m_damageFlash = 0.0f;
     float m_time = 0.0f;
+    float m_endingTime = 0.0f; // since the round has been decided
     float m_hurtSoundIn = 0.0f; // bullets hit faster than a monster can cry out
     int m_shots = 0;
     int m_step = 0;
@@ -86,6 +91,10 @@ private:
     bool m_autoplayed = false; // such a score does not count
     bool m_title = false;
     bool m_paused = false;
+    SettingsPage m_settingsPage; // in front of the title or the pause menu
+    bool m_settingsOpen = false;
+    bool m_settingsChanged = false;
+    Hints m_hints;
     glm::vec3 m_mendFrom{0.0f}; // of the automatic player's drag
     float m_mendStart = -1.0f;  // negative: not dragging
     bool m_restart = false;

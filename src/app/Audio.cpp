@@ -151,6 +151,7 @@ public:
     std::atomic<int> music{-1}; // index into tracks, or -1
     std::atomic<float> masterVolume{0.0f};
     std::atomic<float> musicVolume{0.0f};
+    std::atomic<float> effectsVolume{0.0f};
     std::atomic<float> trainSpeed{0.0f};
     std::atomic<float> trainX{0.0f}, trainY{0.0f}, trainZ{0.0f};
     std::atomic<int> audibleVoices{0};
@@ -350,14 +351,20 @@ private:
         mixTrain();
         mixLoop(sea);
         mixLoop(rain);
+        scaleBlock(m_effects, effectsVolume);
         mixMusic();
-
-        const float master = std::max(masterVolume.load(std::memory_order_relaxed), 0.0f);
-        const float step = (master - m_master) / static_cast<float>(kBlock);
-        for (std::size_t i = 0; i < m_block.size(); ++i)
-            m_block[i] *= m_master + step * static_cast<float>(i / 2);
-        m_master = master;
+        scaleBlock(m_master, masterVolume);
         m_limiter.process(m_block.data());
+    }
+
+    // Moves the gain to the wanted volume within the block.
+    void scaleBlock(float& gain, const std::atomic<float>& volume)
+    {
+        const float target = std::max(volume.load(std::memory_order_relaxed), 0.0f);
+        const float step = (target - gain) / static_cast<float>(kBlock);
+        for (std::size_t i = 0; i < m_block.size(); ++i)
+            m_block[i] *= gain + step * static_cast<float>(i / 2);
+        gain = target;
     }
 
     std::array<float, static_cast<std::size_t>(kBlock) * 2> m_block{};
@@ -371,6 +378,7 @@ private:
     std::array<std::size_t, kTrackCount> m_musicCursor{};
     float m_duck = 1.0f;
     float m_musicBus = 0.0f;
+    float m_effects = 0.0f;
     float m_master = 0.0f;
     synth::Limiter m_limiter;
 };
@@ -460,6 +468,7 @@ struct Audio::Impl {
     {
         mixer.masterVolume.store(audio.masterVolume, std::memory_order_relaxed);
         mixer.musicVolume.store(audio.musicVolume, std::memory_order_relaxed);
+        mixer.effectsVolume.store(audio.effectsVolume, std::memory_order_relaxed);
     }
 
     void play(Command command)

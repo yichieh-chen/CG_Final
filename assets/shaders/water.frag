@@ -2,7 +2,7 @@
 #include "style.glsl"
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
-#include "rain_rings.glsl"
+#include "storm_sea.glsl"
 
 in vec3 vWorld;
 layout(location = 0) out vec4 fragColor;
@@ -176,6 +176,7 @@ void main()
         vec3 flatSun = normalize(sunInSky(uSunDir) * vec3(1.0, 0.45, 1.0));
         float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
         color = mix(color, mix(vec3(1.25, 0.72, 0.26), vec3(1.25, 0.42, 0.12), uMood.x), 0.92 * glint * sunIsOut());
+        color = mix(color, vec3(1.6, 1.4, 1.8), 0.9 * uMood.z * boltGlint(vWorld, reflected));
         // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
         float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
         float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));

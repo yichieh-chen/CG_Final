@@ -364,6 +364,8 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
 void BossFight::moveTentacles(GameContext& context, float dt)
 {
     const State state = m_logic.state();
+    if (state == State::Telegraph || state == State::Slam)
+        context.world.weather.holdLightning(0.3f); // the arms must be seen
     if (state != State::Telegraph)
         m_aimed = false;
     else if (!m_aimed && m_logic.stateProgress() > 0.1f) {

@@ -118,6 +118,25 @@ void testFlashes()
         CHECK(begins[i] - begins[i - 2] > 1.0f);
 }
 
+// Without the switch the thunder still rolls, but nothing flashes: the clouds glow a little, and slowly.
+void testCalm()
+{
+    Weather weather;
+    weather.lightning = false;
+    weather.jumpTo(Weather::Mood::Storm);
+    float before = 0.0f;
+    float brightest = 0.0f;
+    for (int i = 0; i < 60 * 60; ++i) {
+        weather.update(kStep);
+        CHECK(weather.flash() == 0.0f);
+        CHECK(std::abs(weather.glow() - before) < 0.02f);
+        before = weather.glow();
+        brightest = std::max(brightest, before);
+    }
+    CHECK(weather.strike().number > 4);
+    CHECK(brightest > 0.2f && brightest < 0.35f);
+}
+
 void testHold()
 {
     // Wherever the hold begins, the next second stays dark.
@@ -143,6 +162,7 @@ int main()
     testRain();
     testRhythm();
     testFlashes();
+    testCalm();
     testHold();
     return 0;
 }

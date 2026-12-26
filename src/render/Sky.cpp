@@ -139,6 +139,6 @@ void Sky::draw(const PassView& view, const FrameContext& frame) const
 
     m_drawShader.use();
     m_drawShader.set("uInvViewProjection", glm::inverse(view.projection * glm::mat4(glm::mat3(view.view))));
-    setUniforms(m_drawShader, momentOf(frame), frame.flash, frame.pixelScale() * view.resolution);
+    setUniforms(m_drawShader, momentOf(frame), frame.glow, frame.pixelScale() * view.resolution);
     drawFullscreenTriangle();
 }

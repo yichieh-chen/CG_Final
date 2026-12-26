@@ -1,6 +1,8 @@
-// Rings of raindrops on the sea. Needs common.glsl and uTime.
+// What the storm does to the sea: rings of raindrops and the mirror image of lightning.
+// Needs common.glsl and uTime.
 
 uniform float uRain; // 0..1
+uniform vec4 uBolt;  // where it hits the sea, and how high above it begins
 
 // In every cell of a grid one drop falls after another, each at another place. Two thin circles
 // grow around it and vanish. 0..1 = how much of the pixel a line covers.
@@ -26,4 +28,15 @@ float rainRings(vec2 xz)
     vec2 across = fromDrop / max(d, 1e-4);
     float line = 1.0 - smoothstep(0.6, 1.6, nearest / max(abs(dot(across, dx)) + abs(dot(across, dy)), 1e-5));
     return uRain * line * max(1.0 - age, 0.0) * smoothstep(0.1, 0.04, pixel);
+}
+
+// Broken by the waves: 1 where the reflected ray passes close to the bolt.
+float boltGlint(vec3 world, vec3 reflected)
+{
+    vec2 toBolt = uBolt.xz - world.xz;
+    float away = length(toBolt);
+    float level = max(length(reflected.xz), 1e-4);
+    float aside = dot(reflected.xz, toBolt) / max(level * away, 1e-4); // cosine of the angle to it, seen from above
+    float height = away * reflected.y / level;
+    return smoothstep(0.9985, 0.9992, aside) * step(height, uBolt.w);
 }

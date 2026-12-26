@@ -118,7 +118,8 @@ void Storm::draw(const FrameContext& frame, const Texture& sceneDepth)
     glBindVertexArray(m_vao);
     sceneDepth.bind(0);
     const glm::mat4 viewProjection = frame.camera.projection * frame.camera.view;
-    drawBolt(frame, viewProjection);
+    if (frame.flash > 0.0f)
+        drawBolt(frame, viewProjection);
     if (frame.rain > 0.0f && frame.camera.eye.y > kWaterLevel)
         drawRain(frame, viewProjection);
     glDisable(GL_BLEND);
@@ -126,11 +127,6 @@ void Storm::draw(const FrameContext& frame, const Texture& sceneDepth)
 
 void Storm::drawBolt(const FrameContext& frame, const glm::mat4& viewProjection) const
 {
-    // Without lightning the clouds only glow for a while, too slowly for a flash.
-    const float calm = glm::smoothstep(0.0f, 0.9f, frame.strikeAge) * (1.0f - glm::smoothstep(0.9f, 2.6f, frame.strikeAge));
-    const float strength = frame.lightning ? frame.flash : 0.45f * calm;
-    if (m_strike == 0 || strength <= 0.0f)
-        return;
     const Shader& s = m_boltShader;
     s.use();
     s.set("uViewProjection", viewProjection);
@@ -140,10 +136,10 @@ void Storm::drawBolt(const FrameContext& frame, const glm::mat4& viewProjection)
     s.set("uHeight", m_height);
     s.set("uDistance", glm::distance(m_ground, frame.camera.eye));
     s.set("uSeed", static_cast<float>(m_strike % 97));
-    s.set("uStrength", strength);
+    s.set("uStrength", frame.flash);
     s.set("uGrown", glm::clamp(frame.strikeAge / 0.05f, 0.0f, 1.0f));
     s.set("uSceneDepth", 0);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, frame.lightning ? kBoltPieces : 1);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, kBoltPieces);
 }
 
 void Storm::drawRain(const FrameContext& frame, const glm::mat4& viewProjection) const

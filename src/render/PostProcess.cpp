@@ -68,7 +68,7 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     s.set("uNormal", 1);
     s.set("uDepthToView", depthToViewConstants(frame.camera.projection));
     s.set("uOrtho", frame.camera.projection[3][3] == 1.0f ? 1 : 0);
-    s.set("uColor", settings.outlineColor);
+    s.set("uColor", (1.0f - 0.9f * frame.flash) * settings.outlineColor); // not lighter than the silhouettes in front of lightning
     s.set("uStrength", settings.outlineStrength);
     const float width = static_cast<float>(settings.outlineWidth) * frame.pixelScale();
     s.set("uWidth", std::max(static_cast<int>(std::lround(width)), 1));

@@ -71,7 +71,7 @@ vec3 styleShade(vec3 albedo, vec3 n, vec3 v, vec3 l, float shadow, vec2 fragCoor
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(dot(n, l), 0.0) * direct;
     color += byMood(vec3(0.55, 0.23, 0.077), vec3(0.50, 0.13, 0.085), vec3(0.15, 0.12, 0.27)) * step(0.28, rim);
     // Lightning behind it all: only a silhouette is left.
-    return mix(color, color * vec3(0.13, 0.10, 0.13), uMood.z);
+    return mix(color, color * vec3(0.07, 0.055, 0.085), uMood.z);
 }
 
 // The haze of rain, and what lightning makes of it.

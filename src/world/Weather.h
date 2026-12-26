@@ -28,7 +28,11 @@ public:
         float age = 1000.0f; // seconds since it began
     };
     const Strike& strike() const { return m_strike; }
-    float flash() const;               // 0..1, the light of the last strike at this moment: two soft flashes
+    // The light of the last strike at this moment, 0..1. flash() turns the whole picture into silhouettes for
+    // two short moments, glow() is what the clouds show. Without the switch there is no flash, and the clouds
+    // only glow a little, too slowly to be called one.
+    float flash() const;
+    float glow() const;
     void strikeNow();                  // unless the last one is hardly over
     void holdLightning(float seconds); // no strike begins before that, while the player has to see something
 

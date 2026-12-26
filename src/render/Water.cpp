@@ -323,6 +323,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uSunDir", glm::normalize(frame.sunDirection));
     shader.set("uMood", frame.mood());
     shader.set("uRain", frame.rain);
+    shader.set("uBolt", frame.bolt);
     shader.set("uPixelScale", frame.pixelScale());
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.

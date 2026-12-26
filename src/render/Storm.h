@@ -23,6 +23,7 @@ public:
     // be attached to the bound framebuffer.
     void draw(const FrameContext& frame, const Texture& sceneDepth);
 
+    glm::vec4 bolt() const { return {m_ground, m_height}; } // FrameContext::bolt
     // Where the thunder of the last strike comes from, in the step in which it arrives at the camera.
     const std::optional<glm::vec3>& thunder() const { return m_thunder; }
 

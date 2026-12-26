@@ -54,10 +54,18 @@ float Weather::rainfall() const
 
 float Weather::flash() const
 {
+    if (!lightning)
+        return 0.0f;
     const auto pulse = [age = m_strike.age](float begin, float end, float gone) {
         return glm::smoothstep(begin, begin + 0.04f, age) * (1.0f - glm::smoothstep(end, gone, age));
     };
     return std::max(0.8f * pulse(0.0f, 0.12f, 0.24f), pulse(0.28f, 0.46f, 1.0f));
+}
+
+float Weather::glow() const
+{
+    const float calm = glm::smoothstep(0.0f, 1.0f, m_strike.age) * (1.0f - glm::smoothstep(1.0f, 3.0f, m_strike.age));
+    return lightning ? flash() : 0.3f * calm;
 }
 
 void Weather::strikeNow()

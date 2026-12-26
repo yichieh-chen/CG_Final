@@ -47,7 +47,7 @@ void main()
     float near = clamp(260.0 / uDistance, 0.75, 1.4); // the line of a pen, but a little thicker when it is close
     vec2 from = vec2(0.0, 1.0);
     vec2 to = vec2(0.0);
-    vec2 width = vec2(0.12);
+    vec2 width = vec2(0.16, 0.05);
     vKind = 0;
     if (gl_InstanceID > 0) {
         int piece = (gl_InstanceID - 1) % PIECES;

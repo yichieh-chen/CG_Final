@@ -812,10 +812,13 @@ FrameContext App::frameContext() const
     // A plan of the track has no sky to flash, and a paused picture must not stay lit.
     const bool plan = frame.camera.projection[3][3] == 1.0f;
     const bool paused = m_playing && m_scene->game.paused();
-    frame.flash = weather.lightning && !plan && !paused ? weather.flash() : 0.0f;
+    if (!plan && !paused) {
+        frame.flash = weather.flash();
+        frame.glow = weather.glow();
+    }
     frame.strikes = weather.strike().number;
     frame.strikeAge = weather.strike().age;
-    frame.lightning = weather.lightning;
+    frame.bolt = m_scene->storm.bolt();
     frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
     frame.cloudsMove = weather.clouds;
     frame.rain = weather.rainfall();

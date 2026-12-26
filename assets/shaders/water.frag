@@ -1,6 +1,7 @@
 #include "common.glsl"
 #include "style.glsl"
 #include "water_surface.glsl"
+#include "whirlpool.glsl"
 
 in vec3 vWorld;
 layout(location = 0) out vec4 fragColor;
@@ -92,7 +93,7 @@ void main()
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vWorld.xz)).xyz;
     vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vWorld.xz)).xyz, texture(uHeightMap, detailUvB(vWorld.xz)).xyz);
     vec3 swell = swellSurface(vWorld.xz, length(fwidth(vWorld.xz)));
-    vec3 broad = swell + ripples;
+    vec3 broad = swell + ripples + whirlpoolSurface(vWorld.xz);
     vec2 slope = broad.yz + detail.yz;
 
     float side = uUnderwater == 1 ? -1.0 : 1.0;
@@ -184,6 +185,7 @@ void main()
         crest = max(crest, swellCrest(swell));
         vec3 foam = FOAM_COLOR;
         color = mix(color, foam, 0.85 * max(shore, crest));
+        color = whirlpoolColor(color, vWorld.xz);
     }
 
     color = styleFog(color, skyAt(normalize(vec3(ray.x, 0.01, ray.z))), distanceToEye);

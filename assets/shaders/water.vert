@@ -1,4 +1,6 @@
+#include "common.glsl"
 #include "water_surface.glsl"
+#include "whirlpool.glsl"
 
 out vec3 vWorld;
 
@@ -19,7 +21,7 @@ void main()
     vec2 cellSize = uHalfSize * 2.0 / float(uGridCells) * (uLinearPart + (1.0 - uLinearPart) * uPower * pow(a, vec2(uPower - 1.0)));
     float spacing = max(cellSize.x, cellSize.y);
 
-    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x;
+    float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x + whirlpoolSurface(xz).x;
     vWorld = vec3(xz.x, height, xz.y);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }

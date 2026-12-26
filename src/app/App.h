@@ -3,8 +3,10 @@
 #include "app/Camera.h"
 #include "core/Picking.h"
 #include "game/GameMode.h"
+#include "game/Settings.h"
 #include "render/PostProcess.h"
 #include "render/WorldRenderer.h"
+#include "world/Weather.h"
 
 #include <memory>
 #include <optional>
@@ -26,6 +28,7 @@ struct AppOptions {
     bool showUi = true;
     StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
     std::string track; // file name in assets/tracks; empty = the default track
+    Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
 
     bool benchmark = false; // measure the performance tricks and exit
@@ -78,6 +81,8 @@ private:
     void emitSteam(float dt);
     void updateAudio();
     GameInput gameInput();
+    void applySettings();
+    FrameContext frameContext() const; // of the current view
     void render();
     void renderScene(const FrameContext& frame, const WorldViewSettings& view);
     void runBenchmark();
@@ -105,6 +110,7 @@ private:
     std::unique_ptr<Scene> m_scene;
 
     Camera m_camera;
+    Settings m_settings;
     PostSettings m_post;
     WorldViewSettings m_view;
     bool m_playing = false;

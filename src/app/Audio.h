@@ -4,7 +4,11 @@
 
 #include <memory>
 
-enum class Sound { Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose, Count };
+enum class Sound {
+    Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose,
+    Thunder, FishLeap, InkBomb, Whirlpool, PowerUp,
+    Count
+};
 
 // Synthesised sounds and music; needs no audio files. When the machine has no
 // audio device every call is silently ignored, so callers never have to check.
@@ -33,6 +37,7 @@ public:
     // Looping layers, called every frame. speed is in units per second.
     void setTrain(const glm::vec3& position, float speed);
     void setSea(float level);                                          // 0..1
+    void setRain(float level);                                         // 0..1
     enum class Music { None, Calm, Battle, Boss };
     void setMusic(Music music);                                        // crossfades
 

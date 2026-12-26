@@ -112,7 +112,7 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     if (settings.antialias)
         m_display.bind();
     else
-        Framebuffer::bindDefault(m_scene.width(), m_scene.height());
+        Framebuffer::bindDefault(frame.outputWidth, frame.outputHeight);
     const Shader& s = m_finalShader;
     s.use();
     s.set("uScene", 0);
@@ -129,7 +129,7 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     drawFullscreenTriangle();
 
     if (settings.antialias) {
-        Framebuffer::bindDefault(m_scene.width(), m_scene.height());
+        Framebuffer::bindDefault(frame.outputWidth, frame.outputHeight);
         m_fxaaShader.use();
         m_fxaaShader.set("uPicture", 0);
         m_display.color().bind(0);

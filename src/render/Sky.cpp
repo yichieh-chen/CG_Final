@@ -57,7 +57,11 @@ void Sky::bake(const glm::vec3& sunDirection)
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 }
 
-void Sky::draw(const PassView& view) const
+void Sky::update(const FrameContext&)
+{
+}
+
+void Sky::draw(const PassView& view, const FrameContext&) const
 {
     const GlStateScope restore;
     glEnable(GL_DEPTH_TEST);

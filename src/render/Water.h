@@ -28,12 +28,21 @@ struct WaterSettings {
 // Without height map and ripples, which only exist on the GPU.
 float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float time);
 
+// A vortex in the surface; there is at most one.
+struct Whirlpool {
+    glm::vec2 center{0.0f};
+    float radius = 20.0f;
+    float strength = 0.0f; // 0 = none, 1 = fully open
+    float turn = 0.0f;     // radians that it has turned so far
+};
+
 class Water {
 public:
     Water();
     ~Water();
 
     WaterSettings settings;
+    Whirlpool whirlpool;
 
     // Required before the first draw(). The texture must outlive the water.
     void setSky(const Texture& cubemap);

@@ -5,6 +5,7 @@
 #include "world/Flock.h"
 #include "world/Track.h"
 #include "world/Train.h"
+#include "world/Weather.h"
 
 #include <functional>
 #include <vector>
@@ -18,7 +19,12 @@ struct IslandSite {
 };
 
 // Meshes that gameplay may place without knowing about rendering.
-enum class ModelId { SeaMonster, BossHead, Treasure, Buoy, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker, Count };
+enum class ModelId {
+    SeaMonster, FlyingFish, FlyingFishWing, BossHead,
+    Treasure, RepairKit, SpreadShot, DoubleScore, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker,
+    Buoy, Sailboat,
+    Count
+};
 
 struct Prop {
     ModelId model = ModelId::Buoy;
@@ -35,6 +41,7 @@ struct World {
     Track track;
     Train train;
     Flock flock;
+    Weather weather;
     std::vector<IslandSite> sites;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;

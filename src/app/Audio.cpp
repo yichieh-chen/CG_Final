@@ -44,6 +44,11 @@ constexpr SoundTraits kTraits[] = {
     {synth::trackRepair, 2, 4.0f, 0.0f, 120.0f},
     {synth::win, 1, 20.0f, 0.0f, 100.0f},
     {synth::lose, 1, 20.0f, 0.0f, 100.0f},
+    {synth::thunder, 2, 4.0f, 0.08f, 300.0f},
+    {synth::fishLeap, 4, 0.8f, 0.10f, 60.0f},
+    {synth::inkBomb, 4, 1.5f, 0.08f, 100.0f},
+    {synth::whirlpool, 2, 3.0f, 0.03f, 100.0f},
+    {synth::powerUp, 2, 4.0f, 0.0f, 120.0f},
 };
 static_assert(sizeof(kTraits) / sizeof(kTraits[0]) == kSoundCount, "one entry per sound");
 constexpr float kTrainReach = 45.0f;
@@ -124,11 +129,20 @@ struct Voice {
     float filtered = 0.0f;
 };
 
+// A sound that never stops, wide in stereo.
+struct Loop {
+    synth::Buffer buffer;
+    std::atomic<float> level{0.0f};
+    float gain = 0.0f; // follows the level
+    std::size_t cursor = 0;
+};
+
 // The audio side. After loading, only the mixing thread touches the plain members.
 class Mixer {
 public:
     std::array<synth::Buffer, kSoundCount> sounds;
-    synth::Buffer sea;
+    Loop sea;
+    Loop rain;
     std::array<synth::Music, kTrackCount> tracks;
     synth::TrainSound train;
     std::array<std::atomic<bool>, kTrackCount> trackReady{};
@@ -137,7 +151,6 @@ public:
     std::atomic<int> music{-1}; // index into tracks, or -1
     std::atomic<float> masterVolume{0.0f};
     std::atomic<float> musicVolume{0.0f};
-    std::atomic<float> seaLevel{0.0f};
     std::atomic<float> trainSpeed{0.0f};
     std::atomic<float> trainX{0.0f}, trainY{0.0f}, trainZ{0.0f};
     std::atomic<int> audibleVoices{0};
@@ -261,19 +274,19 @@ private:
         m_trainRight = target.right;
     }
 
-    void mixSea()
+    void mixLoop(Loop& loop)
     {
-        const float target = std::clamp(seaLevel.load(std::memory_order_relaxed), 0.0f, 1.0f);
-        const float end = m_seaGain + 0.01f * (target - m_seaGain);
-        const std::size_t size = sea.size();
+        const float target = std::clamp(loop.level.load(std::memory_order_relaxed), 0.0f, 1.0f);
+        const float end = loop.gain + 0.01f * (target - loop.gain);
+        const std::size_t size = loop.buffer.size();
         for (int i = 0; i < kBlock; ++i) {
             // The same loop half a turn apart is unrelated noise, which sounds wide.
-            const float gain = m_seaGain + (end - m_seaGain) * static_cast<float>(i) / static_cast<float>(kBlock);
-            m_block[static_cast<std::size_t>(2 * i)] += gain * sea[m_seaCursor];
-            m_block[static_cast<std::size_t>(2 * i + 1)] += gain * sea[(m_seaCursor + size / 2) % size];
-            m_seaCursor = (m_seaCursor + 1) % size;
+            const float gain = loop.gain + (end - loop.gain) * static_cast<float>(i) / static_cast<float>(kBlock);
+            m_block[static_cast<std::size_t>(2 * i)] += gain * loop.buffer[loop.cursor];
+            m_block[static_cast<std::size_t>(2 * i + 1)] += gain * loop.buffer[(loop.cursor + size / 2) % size];
+            loop.cursor = (loop.cursor + 1) % size;
         }
-        m_seaGain = end;
+        loop.gain = end;
     }
 
     void mixMusic()
@@ -335,7 +348,8 @@ private:
         }
         audibleVoices.store(audible, std::memory_order_relaxed);
         mixTrain();
-        mixSea();
+        mixLoop(sea);
+        mixLoop(rain);
         mixMusic();
 
         const float master = std::max(masterVolume.load(std::memory_order_relaxed), 0.0f);
@@ -353,8 +367,6 @@ private:
     float m_trainLeft = 0.0f;
     float m_trainRight = 0.0f;
     float m_trainFiltered = 0.0f;
-    float m_seaGain = 0.0f;
-    std::size_t m_seaCursor = 0;
     std::array<float, kTrackCount> m_fade{};
     std::array<std::size_t, kTrackCount> m_musicCursor{};
     float m_duck = 1.0f;
@@ -431,7 +443,8 @@ struct Audio::Impl {
             return;
         for (std::size_t i = 0; i < kSoundCount; ++i)
             mixer.sounds[i] = kTraits[i].make();
-        mixer.sea = synth::sea();
+        mixer.sea.buffer = synth::sea();
+        mixer.rain.buffer = synth::rain();
         if (output != Output::Offline && (quit || ma_device_start(&device) != MA_SUCCESS))
             return;
         ready.store(true, std::memory_order_release);
@@ -511,7 +524,12 @@ void Audio::setTrain(const glm::vec3& position, float speed)
 void Audio::setSea(float level)
 {
     m_impl->setVolumes(*this);
-    m_impl->mixer.seaLevel.store(level, std::memory_order_relaxed);
+    m_impl->mixer.sea.level.store(level, std::memory_order_relaxed);
+}
+
+void Audio::setRain(float level)
+{
+    m_impl->mixer.rain.level.store(level, std::memory_order_relaxed);
 }
 
 void Audio::setMusic(Music music)

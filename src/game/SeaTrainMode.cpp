@@ -32,7 +32,7 @@ SeaTrainMode::SeaTrainMode(const World& world, std::string scoreFile) : m_rules(
 void SeaTrainMode::enter(GameContext& context)
 {
     World& world = context.world;
-    m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train};
+    m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train, world.weather.mood()};
     m_wantsToLeave = m_wantsToQuit = false;
     showTitle(context);
 }
@@ -59,6 +59,7 @@ void SeaTrainMode::showTitle(GameContext& context)
     prepareTrain(world);
     world.train.boost = 0.0f;
     world.gapBegin = world.gapEnd = 0.0f;
+    world.weather.jumpTo(Weather::Mood::Dusk); // the lighthouses are lit
     m_title = true;
     m_paused = m_restart = m_toTitle = false;
     m_time = 0.0f;
@@ -82,6 +83,7 @@ void SeaTrainMode::startRound(GameContext& context)
     m_boss.stop(context);
     prepareTrain(world);
     world.train.place(world.track, 0.0f);
+    world.weather.jumpTo(Weather::Mood::Sunset);
     m_rules.start(world, ++m_round, m_difficulty);
     m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
     m_popups.clear();
@@ -109,6 +111,7 @@ void SeaTrainMode::leave(GameContext& context)
             world.track.setPoints(m_saved->points);
         }
         world.train = m_saved->train;
+        world.weather.jumpTo(m_saved->mood);
         m_saved.reset();
     }
     context.post.dashStrength = 0.0f;
@@ -258,10 +261,12 @@ void SeaTrainMode::playEvents(GameContext& context)
                 break;
             case SeaTrainRules::Act::Monsters:
                 audio.setMusic(Audio::Music::Battle);
+                context.world.weather.goTo(Weather::Mood::Dusk);
                 audio.play(Sound::Whistle);
                 break;
             case SeaTrainRules::Act::Boss:
                 audio.setMusic(Audio::Music::Boss);
+                context.world.weather.goTo(Weather::Mood::Storm);
                 m_boss.start(context, m_rules.settings().bossHealth);
                 if (!m_boss.active())
                     m_rules.bossDefeated();
@@ -354,6 +359,8 @@ void SeaTrainMode::playEvents(GameContext& context)
             m_newBest = !m_autoplayed && m_best.submit(m_rules.difficulty(), m_rules.score());
             m_popups.clear();
             const bool lost = m_rules.outcome() == SeaTrainRules::Outcome::Lost;
+            if (m_rules.outcome() == SeaTrainRules::Outcome::Won)
+                context.world.weather.goTo(Weather::Mood::Sunset); // the storm is over
             audio.setMusic(Audio::Music::Calm);
             audio.play(lost ? Sound::Lose : Sound::Win);
             break;

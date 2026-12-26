@@ -7,13 +7,17 @@
 #include "game/SeaTrainMode.h"
 #include "game/Terrain.h"
 #include "render/GpuTimer.h"
+#include "render/LightBeam.h"
 #include "render/ParticleSystem.h"
 #include "render/PerformanceTricks.h"
+#include "render/Quality.h"
 #include "render/SceneRenderer.h"
 #include "render/Showcase.h"
 #include "render/Sky.h"
+#include "render/Storm.h"
 #include "render/Water.h"
 #include "ui/EditorPanel.h"
+#include "ui/SketchTool.h"
 #include "ui/TrackOverlay.h"
 #include "world/TrackHistory.h"
 #include "world/World.h"
@@ -80,6 +84,8 @@ struct App::Scene {
     Sky sky;
     Water water;
     PostProcess post;
+    LightBeam beam;
+    Storm storm;
     ParticleSystem particles;
     EditorPanel editor;
     Audio audio;
@@ -89,8 +95,10 @@ struct App::Scene {
     Terrain terrain{world.sites};
     TrackHistory history{world.track};
     TrackOverlay overlay;
+    SketchTool sketch;
     Showcase showcase;
     GpuTimer gpuTimer;
+    DynamicResolution resolution;
 
     explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
     {
@@ -118,6 +126,8 @@ App::App(const AppOptions& options) : m_options(options)
         else
             world.track.load(assetPath("tracks/" + options.track));
         m_scene->history = TrackHistory(world.track);
+        world.weather.jumpTo(options.mood);
+        applySettings();
         frameTrack();
         if (options.start != StartScreen::Editor)
             setPlaying(true);
@@ -373,14 +383,11 @@ void App::runBenchmark()
             }
             const double frameBegin = glfwGetTime();
             update(kFixedDt);
-            FrameContext frame;
-            glfwGetFramebufferSize(m_window, &frame.width, &frame.height);
+            FrameContext frame = frameContext();
             frame.width = std::max(frame.width, 1);
             frame.height = std::max(frame.height, 1);
             const float t = static_cast<float>(std::max(i, 0)) / static_cast<float>(run.frames);
             frame.camera = benchmark::cameraAt(t, static_cast<float>(frame.width) / static_cast<float>(frame.height), s.world.track);
-            frame.sunDirection = s.world.sunDirection;
-            frame.time = s.world.time;
             renderScene(frame, editView(frame.camera, static_cast<float>(frame.height)));
             s.gpuTimer.endFrame();
             if (i >= 0) {
@@ -437,6 +444,17 @@ void App::runBenchmark()
     file.close();
     if (!file)
         throw std::runtime_error("cannot write " + m_options.benchmarkPath);
+}
+
+// Carries over what the player has chosen.
+void App::applySettings()
+{
+    Scene& s = *m_scene;
+    applyQuality(m_settings.quality, s.sceneRenderer, s.water.settings, m_post, m_view);
+    s.resolution.enabled = m_settings.dynamicResolution;
+    s.audio.masterVolume = m_settings.masterVolume;
+    s.audio.musicVolume = m_settings.musicVolume;
+    s.world.weather.lightning = m_settings.lightning;
 }
 
 GameContext App::gameContext()
@@ -657,6 +675,14 @@ void App::updateEditing(const Ray& ray)
     }
     if (!m_dragging && !ImGui::IsAnyItemActive())
         m_scene->history.commit(track);
+    if (m_scene->sketch.active()) {
+        if (m_camera.mode != CameraMode::TopDown)
+            m_scene->sketch.cancel();
+        else if (m_scene->sketch.update(m_scene->world, ray, down && !ImGui::GetIO().WantCaptureMouse))
+            selected = -1;
+        m_view.hoveredPoint = -1;
+        return;
+    }
 
     const std::vector<int> under = pointsUnderMouse(ray);
     m_view.hoveredPoint = m_dragging ? selected : under.empty() ? -1 : under.front();
@@ -699,6 +725,10 @@ void App::update(float dt)
     else
         updateEditMode(dt);
     m_camera.update(dt);
+    if (!(m_playing && m_scene->game.paused())) {
+        m_scene->world.weather.update(dt);
+        m_scene->storm.update(frameContext(), dt);
+    }
     updateAudio();
 }
 
@@ -758,7 +788,31 @@ void App::updateAudio()
     s.audio.setListener(view.eye, -toWorld[2], toWorld[1]);
     const bool moving = s.world.train.running && !(m_playing && s.game.paused());
     s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
-    s.audio.setSea(glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f));
+    const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
+    s.audio.setSea(height);
+    s.audio.setRain(s.world.weather.rain ? height * s.world.weather.storm() : 0.0f);
+}
+
+FrameContext App::frameContext() const
+{
+    const World& world = m_scene->world;
+    const Weather& weather = world.weather;
+    FrameContext frame;
+    glfwGetFramebufferSize(m_window, &frame.outputWidth, &frame.outputHeight);
+    const float scale = m_scene->resolution.scale();
+    frame.width = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputWidth)));
+    frame.height = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputHeight)));
+    frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
+    frame.sunDirection = world.sunDirection;
+    frame.time = world.time;
+    frame.dusk = weather.dusk();
+    frame.storm = weather.storm();
+    frame.flash = weather.lightning ? weather.flash() : 0.0f;
+    frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
+    frame.cloudsMove = weather.clouds;
+    frame.rain = weather.rain;
+    frame.beams = weather.beams;
+    return frame;
 }
 
 void App::render()
@@ -771,16 +825,12 @@ void App::render()
     Scene& s = *m_scene;
     m_camera.setRideFrame(s.world.train.riderFrame(s.world.track));
 
-    FrameContext frame;
-    glfwGetFramebufferSize(m_window, &frame.width, &frame.height);
+    FrameContext frame = frameContext();
     if (frame.width == 0 || frame.height == 0) { // minimised
         ImGui::EndFrame();
         glfwWaitEventsTimeout(0.05);
         return;
     }
-    frame.camera = currentView(static_cast<float>(frame.width) / static_cast<float>(frame.height));
-    frame.sunDirection = s.world.sunDirection;
-    frame.time = s.world.time;
     if (m_playing && m_chaseView && !s.game.usesPointer())
         frame.aim = s.game.aim();
 
@@ -812,12 +862,13 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     if (!m_playing)
         s.showcase.append(items, view.creatureDetail);
     s.sceneRenderer.stats() = {};
+    s.sky.update(frame);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;
     const auto drawOpaque = [&](const PassView& pass) {
         s.sceneRenderer.draw(items, pass, frame, caustics);
-        s.sky.draw(pass);
+        s.sky.draw(pass, frame);
     };
     s.gpuTimer.begin(FramePass::WaterMaps);
     s.water.prepare(frame, [&](const PassView& pass) {
@@ -833,6 +884,8 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.water.draw(frame);
     s.gpuTimer.begin(FramePass::Post);
     s.post.beginParticles(frame, m_post);
+    s.beam.draw(frame, s.worldRenderer.lamps(), s.post.depth());
+    s.storm.draw(frame, s.post.depth());
     s.particles.draw(frame, s.post.depth());
     s.post.finish(frame, m_post);
     s.gpuTimer.end();
@@ -877,9 +930,11 @@ void App::drawUi()
     }
     drawOverlay();
     if (m_showUi) {
-        EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history,
+        EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history, s.sketch, m_settings,
                                      s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railFrames(), s.particles.count()};
         s.editor.draw(targets);
+        if (targets.settingsChanged)
+            applySettings();
         if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
             for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
                 if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
@@ -903,9 +958,11 @@ void App::drawOverlay()
     const glm::vec2 size = windowSize();
     const PassView camera = m_camera.view(size.x / size.y);
     const WorldViewSettings view = editView(camera, size.y);
-    if (m_camera.mode == CameraMode::TopDown)
+    if (m_camera.mode == CameraMode::TopDown) {
         s.overlay.drawTop(s.world, camera, size, view);
-    else if (view.controlPoints)
+        if (s.sketch.active())
+            s.sketch.draw(camera, size);
+    } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
     for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
         TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);

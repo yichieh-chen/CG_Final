@@ -157,6 +157,16 @@ MeshData seaMonster(int level);                    // about 10 units tall, water
 MeshData bossHead(int level);                      // about 35 units tall
 MeshData treasure();                               // stands on y = 0
 MeshData buoy();                                   // waterline at y = 0
+MeshData sailboat();                               // waterline at y = 0
+// A flying fish of about 4 units, origin in the middle of its body. The right wing reaches along +X
+// from the origin and turns around Z; the left one is its mirror image.
+constexpr glm::vec3 kFishWing{0.45f, 0.2f, 0.3f};  // on the body
+MeshData flyingFish();
+MeshData flyingFishWing();
+// Bonuses that float on the sea, about as large as treasure(), standing on y = 0.
+MeshData repairKit();
+MeshData spreadShot();
+MeshData doubleScore();
 MeshData bullet();                                 // white tracer, flies along +Z
 
 } // namespace models

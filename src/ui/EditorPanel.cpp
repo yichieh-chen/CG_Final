@@ -53,6 +53,8 @@ void EditorPanel::draw(Targets& t)
             drawTrain(t);
         if (ImGui::CollapsingHeader("Track", ImGuiTreeNodeFlags_DefaultOpen))
             drawTrack(t);
+        if (ImGui::CollapsingHeader("Sky and weather"))
+            drawWeather(t);
         if (ImGui::CollapsingHeader("Water"))
             drawWater(t);
         if (ImGui::CollapsingHeader("Rendering"))
@@ -169,9 +171,25 @@ void EditorPanel::drawTrack(Targets& t)
         ImGui::TextDisabled("Click a point; drag moves, Ctrl lifts");
     }
 
+    if (ImGui::Button(t.sketch.active() ? "Stop drawing" : "Draw a track (K)")) {
+        if (t.sketch.active()) {
+            t.sketch.cancel();
+        } else {
+            t.camera.mode = CameraMode::TopDown;
+            t.sketch.start();
+        }
+    }
+    tip("Draw a loop with the mouse in the top view. It becomes a B-spline track.");
+    if (!t.sketch.message().empty())
+        ImGui::TextWrapped("%s", t.sketch.message().c_str());
+
     ImGui::Checkbox("Show points", &t.view.controlPoints);
     ImGui::SameLine();
     ImGui::Checkbox("Adaptive rails", &t.view.adaptiveRails);
+    ImGui::Checkbox("Show rail samples", &t.view.samplePoints);
+    ImGui::BeginDisabled(!t.view.samplePoints);
+    ImGui::Checkbox("Compare with even spacing", &t.view.compareSampling);
+    ImGui::EndDisabled();
     ImGui::Text("Length %.0f, %d rail samples", track.length(), t.railFrames);
     drawFiles(t);
 }
@@ -253,6 +271,22 @@ void EditorPanel::save(const Track& track, const std::string& name)
     }
 }
 
+void EditorPanel::drawWeather(Targets& t)
+{
+    Weather& w = t.world.weather;
+    int mood = static_cast<int>(w.mood());
+    if (ImGui::Combo("Evening", &mood, "Sunset\0Dusk\0Storm\0"))
+        w.goTo(static_cast<Weather::Mood>(mood));
+    ImGui::Checkbox("Moving clouds", &w.clouds);
+    ImGui::SameLine();
+    ImGui::Checkbox("Wind", &w.wind);
+    ImGui::Checkbox("Lighthouse beams", &w.beams);
+    ImGui::Checkbox("Rain", &w.rain);
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Lightning", &t.settings.lightning))
+        t.settingsChanged = true;
+}
+
 void EditorPanel::drawWater(Targets& t)
 {
     WaterSettings& w = t.water.settings;
@@ -273,6 +307,13 @@ void EditorPanel::drawWater(Targets& t)
 void EditorPanel::drawRendering(Targets& t)
 {
     PostSettings& p = t.post;
+    int quality = static_cast<int>(t.settings.quality);
+    if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0")) {
+        t.settings.quality = static_cast<Quality>(quality);
+        t.settingsChanged = true;
+    }
+    if (ImGui::Checkbox("Dynamic resolution", &t.settings.dynamicResolution))
+        t.settingsChanged = true;
     ImGui::Checkbox("Ink outline", &p.outline);
     ImGui::SliderInt("Line width", &p.outlineWidth, 1, 5);
     ImGui::Checkbox("Anti-aliasing", &p.antialias);

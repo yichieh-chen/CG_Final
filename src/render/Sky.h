@@ -10,7 +10,8 @@ class Sky {
 public:
     Sky();
     void bake(const glm::vec3& sunDirection);
-    void draw(const PassView& view) const; // call after opaque objects; depth test LEQUAL inside
+    void update(const FrameContext& frame); // once per frame, before anything is drawn
+    void draw(const PassView& view, const FrameContext& frame) const; // call after opaque objects; depth test LEQUAL inside
     const Texture& cubemap() const { return m_cube; }
 
 private:

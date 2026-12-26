@@ -14,6 +14,8 @@ struct WorldViewSettings {
     float minPointSize = 0.0f;       // radius of a control point per unit of distance: a minimum on screen
     bool hideTrain = false;          // while riding, the locomotive would block the view
     bool adaptiveRails = true;
+    bool samplePoints = false;       // where the curve is sampled for the rails
+    bool compareSampling = false;    // the same number of points at even distances, beside them
     int creatureDetail = 2;          // Loop subdivision steps, 0..3
     bool levelOfDetail = true;       // simpler palms at a distance from the eye
     glm::vec3 eye{0.0f};
@@ -32,6 +34,8 @@ public:
     const RenderList& build(const World& world, const WorldViewSettings& settings);
 
     int railFrames() const { return m_railFrames; }
+    // Of the lighthouses that stand, valid after build().
+    const std::vector<glm::vec3>& lamps() const { return m_lamps; }
 
 private:
     struct InstanceGroup {
@@ -86,6 +90,7 @@ private:
     std::vector<glm::mat4> m_lighthouseTransforms;
     Mesh m_lamp;
     std::vector<glm::vec3> m_lampPositions;
+    std::vector<glm::vec3> m_lamps;
     std::vector<size_t> m_lighthouseSites; // the islands that they stand on
     std::vector<char> m_siteCleared;       // a track runs through the lighthouse of that island
 

@@ -14,7 +14,7 @@ int usage(const char* program)
 {
     std::fprintf(stderr,
                  "Usage: %s [--size WIDTH HEIGHT] [--view world|top|train] [--no-ui]\n"
-                 "       [--track FILE_IN_ASSETS_TRACKS] [--title | --edit | --play]\n"
+                 "       [--track FILE_IN_ASSETS_TRACKS] [--weather sunset|dusk|storm] [--title | --edit | --play]\n"
                  "       [--screenshot out.png [--time SECONDS]]\n"
                  "       [--benchmark [report.txt] [--frames FRAMES_PER_RUN]]\n",
                  program);
@@ -61,6 +61,16 @@ int main(int argc, char** argv)
                 return usage(argv[0]);
         } else if (arg == "--track" && left >= 1) {
             options.track = argv[++i];
+        } else if (arg == "--weather" && left >= 1) {
+            const std::string mood = argv[++i];
+            if (mood == "sunset")
+                options.mood = Weather::Mood::Sunset;
+            else if (mood == "dusk")
+                options.mood = Weather::Mood::Dusk;
+            else if (mood == "storm")
+                options.mood = Weather::Mood::Storm;
+            else
+                return usage(argv[0]);
         } else if (arg == "--title") {
             start = StartScreen::Title;
         } else if (arg == "--edit") {

@@ -33,8 +33,18 @@ struct FrameContext {
     PassView camera;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;
-    int width = 0;
+    int width = 0;         // of the picture that is drawn
     int height = 0;
+    int outputWidth = 0;   // of the window, which it may be enlarged to
+    int outputHeight = 0;
+    // The weather, see world/Weather.h. All of it is 0 in the golden evening light.
+    float dusk = 0.0f;
+    float storm = 0.0f;
+    float flash = 0.0f;    // lightning at this moment
+    float wind = 0.0f;     // how far palms sway, 0 = not at all
+    bool cloudsMove = false;
+    bool rain = false;
+    bool beams = false;    // the lighthouses are lit
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};
 

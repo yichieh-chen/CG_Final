@@ -330,6 +330,8 @@ void Water::draw(const FrameContext& frame)
     shader.set("uSceneReflection", reflection ? 1 : 0);
     shader.set("uSceneRefraction", refraction ? 1 : 0);
     shader.set("uUnderwater", isUnderwater(settings, frame) ? 1 : 0);
+    shader.set("uWhirlpool", glm::vec4(whirlpool.center, whirlpool.radius, whirlpool.strength));
+    shader.set("uWhirlpoolTurn", whirlpool.turn);
     shader.set("uSky", 2);
     shader.set("uReflection", 3);
     shader.set("uRefraction", 4);

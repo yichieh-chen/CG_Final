@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Camera.h"
+#include "game/Settings.h"
 #include "render/GpuTimer.h"
 #include "render/PerformanceTricks.h"
 #include "render/PostProcess.h"
@@ -8,6 +9,7 @@
 #include "render/Showcase.h"
 #include "render/Water.h"
 #include "render/WorldRenderer.h"
+#include "ui/SketchTool.h"
 #include "world/TrackHistory.h"
 #include "world/World.h"
 
@@ -28,6 +30,8 @@ public:
         WorldViewSettings& view;
         bool& headlight;
         TrackHistory& history;
+        SketchTool& sketch;
+        Settings& settings;
         Showcase& showcase;
         const SceneStats& stats;
         const GpuTimer& gpuTimer;
@@ -38,6 +42,7 @@ public:
         // Set by the panel for the application to carry out.
         bool frameTrack = false;
         bool lookAtShowcase = false;
+        bool settingsChanged = false;
     };
     void draw(Targets& t);
     // Right edge of the space that the panel covers at its first position.
@@ -47,6 +52,7 @@ private:
     void drawTrain(Targets& t);
     void drawTrack(Targets& t);
     void drawFiles(Targets& t);
+    void drawWeather(Targets& t);
     void drawWater(Targets& t);
     void drawRendering(Targets& t);
     void drawShowcase(Targets& t);

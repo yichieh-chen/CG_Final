@@ -47,6 +47,7 @@ private:
         unsigned trackRevision = 0;
         CurveType curveType = CurveType::BSpline;
         Train train;
+        Weather::Mood mood = Weather::Mood::Sunset;
     };
 
     void showTitle(GameContext& context);

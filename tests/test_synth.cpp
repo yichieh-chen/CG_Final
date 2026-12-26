@@ -80,7 +80,8 @@ void testEffects()
     const Case cases[] = {
         {synth::gunshot, 0.15f, 0.5f}, {synth::explosion, 1.2f, 2.5f}, {synth::splash, 0.6f, 1.6f}, {synth::pickup, 0.3f, 1.2f},
         {synth::monsterHurt, 0.2f, 0.8f}, {synth::monsterDown, 0.8f, 2.0f}, {synth::whistle, 1.2f, 2.5f}, {synth::bossRoar, 2.0f, 3.5f},
-        {synth::trackBreak, 1.0f, 2.2f}, {synth::trackRepair, 1.0f, 2.2f}, {synth::win, 3.0f, 6.0f}, {synth::lose, 3.0f, 6.0f}};
+        {synth::trackBreak, 1.0f, 2.2f}, {synth::trackRepair, 1.0f, 2.2f}, {synth::win, 3.0f, 6.0f}, {synth::lose, 3.0f, 6.0f},
+        {synth::thunder, 1.2f, 6.0f}, {synth::fishLeap, 0.3f, 1.6f}, {synth::inkBomb, 0.3f, 1.6f}, {synth::whirlpool, 0.6f, 4.0f}, {synth::powerUp, 0.3f, 1.6f}};
     for (const Case& item : cases) {
         const synth::Buffer x = item.make();
         const float seconds = static_cast<float>(x.size()) / kRate;
@@ -132,9 +133,8 @@ void testMusic()
     }
 }
 
-void testSea()
+void testLoop(const synth::Buffer& x)
 {
-    const synth::Buffer x = synth::sea();
     const Stats stats = measure(x);
     CHECK(stats.peak < 0.6f && stats.rms > 0.02f && stats.rms < 0.12f && std::abs(stats.mean) < 0.001f);
     CHECK(std::abs(x.front() - x.back()) <= stats.largestStep);
@@ -313,7 +313,8 @@ int main()
     testEffects();
     testPitches();
     testMusic();
-    testSea();
+    testLoop(synth::sea());
+    testLoop(synth::rain());
     testTrain();
     testLimiter();
     testMixer();

@@ -23,9 +23,15 @@ Buffer trackBreak();
 Buffer trackRepair();
 Buffer win();
 Buffer lose();
+Buffer thunder();
+Buffer fishLeap();  // out of the water
+Buffer inkBomb();   // spat out by the boss
+Buffer whirlpool(); // it opens
+Buffer powerUp();   // a bonus is collected
 
-// Seamless loop of waves and wind.
+// Seamless loops: waves and wind, and rain on the sea.
 Buffer sea();
+Buffer rain();
 
 // Interleaved stereo, 16 bit to keep half a minute per track small. Seamless loops:
 // the tails and the reverb of the last notes are already mixed into the start.

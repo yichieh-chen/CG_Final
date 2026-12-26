@@ -101,6 +101,12 @@ WorldRenderer::WorldRenderer(const World& world)
     const auto model = [this](ModelId id) -> Mesh& { return m_models[static_cast<size_t>(id)]; };
     model(ModelId::Treasure) = Mesh(models::treasure());
     model(ModelId::Buoy) = Mesh(models::buoy());
+    model(ModelId::Sailboat) = Mesh(models::sailboat());
+    model(ModelId::FlyingFish) = Mesh(models::flyingFish());
+    model(ModelId::FlyingFishWing) = Mesh(models::flyingFishWing());
+    model(ModelId::RepairKit) = Mesh(models::repairKit());
+    model(ModelId::SpreadShot) = Mesh(models::spreadShot());
+    model(ModelId::DoubleScore) = Mesh(models::doubleScore());
     model(ModelId::Bullet) = Mesh(models::bullet());
     model(ModelId::TurretBase) = Mesh(models::turretBase());
     model(ModelId::TurretBarrel) = Mesh(models::turretBarrel());
@@ -449,9 +455,11 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
     for (const InstanceGroup& group : m_rocks)
         addGroup(group, settings.instancing);
+    m_lamps.clear();
     for (size_t i = 0; i < m_lighthouses.size(); ++i) {
         if (m_siteCleared[m_lighthouseSites[i]])
             continue;
+        m_lamps.push_back(m_lampPositions[i]);
         add(m_lighthouses[i], m_lighthouseTransforms[i], Material::Plain);
         const float pulse = 1.6f + 1.2f * std::sin(1.7f * world.time + 2.0f * static_cast<float>(i));
         add(m_lamp, glm::translate(identity, m_lampPositions[i]), Material::Emissive, glm::vec4(glm::vec3(1.0f, 0.72f, 0.3f) * pulse, 1.0f)).castShadow = false;

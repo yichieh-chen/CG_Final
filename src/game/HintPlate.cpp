@@ -57,6 +57,12 @@ std::vector<ImVec2> importantPoints(const Canvas& c, const SeaTrainHud::State& s
         add(monster.center());
     for (const SeaTrainRules::Projectile& ink : state.rules.ink())
         add(ink.motion.position);
+    for (const ballistics::Motion& threat : state.rules.threats())
+        add(threat.position);
+    for (const FishSchool& school : state.rules.schools()) {
+        for (const FishSchool::Fish& fish : school.fish())
+            add(fish.motion.position);
+    }
     if (state.bossHint)
         add(*state.bossHint);
     return points;

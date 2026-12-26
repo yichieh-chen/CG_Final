@@ -256,7 +256,13 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
         if (prop.model == ModelId::BossHead)
             m_bossHead = glm::vec3(prop.transform * glm::vec4(0.0f, 19.0f, 4.0f, 1.0f));
     }
-    link.hit = [this, &context](const glm::vec3& p, float radius, float damage) { return m_boss.hit(context, p, radius, damage); };
+    link.hit = [this, &context](const glm::vec3& p, float radius, float damage) {
+        const size_t bombs = m_boss.bombs().size();
+        const bool hit = m_boss.hit(context, p, radius, damage);
+        if (m_boss.bombs().size() < bombs)
+            m_hints.learn(Hints::Kind::Bombs, 0.5f);
+        return hit;
+    };
     link.holdFire = m_boss.capturingMouse();
     link.dying = m_boss.healthFraction() <= 0.0f;
     link.weak = !m_boss.trackBroken() && m_boss.hint();
@@ -453,6 +459,7 @@ void SeaTrainMode::updateHints(const Settings& settings, const GameInput& input,
         return monster.state == SeaTrainRules::Monster::State::Telegraph;
     });
     m_hints.offer(Kind::Mend, boss && m_boss.trackBroken());
+    m_hints.offer(Kind::Bombs, boss && !m_boss.bombs().empty());
     m_hints.offer(Kind::WeakSpot, boss && !m_boss.trackBroken() && m_boss.hint());
     m_hints.offer(Kind::Ink, threatened || !m_rules.ink().empty());
     for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})

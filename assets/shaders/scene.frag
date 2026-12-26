@@ -395,8 +395,12 @@ void main()
         color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
         if (uCreature) {
             // Many of them are as violet as the sea after sunset: light along their edges sets them apart from it.
-            // Not on flat tops, which a low camera sees at the same angle as an edge.
-            float edge = step(0.14, rimOf(n, v)) * smoothstep(-0.45, -0.25, n.y) * (1.0 - smoothstep(0.45, 0.65, n.y));
+            // Not on flat tops, which a low camera sees at the same angle as an edge, and never wider than a
+            // few pixels: an arm that points at the camera is seen at this angle on half of its skin.
+            float facing = dot(n, v);
+            float pixels = facing / max(fwidth(facing), 1e-5) / uPixelScale; // to the edge, about twice as many
+            float edge = step(0.14, rimOf(n, v)) * (1.0 - smoothstep(9.0, 13.0, pixels));
+            edge *= smoothstep(-0.45, -0.25, n.y) * (1.0 - smoothstep(0.45, 0.65, n.y));
             color += edge * (1.0 - uMood.z) * byMood(vec3(0.0), vec3(0.46, 0.22, 0.40), vec3(0.32, 0.20, 0.52));
         }
         if (uMaterial == MATERIAL_METAL || uMaterial == MATERIAL_RAIL)

@@ -308,7 +308,7 @@ $$
 
 `spiral.txt` 繞了很多圈，是最難的例子：全長 1,291 單位，有 74 座支架，最長的無支架區段是 23.9 單位。
 
-![spiral.txt 的支架會避開下層的軌道](images/supports.jpg)
+![spiral.txt 的軌道有好幾層，支架站在下層軌道的兩側](images/supports.jpg)
 
 ### 自適應取樣
 

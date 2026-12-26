@@ -258,6 +258,34 @@ void testHits()
     CHECK(boss.healthFraction() > 0.6f);
 }
 
+// The last hit falls while the track is broken: the track heals, and nothing breaks or falls any more.
+void testWinWithBrokenTrack()
+{
+    World world = makeWorld("archipelago");
+    const Track original = world.track;
+    BossLogic boss;
+    boss.start(world);
+    bool died = false;
+    bool finished = false;
+    for (int step = 0; step < 60 * 240 && !finished; ++step) {
+        world.time += kDt;
+        world.train.update(world.track, kDt);
+        const bool lastPhase = boss.phase() == 2;
+        if (!lastPhase || boss.trackBroken())
+            boss.hit(glm::vec3(boss.headTransform() * glm::vec4(BossLogic::kEye, 1.0f)), 0.5f, 1000.0f);
+        const BossLogic::Events events = boss.update(world, {}, 0.0f, kDt);
+        if (events.died) {
+            CHECK(events.trackHealed);
+            died = true;
+        }
+        if (died)
+            CHECK(!boss.trackBroken() && world.gapBegin == world.gapEnd && !events.trackBroken && !events.trainFell);
+        finished = events.finished;
+    }
+    CHECK(died && finished);
+    checkRestored(world, original);
+}
+
 // When the round is over it dives, whatever it was doing, and does not come up again.
 void testRetreat()
 {
@@ -336,6 +364,7 @@ int main(int, char** argv)
     testPlayerWins();
     testIdlePlayer();
     testStopAnyTime();
+    testWinWithBrokenTrack();
     testRetreat();
     testGapInMesh();
     testTentacle();

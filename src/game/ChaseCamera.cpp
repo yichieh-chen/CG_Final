@@ -80,7 +80,8 @@ void ChaseCamera::lead(const glm::vec3& interest, float comfort, float dt)
 
 void ChaseCamera::reset(const glm::vec3& gun, const glm::mat4& car)
 {
-    m_turn = m_tilt = m_lead = 0.0f;
+    m_turn = m_tilt = m_lead = m_inside = 0.0f;
+    m_through = false;
     m_pitch = -0.2f;
     followHeading(car, 1.0f, glm::pi<float>());
     m_eye = wantedEye(gun);

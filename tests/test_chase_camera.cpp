@@ -75,6 +75,15 @@ void testTunnels()
                 CHECK(!ride.terrain.solid(ride.camera.eye()) || ride.share() >= 1.0f);
             }
         }
+        // A new round from the middle of a tunnel starts with a quiet picture.
+        while (!ride.terrain.solid(ride.gun()) || ride.share() < 1.0f)
+            ride.step();
+        ride.world.train.place(ride.world.track, 0.0f);
+        ride.camera.reset(ride.gun(), ride.car());
+        const float height = ride.camera.eye().y - ride.gun().y;
+        for (int i = 0; i < 20; ++i)
+            ride.step();
+        CHECK(std::abs(ride.camera.eye().y - ride.gun().y - height) < 1.5f);
         std::printf("%-13s %.1f s with the eye in a tunnel\n", track, static_cast<double>(static_cast<float>(inside) * kDt));
         CHECK(inside > 10);
     }

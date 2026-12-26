@@ -17,11 +17,15 @@ struct WaterSettings {
     float heightMapStrength = 0.8f;
     float rippleDamping = 0.996f;
     float refractiveIndex = 1.33f;
+    float storm = 0.0f; // 0..1, from the weather; it raises the waves
 
     // Performance tricks, with switches for comparison.
     bool tileCulling = true;
     bool halfReflection = true;
     bool throttleCaustics = true;
+
+    float swell() const { return sineWaves ? sineAmplitude * (1.0f + 0.3f * storm) : 0.0f; } // where all sine waves meet
+    float chop() const { return heightMap ? heightMapStrength * (1.0f + 0.15f * storm) : 0.0f; }
 };
 
 // Swell height, shared with the GPU so that floating objects match the surface.

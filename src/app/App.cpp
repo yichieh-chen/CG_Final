@@ -726,6 +726,7 @@ void App::update(float dt)
     m_camera.update(dt);
     if (!(m_playing && m_scene->game.paused())) {
         m_scene->world.weather.update(dt);
+        m_scene->water.settings.storm = m_scene->world.weather.storm();
         m_scene->storm.update(frameContext(), dt);
     }
     updateAudio();

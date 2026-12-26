@@ -47,5 +47,11 @@ int main()
     }
     CHECK(crest > 0.7f); // but it is no pond
     CHECK(crest + chop < 2.0f);
+
+    // A storm raises the waves, for the picture and for what floats alike, but not over the grass.
+    WaterSettings stormy;
+    stormy.storm = 1.0f;
+    CHECK(sineWaveHeight(stormy, {10.0f, 20.0f}, 3.0f) / sineWaveHeight(standard, {10.0f, 20.0f}, 3.0f) > 1.2f);
+    CHECK(stormy.swell() + 0.6f * stormy.chop() < 2.6f);
     return 0;
 }

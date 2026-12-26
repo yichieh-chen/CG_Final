@@ -18,6 +18,18 @@ void tip(const char* text)
     ImGui::SetItemTooltip("%s", text);
 }
 
+// Ctrl+click turns a slider into a field for a number, which must stay in the range as well: nine steps of
+// subdivision would fill the memory.
+bool slider(const char* label, float& value, float lowest, float highest, const char* format = "%.2f")
+{
+    return ImGui::SliderFloat(label, &value, lowest, highest, format, ImGuiSliderFlags_AlwaysClamp);
+}
+
+bool slider(const char* label, int& value, int lowest, int highest, const char* format = "%d")
+{
+    return ImGui::SliderInt(label, &value, lowest, highest, format, ImGuiSliderFlags_AlwaysClamp);
+}
+
 } // namespace
 
 EditorPanel::EditorPanel()
@@ -89,14 +101,14 @@ void EditorPanel::drawTrain(Targets& t)
     if (ImGui::Button(">>"))
         train.nudge(t.world.track, 2.0f);
     ImGui::PopItemFlag();
-    ImGui::SliderFloat("Speed", &train.cruiseSpeed, 0.0f, 60.0f, "%.0f");
+    slider("Speed", train.cruiseSpeed, 0.0f, 60.0f, "%.0f");
     tip("Units per second. With gravity: the speed of the chain that pulls the train uphill.");
     ImGui::Checkbox("Arc length", &train.useArcLength);
     tip("On: even speed. Off: even steps of the curve parameter, so the speed follows the point spacing.\nGravity always uses arc length.");
     ImGui::SameLine();
     ImGui::Checkbox("Gravity", &train.usePhysics);
     int cars = train.carCount();
-    if (ImGui::SliderInt("Cars", &cars, 1, 8))
+    if (slider("Cars", cars, 1, 8))
         train.setCarCount(cars);
     ImGui::Checkbox("Headlight", &t.headlight);
     ImGui::Text("Current speed %.1f", train.speed());
@@ -211,7 +223,7 @@ void EditorPanel::drawSampling(Targets& t)
         ImGui::TextColored(color, "%-9s %d samples, at most %.3f off", name, static_cast<int>(rails.samples.frames.size()),
                            static_cast<double>(rails.deviation.distance));
     };
-    ImGui::SliderInt("Samples", &t.view.fewerSamples, 1, 10, "1 of %d");
+    slider("Samples", t.view.fewerSamples, 1, 10, "1 of %d");
     tip("With all samples the difference is too small to see, so both pairs of rails get only a part of them here.");
     deviation("Adaptive:", t.sampleMarks.rails(), yellow);
     deviation("Even:", t.sampleMarks.even(), {0.16f, 0.88f, 0.96f, 1.0f});
@@ -331,16 +343,16 @@ void EditorPanel::drawWater(Targets& t)
 {
     WaterSettings& w = t.water.settings;
     ImGui::Checkbox("Sine waves", &w.sineWaves);
-    ImGui::SliderFloat("Amplitude", &w.sineAmplitude, 0.0f, 2.0f);
+    slider("Amplitude", w.sineAmplitude, 0.0f, 2.0f, "%.3f");
     ImGui::Checkbox("Height map", &w.heightMap);
-    ImGui::SliderFloat("Strength", &w.heightMapStrength, 0.0f, 2.0f);
+    slider("Strength", w.heightMapStrength, 0.0f, 2.0f, "%.3f");
     ImGui::Checkbox("Wave equation", &w.waveEquation);
-    ImGui::SliderFloat("Persistence", &w.rippleDamping, 0.98f, 1.0f, "%.4f");
+    slider("Persistence", w.rippleDamping, 0.98f, 1.0f, "%.4f");
     tip("How long ripples last: the share of their speed that is kept in each step.");
     ImGui::Checkbox("Scene reflection", &w.sceneReflection);
     ImGui::Checkbox("Scene refraction", &w.sceneRefraction);
     ImGui::Checkbox("Caustics", &w.caustics);
-    ImGui::SliderFloat("Refractive index", &w.refractiveIndex, 1.0f, 2.0f);
+    slider("Refractive index", w.refractiveIndex, 1.0f, 2.0f, "%.3f");
     ImGui::TextDisabled("Click the sea to drop a stone");
 }
 
@@ -362,7 +374,7 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::SameLine();
     ImGui::Checkbox("Halftone dots", &p.dots);
     ImGui::Checkbox("Ink outline", &p.outline);
-    ImGui::SliderInt("Line width", &p.outlineWidth, 1, 5);
+    slider("Line width", p.outlineWidth, 1, 5);
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Dithering", &p.dither);
     tip("Fine noise that hides the steps in the colours of the sky.");
@@ -381,13 +393,10 @@ void EditorPanel::drawRendering(Targets& t)
 void EditorPanel::drawPlayer(Targets& t)
 {
     Settings& s = t.settings;
-    const auto slider = [&](const char* label, float& value, float lowest, float highest) {
-        t.settingsChanged |= ImGui::SliderFloat(label, &value, lowest, highest, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    };
-    slider("Volume", s.masterVolume, 0.0f, 1.0f);
-    slider("Music", s.musicVolume, 0.0f, 1.0f);
-    slider("Effects", s.effectsVolume, 0.0f, 1.0f);
-    slider("Mouse speed", s.mouseSpeed, Settings::kSlowestMouse, Settings::kFastestMouse);
+    t.settingsChanged |= slider("Volume", s.masterVolume, 0.0f, 1.0f);
+    t.settingsChanged |= slider("Music", s.musicVolume, 0.0f, 1.0f);
+    t.settingsChanged |= slider("Effects", s.effectsVolume, 0.0f, 1.0f);
+    t.settingsChanged |= slider("Mouse speed", s.mouseSpeed, Settings::kSlowestMouse, Settings::kFastestMouse);
     tip("Of the crosshair in the game; 1 is the speed of the pointer on the desktop.");
     t.settingsChanged |= ImGui::Checkbox("Full screen (F11)", &s.fullscreen);
     ImGui::SameLine();
@@ -410,10 +419,10 @@ void EditorPanel::drawShowcase(Targets& t)
     ImGui::EndDisabled();
     ImGui::Checkbox("Wireframe", &s.wireframe);
     ImGui::EndDisabled();
-    ImGui::SliderInt("Subdivision", &t.view.creatureDetail, 0, Showcase::kLevels - 1);
+    slider("Subdivision", t.view.creatureDetail, 0, Showcase::kLevels - 1);
     tip("Steps of Loop subdivision, here and in the game.");
     ImGui::BeginDisabled(!s.visible);
-    ImGui::SliderFloat("Dissolve", &s.dissolve, 0.0f, 1.0f, "%.2f");
+    slider("Dissolve", s.dissolve, 0.0f, 1.0f);
     if (ImGui::Button("Shatter"))
         t.showcase.shatter();
     tip("What happens to a defeated creature");

@@ -53,6 +53,8 @@ public:
     // WaterSim::kWaveSpeed. Call it once per wave: every call adds another crest.
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength);
 
+    void calm(); // no ripples and no whirlpool
+
     void update(float dt); // fixed step; runs the ripple simulation on the GPU
     // Before the main pass: ripple normals, caustics, reflection and refraction views.
     void prepare(const FrameContext& frame, const DrawSceneFn& drawScene);

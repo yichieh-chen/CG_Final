@@ -317,12 +317,17 @@ void EditorPanel::drawRendering(Targets& t)
     }
     if (ImGui::Checkbox("Dynamic resolution", &t.settings.dynamicResolution))
         t.settingsChanged = true;
+    ImGui::Checkbox("Flat bands", &p.bands);
+    ImGui::SameLine();
+    ImGui::Checkbox("Halftone dots", &p.dots);
     ImGui::Checkbox("Ink outline", &p.outline);
     ImGui::SliderInt("Line width", &p.outlineWidth, 1, 5);
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Bloom", &p.bloom);
     ImGui::Checkbox("Shadows", &t.scene.shadows);
     ImGui::Checkbox("Parallax rock", &t.scene.parallax);
+    ImGui::SameLine();
+    ImGui::Checkbox("Rock normal map", &t.scene.rockRelief);
     int style = static_cast<int>(p.dashStyle);
     if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
         p.dashStyle = static_cast<DashStyle>(style);

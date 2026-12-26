@@ -95,7 +95,10 @@ MeshData tunnelFloor(const TunnelShape& shape, const std::vector<glm::mat4>& sec
 MeshData seaFloor(float halfSize, float y, unsigned seed);
 
 // coarse gives the same tree with far fewer triangles, for use at a distance.
-struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; bool coarse = false; };
+constexpr int kPalmTrunkSteps = 7; // of the L-system, which replaces every symbol once per step
+constexpr int kPalmLeafSteps = 6;
+constexpr int kPalmSteps = kPalmTrunkSteps + 1 + kPalmLeafSteps; // the one in between makes the crown
+struct PalmParams { float height = 14.0f; float lean = 0.25f; int fronds = 8; unsigned seed = 1; bool coarse = false; int steps = kPalmSteps; };
 MeshData palm(const PalmParams& params);           // L-system
 struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp

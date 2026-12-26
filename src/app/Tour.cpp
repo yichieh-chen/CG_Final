@@ -39,7 +39,7 @@ void Tour::start(int stop)
     const World& world = t.world;
     if (!running()) {
         Saved saved{world.track.points(), world.track.curveType(), world.train, world.flock, world.weather, world.time,
-                    t.camera, t.chaseView, t.water, t.post, t.view, t.showcase, t.headlight, t.shadows, t.parallax, {}};
+                    t.camera, t.chaseView, t.water, t.post, t.view, t.showcase, t.headlight, t.shadows, t.parallax, t.rockRelief, {}};
         for (const PerformanceTrick& trick : t.tricks)
             saved.tricks.push_back(*trick.on);
         m_saved = std::move(saved);
@@ -54,13 +54,7 @@ void Tour::end()
         return;
     tour::Targets& t = m_targets;
     World& world = t.world;
-    t.stage.stopPlaying();
-    t.stage.clearParticles();
-    t.sketch.cancel();
-    world.props.clear();
-    world.dynamicMeshes.clear();
-    world.ink.clear();
-    world.gapBegin = world.gapEnd = 0.0f;
+    clearStage();
     world.track.setCurveType(m_saved->curveType);
     world.track.setPoints(m_saved->points);
     world.train = m_saved->train;
@@ -75,6 +69,7 @@ void Tour::end()
     t.headlight = m_saved->headlight;
     t.shadows = m_saved->shadows;
     t.parallax = m_saved->parallax;
+    t.rockRelief = m_saved->rockRelief;
     for (size_t i = 0; i < t.tricks.size(); ++i)
         *t.tricks[i].on = m_saved->tricks[i];
     t.camera = m_saved->camera;
@@ -139,11 +134,12 @@ void Tour::begin(int index)
     m_step = 0;
     m_cue = 0;
     m_tag.clear();
-    m_tagStep = 0;
+    m_tagStep = m_itemStep = 0;
     m_held = false;
-    m_shot = nullptr;
+    m_shot = -1;
     m_offset = {};
     const tour::Stop& stop = current();
+    m_item = stop.item;
     m_traces.assign(stop.gauges.size(), {});
 
     // What happens before the stop is skipped, so that nothing begins from rest.
@@ -161,18 +157,25 @@ void Tour::begin(int index)
     t.stage.mute(false);
 }
 
+// Takes away what a stop has put there.
+void Tour::clearStage()
+{
+    tour::Targets& t = m_targets;
+    t.stage.stopPlaying();
+    t.stage.tidyUp();
+    t.sketch.cancel();
+    t.world.props.clear();
+    t.world.dynamicMeshes.clear();
+    t.world.ink.clear();
+    t.world.gapBegin = t.world.gapEnd = 0.0f;
+}
+
 // Everything on and at its beginning, whatever happened before.
 void Tour::setScene(const tour::Stop& stop)
 {
     tour::Targets& t = m_targets;
     World& world = t.world;
-    t.stage.stopPlaying();
-    t.stage.clearParticles();
-    t.sketch.cancel();
-    world.props.clear();
-    world.dynamicMeshes.clear();
-    world.ink.clear();
-    world.gapBegin = world.gapEnd = 0.0f;
+    clearStage();
     world.time = kStartTime;
     world.flock = Flock();
     world.weather = Weather();
@@ -191,7 +194,7 @@ void Tour::setScene(const tour::Stop& stop)
     t.view = WorldViewSettings();
     t.view.controlPoints = false;
     t.showcase = ShowcaseSettings();
-    t.headlight = t.shadows = t.parallax = true;
+    t.headlight = t.shadows = t.parallax = t.rockRelief = true;
     for (const PerformanceTrick& trick : t.tricks)
         *trick.on = true;
     t.stage.setQuality(t.settings.quality);
@@ -213,10 +216,15 @@ void Tour::loadTrack(const char* name)
     m_trackRevision = track.revision();
 }
 
+bool Tour::isDue(float at, const tour::Condition& when) const
+{
+    return at <= seconds() + 0.5f * kStep && (!when || when(m_targets));
+}
+
 void Tour::doCues()
 {
     const std::vector<tour::Cue>& cues = current().cues;
-    for (; m_cue < cues.size() && cues[m_cue].at <= seconds() + 0.5f * kStep; ++m_cue) {
+    for (; m_cue < cues.size() && isDue(cues[m_cue].at, cues[m_cue].when); ++m_cue) {
         const tour::Cue& cue = cues[m_cue];
         if (cue.act)
             cue.act(m_targets);
@@ -225,6 +233,10 @@ void Tour::doCues()
             m_tone = cue.tone;
             m_tagStep = m_step;
         }
+        if (cue.item) {
+            m_item = cue.item;
+            m_itemStep = m_step;
+        }
     }
 }
 
@@ -232,10 +244,13 @@ void Tour::doCues()
 // as soon as the tour goes on.
 void Tour::moveCamera(float dt)
 {
-    const tour::Shot& shot = tour::shotAt(current(), seconds());
+    const std::vector<tour::Shot>& shots = current().shots;
+    const int last = m_shot;
+    for (size_t next = static_cast<size_t>(m_shot + 1); next < shots.size() && isDue(shots[next].at, shots[next].when); ++next)
+        m_shot = static_cast<int>(next);
+    const tour::Shot& shot = shots[static_cast<size_t>(m_shot)];
     Camera& camera = m_targets.camera;
-    if (&shot != m_shot) { // a cut
-        m_shot = &shot;
+    if (m_shot != last) { // a cut
         m_offset = {};
         m_targets.chaseView = shot.view == tour::View::Gun;
         camera.mode = shot.view == tour::View::Top ? CameraMode::TopDown : shot.view == tour::View::Train ? CameraMode::Ride : CameraMode::Orbit;
@@ -248,14 +263,14 @@ void Tour::moveCamera(float dt)
     }
     if (shot.view == tour::View::Gun)
         return;
-    camera.setPose(tour::poseAt(shot, seconds(), m_targets.world) + m_offset);
+    camera.setPose(tour::poseAt(shot, seconds(), m_targets) + m_offset);
     m_shown = camera.pose();
 }
 
 void Tour::hold(bool on)
 {
     m_held = on;
-    if (m_shot->view != tour::View::Gun) {
+    if (current().shots[static_cast<size_t>(m_shot)].view != tour::View::Gun) {
         m_shown = m_targets.camera.pose();
         return;
     }
@@ -296,15 +311,16 @@ void Tour::draw(float width, float height) const
     caption.number = m_index + 1;
     caption.count = static_cast<int>(m_stops.size());
     caption.seconds = seconds();
+    caption.item = m_item;
+    caption.itemAge = kStep * static_cast<float>(m_step - m_itemStep);
     caption.tag = m_tag;
     caption.tone = m_tone;
     caption.tagAge = kStep * static_cast<float>(m_step - m_tagStep);
     caption.traces = &m_traces;
     caption.held = m_held;
+    caption.gunView = m_targets.chaseView;
     caption.view = m_targets.stage.shownView();
-    if (current().hand)
-        caption.hand = current().hand(seconds());
-    if (current().labels)
-        caption.labels = current().labels(m_targets, seconds());
+    if (current().marks)
+        caption.marks = current().marks(m_targets, seconds());
     tour::drawCaption(caption, width, height);
 }

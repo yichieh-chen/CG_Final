@@ -26,6 +26,7 @@ public:
     ShowcaseSettings settings;
 
     void shatter() { m_shatterTime = 0.0f; } // breaks the creature and brings it back
+    void mend() { m_shatterTime = -1.0f; settings.dissolve = 0.0f; } // at once
     bool shattering() const { return m_shatterTime >= 0.0f; }
     void update(float dt, ParticleSystem& particles); // fixed step
 

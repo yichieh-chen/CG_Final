@@ -34,7 +34,7 @@ public:
     // the bound framebuffer; it does the depth test and softens contact with geometry.
     void draw(const FrameContext& frame, const Texture& sceneDepth);
 
-    void clear() { m_count = 0; }
+    void clear() { m_count = 0; m_random.seed(); } // what follows is the same every time
     int count() const { return m_count; }
 
 private:

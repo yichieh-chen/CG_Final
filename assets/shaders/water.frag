@@ -58,7 +58,7 @@ vec2 screenUv(vec3 point, vec2 uv)
 // A step whose edge is one pixel wide at any distance.
 float flatStep(float edge, float x)
 {
-    float w = max(fwidth(x), 1e-4);
+    float w = max(fwidth(x), mix(0.3, 1e-4, uComic.x));
     return smoothstep(edge - w, edge + w, x);
 }
 
@@ -164,7 +164,7 @@ void main()
         // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
         // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * 0.55 * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));

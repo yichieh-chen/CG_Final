@@ -16,23 +16,28 @@ using namespace kit;
 
 namespace {
 
-constexpr int kTrunkSegments = 7;
-constexpr int kLeafSections = 6;
+constexpr int kTrunkSegments = kPalmTrunkSteps;
+constexpr int kLeafSections = kPalmLeafSteps;
 
 // Table L-system: the trunk rule grows first, then the bud becomes a crown and
-// the fronds unfold.
+// the fronds unfold. Fewer steps give a young palm.
 //   F  trunk segment     +  bend with the wind      O  coconut
 //   /  next frond around the stem                   &  pitch out from the stem
 //   {  start a frond     S  frond section           v  droop    }  finish the frond
-std::string palmSymbols(int fronds)
+std::string palmSymbols(int fronds, int steps)
 {
+    const auto next = [&](int most) { // of the steps that are left
+        const int taken = std::clamp(steps, 0, most);
+        steps -= taken;
+        return taken;
+    };
     const LSystem trunk{"T", {{'T', "F+T"}}};
     std::string crown = "O/O/O/";
     for (int i = 0; i < fronds; ++i)
         crown += "[&{L}]/";
-    const LSystem bud{trunk.expand(kTrunkSegments), {{'T', crown}}};
-    const LSystem leaves{bud.expand(1), {{'L', "SvL"}}};
-    const LSystem end{leaves.expand(kLeafSections), {{'L', ""}}};
+    const LSystem bud{trunk.expand(next(kTrunkSegments)), {{'T', crown}}};
+    const LSystem leaves{bud.expand(next(1)), {{'L', "SvL"}}};
+    const LSystem end{leaves.expand(next(kLeafSections)), {{'L', ""}}};
     return end.expand(1);
 }
 
@@ -103,7 +108,7 @@ MeshData palm(const PalmParams& params)
     int segment = 0, section = 0, frond = 0;
     float droop = 0.0f, stretch = 1.0f;
 
-    for (char symbol : palmSymbols(fronds)) {
+    for (char symbol : palmSymbols(fronds, params.steps)) {
         switch (symbol) {
         case '+':
             turtle.turn(-tilt / static_cast<float>(kTrunkSegments), kSide);

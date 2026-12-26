@@ -33,6 +33,8 @@ public:
 
     const std::vector<Frame>& path() const { return m_path; } // one frame per ring; up is the side with the suckers
     const glm::vec3& root() const { return m_root; }
+    const glm::vec3& goal() const { return m_goal; }
+    float reaching() const { return m_share; } // how far the goal decides over the pose, 0..1
     float reach() const; // the hand cannot get further from the root
     // An arch that comes down on the goal by itself, as a start for the inverse kinematics.
     TentaclePose archTo(const glm::vec3& goal) const;

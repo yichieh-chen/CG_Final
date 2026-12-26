@@ -50,14 +50,17 @@ private:
         bool headlight = false;
         bool shadows = false;
         bool parallax = false;
+        bool rockRelief = false;
         std::vector<bool> tricks;
     };
 
     const tour::Stop& current() const { return m_stops[static_cast<size_t>(m_index)]; }
     void obey(Command command);
     void begin(int index);
+    void clearStage();
     void setScene(const tour::Stop& stop);
     void loadTrack(const char* name);
+    bool isDue(float at, const tour::Condition& when) const;
     void doCues();
     void moveCamera(float dt);
     void hold(bool on);
@@ -74,10 +77,12 @@ private:
     std::string m_tag;
     tour::Tone m_tone = tour::Tone::Plain;
     int m_tagStep = 0;
+    const char* m_item = "";
+    int m_itemStep = 0;
     std::vector<std::vector<float>> m_traces; // of the gauges, one value per step
 
     bool m_held = false;
-    const tour::Shot* m_shot = nullptr;
+    int m_shot = -1; // none yet
     CameraPose m_shown;  // what the camera was told last
     CameraPose m_offset; // from the path: what the mouse has done while the tour was held
 

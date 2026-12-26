@@ -45,6 +45,12 @@ void SeaTrainMode::play(GameContext& context, Difficulty difficulty)
 
 void SeaTrainMode::playAct(GameContext& context, SeaTrainRules::Act act)
 {
+    m_boss.stop(context);
+    m_boss = BossFight();
+    m_aim = glm::vec3(0.0f, 0.0f, 1.0f);
+    m_shots = m_step = 0;
+    m_hurtSoundIn = 0.0f;
+    m_mendStart = -1.0f;
     const std::uint32_t round = std::exchange(m_round, 0u);
     const Difficulty difficulty = std::exchange(m_difficulty, Difficulty::Normal);
     startRound(context);

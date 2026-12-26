@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Camera.h"
+#include "game/BossFight.h"
 #include "game/SeaTrainRules.h"
 #include "game/Settings.h"
 #include "render/PerformanceTricks.h"
@@ -28,13 +29,13 @@ public:
 
     virtual void simulate(float dt) = 0; // one fixed step of the world
     virtual void mute(bool on) = 0;      // no new sounds, for time that is skipped
-    virtual void clearParticles() = 0;
+    virtual void tidyUp() = 0;           // no particles, ripples or broken creatures from before
     virtual void setQuality(Quality quality) = 0;
     virtual int railSamples() const = 0;
     virtual PassView shownView() const = 0;
 
     virtual void playAct(SeaTrainRules::Act act) = 0; // the computer player takes the gun
-    virtual bool bossAttacks() const = 0;             // its arms go up
+    virtual const BossFight& boss() const = 0;
     virtual void stopPlaying() = 0;
 
     virtual void throwStone(const glm::vec3& where, float size) = 0; // into the sea
@@ -55,20 +56,25 @@ struct Targets {
     bool& headlight;
     bool& shadows;
     bool& parallax;
+    bool& rockRelief;
     std::vector<PerformanceTrick> tricks;
     const Settings& settings; // of the player
     const SceneStats& stats;  // of the last picture
     Stage& stage;
 };
 
+using Condition = std::function<bool(const Targets&)>;
+
 enum class Tone { Plain, Off, On };
 
 // Something that happens at a moment of a stop.
 struct Cue {
-    float at = 0.0f;  // seconds since the stop has begun
+    float at = 0.0f;   // seconds since the stop has begun
     std::string tag{}; // stands large in the corner until the next one; empty: the last one stays
     Tone tone = Tone::Plain;
     std::function<void(Targets&)> act{};
+    const char* item = nullptr; // from here on another one of the grading sheet
+    Condition when{};           // waits until this has happened as well
 };
 
 // A place on the way of the camera. Angles in degrees, because they are tuned by hand; yaw 0 looks along -Z.
@@ -88,7 +94,8 @@ struct Shot {
     float at = 0.0f;
     View view = View::World;
     std::vector<CameraKey> keys{};
-    glm::mat4 (*space)(const World&) = nullptr; // in which the keys are, for example that of a car; null: the world
+    glm::mat4 (*space)(const Targets&) = nullptr; // in which the keys are, for example that of a car; null: the world
+    Condition when{};                             // the last shot stays until this has happened
 };
 
 // A number that changes, drawn with the line that it has taken so far.
@@ -98,16 +105,36 @@ struct Gauge {
     float (*value)(const Targets&) = nullptr;
 };
 
+// The drawn hand that moves a point or draws a line.
+struct Hand {
+    glm::vec3 at{0.0f};
+    bool down = false;
+};
+
 // Words at a place of the scene.
 struct Label {
     glm::vec3 at{0.0f};
     std::string text;
 };
 
-// The drawn hand that moves a point or draws a line.
-struct Hand {
-    glm::vec3 at{0.0f};
-    bool down = false;
+// The joints of an arm, and where its hand should go.
+struct Chain {
+    std::vector<glm::vec3> joints;
+    glm::vec3 goal{0.0f};
+};
+
+// A line of the list under the state.
+struct Check {
+    std::string text;
+    bool on = false;
+};
+
+// Drawn over the picture.
+struct Marks {
+    std::optional<Hand> hand{};
+    std::vector<Label> labels{};
+    std::vector<Chain> chains{};
+    std::vector<Check> checks{};
 };
 
 struct Stop {
@@ -117,6 +144,7 @@ struct Stop {
     const char* item = ""; // of the grading sheet
     float seconds = 0.0f;
     float picture = 0.0f; // the best moment for a picture
+    const char* headline = nullptr; // in huge letters over the picture
 
     // The scene at its beginning. All effects are on, whatever the last stop has switched.
     const char* track = "archipelago.txt";
@@ -129,21 +157,19 @@ struct Stop {
     // Skipped, so that steam, waves and birds are there already: at least so long, and then until the
     // moment has come, but no longer than the limit.
     float warmUp = 2.0f;
-    std::function<bool(const Targets&)> ready{};
+    Condition ready{};
     float warmUpLimit = 0.0f;
 
     // What happens
     std::vector<Shot> shots{};
     std::vector<Cue> cues{};
     std::function<void(Targets&, float seconds)> animate{}; // every step
-    std::function<std::optional<Hand>(float seconds)> hand{};
     std::vector<Gauge> gauges{};
-    std::function<std::vector<Label>(const Targets&, float seconds)> labels{};
+    std::function<Marks(const Targets&, float seconds)> marks{};
 };
 
 std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks); // one stop shows them all
 
-const Shot& shotAt(const Stop& stop, float seconds);
-CameraPose poseAt(const Shot& shot, float seconds, const World& world);
+CameraPose poseAt(const Shot& shot, float seconds, const Targets& targets);
 
 } // namespace tour

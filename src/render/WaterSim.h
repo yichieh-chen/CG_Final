@@ -16,6 +16,7 @@ public:
 
     WaterSim();
 
+    void calm(); // no waves at all
     void addDrop(const glm::vec2& xz, float radius, float strength);
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength);
 

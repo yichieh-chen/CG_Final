@@ -45,6 +45,7 @@ struct FrameContext {
     bool cloudsMove = false;
     bool rain = false;
     bool beams = false;    // the lighthouses are lit
+    glm::vec2 comic{1.0f}; // flat bands and halftone dots, 1 = on; uComic in style.glsl
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};
 

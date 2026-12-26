@@ -118,7 +118,13 @@ public:
 
     void simulate(float dt) override { m_app.simulate(dt); }
     void mute(bool on) override { m_scene.audio.muted = on; }
-    void clearParticles() override { m_scene.particles.clear(); }
+    void tidyUp() override
+    {
+        m_scene.particles.clear();
+        m_scene.water.calm();
+        m_scene.showcase.mend();
+        m_app.m_steamTimer = 0.0f;
+    }
     void setQuality(Quality quality) override { applyQuality(quality, m_scene.sceneRenderer, m_scene.water.settings, m_app.m_post, m_app.m_view); }
     int railSamples() const override { return m_scene.worldRenderer.railFrames(); }
     PassView shownView() const override
@@ -133,7 +139,7 @@ public:
         GameContext context = m_app.gameContext();
         m_scene.game.playAct(context, act);
     }
-    bool bossAttacks() const override { return m_scene.game.boss().logic().state() == BossLogic::State::Telegraph; }
+    const BossFight& boss() const override { return m_scene.game.boss(); }
     void stopPlaying() override
     {
         m_app.setPlaying(false);
@@ -188,7 +194,7 @@ App::App(const AppOptions& options) : m_options(options)
         m_tourStage = std::make_unique<TourStage>(*this);
         m_tour = std::make_unique<Tour>(tour::Targets{
             world, m_camera, m_chaseView, s.water.settings, m_post, m_view, s.showcase.settings, s.sketch, m_headlight, s.sceneRenderer.shadows,
-            s.sceneRenderer.parallax, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage});
+            s.sceneRenderer.parallax, s.sceneRenderer.rockRelief, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage});
         m_tourWanted = options.tour;
     } catch (...) {
         shutdown(); // the destructor does not run when a constructor throws
@@ -907,6 +913,7 @@ FrameContext App::frameContext() const
     frame.cloudsMove = weather.clouds;
     frame.rain = weather.rain;
     frame.beams = weather.beams;
+    frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;
 }
 
@@ -1065,6 +1072,8 @@ void App::drawOverlay()
             s.sketch.draw(camera, size);
     } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
+    if (m_tour->running() && !s.showcase.settings.compareLevels)
+        return; // the tour has words of its own
     for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
         TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);
 }
@@ -1075,7 +1084,7 @@ void App::drawTour()
     const glm::vec2 size = windowSize();
     if (!m_playing) {
         drawOverlay();
-    } else if (!m_tour->held()) {
+    } else if (m_chaseView) {
         // The display gets the part above the caption, with a projection that fits this part.
         const float height = size.y - tour::captionHeight(size.x, size.y);
         const float grow = size.y / height;

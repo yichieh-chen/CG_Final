@@ -15,6 +15,7 @@ namespace {
 constexpr glm::vec3 kTeal{0.05f, 0.30f, 0.46f};
 constexpr glm::vec3 kCoral{0.95f, 0.16f, 0.09f};
 constexpr glm::vec3 kPale{0.90f, 0.70f, 0.55f};
+constexpr glm::vec3 kAngry{3.0f, 0.75f, 0.6f}; // they flash in this tint while they fly at the train
 constexpr glm::vec3 kShadow{0.05f, 0.09f, 0.20f}; // times the colours of a fish that is still under water
 
 struct Wings {
@@ -59,7 +60,9 @@ void addProps(World& world, const FishSchool& school)
         else
             body = glm::rotate(body, 0.16f * std::sin(24.0f * fish.timer + phase), glm::vec3(0.0f, 1.0f, 0.0f));
         body = glm::scale(body, glm::vec3(FishSchool::kScale));
-        const glm::vec4 tint(fish.inAir() ? glm::vec3(1.0f) : kShadow, 1.0f);
+        glm::vec4 tint(fish.inAir() ? glm::vec3(1.0f) : kShadow, 1.0f);
+        if (fish.state == FishSchool::Fish::State::Attacking)
+            tint = glm::vec4(glm::mix(glm::vec3(1.0f), kAngry, 0.5f + 0.5f * std::sin(20.0f * fish.timer)), 1.0f);
         add(ModelId::FlyingFish, body, tint);
         const Wings wings = wingsOf(fish, phase);
         for (const float side : {-1.0f, 1.0f})

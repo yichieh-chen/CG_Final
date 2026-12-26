@@ -243,22 +243,13 @@ void SeaTrainHud::drawMarkers(const Canvas& c, const State& state) const
             c.list->AddCircleFilled(dot, 4.6f * c.u, i * state.rules.settings().monsterHealth < 3 * monster.health ? kRed : kDark, 16);
         }
     }
-    // What is about to hit the train.
-    const auto ringAround = [&](const glm::vec3& position) {
-        const ScreenPoint p = c.project(position);
+    for (const SeaTrainRules::Projectile& ink : state.rules.ink()) {
+        const ScreenPoint p = c.project(ink.motion.position);
         if (!p.visible)
-            return;
+            continue;
         const float radius = (19.0f + 4.0f * pulse) * c.u;
         c.list->AddCircle(p.position, radius, kInk, 28, 6.5f * c.u);
         c.list->AddCircle(p.position, radius, kRed, 28, 3.0f * c.u);
-    };
-    for (const SeaTrainRules::Projectile& ink : state.rules.ink())
-        ringAround(ink.motion.position);
-    for (const FishSchool& school : state.rules.schools()) {
-        for (const FishSchool::Fish& fish : school.fish()) {
-            if (fish.state == FishSchool::Fish::State::Attacking)
-                ringAround(fish.motion.position);
-        }
     }
     if (state.bossHint) {
         const ScreenPoint p = c.project(*state.bossHint);

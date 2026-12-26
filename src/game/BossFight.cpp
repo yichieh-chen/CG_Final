@@ -1,6 +1,7 @@
 #include "game/BossFight.h"
 
 #include "app/Audio.h"
+#include "core/IkChain.h"
 #include "game/BombView.h"
 #include "game/InkDrops.h"
 #include "game/Turret.h"
@@ -27,6 +28,7 @@ constexpr float kArmsDown = 1.1f;   // seconds after the slam
 constexpr float kSwim = 30.0f;      // how far a front arm moves to be in reach of the rails, and in one second
 constexpr float kSlamSeconds = 0.5f; // about; from the end of the warning to the blow
 constexpr float kMostTurn = 1.5f;    // radians, away from its side of the boss
+constexpr float kRearUp = 0.45f;     // share of the warning after which the arms rise over the rails
 
 const glm::vec3 kSkin(0.014f, 0.160f, 0.260f);
 const glm::vec3 kBelly(0.880f, 0.690f, 0.350f);
@@ -75,16 +77,26 @@ float distanceTo(const std::vector<glm::vec3>& points, const glm::vec3& p)
     return nearest;
 }
 
-// Nothing stands in the way of an arm that rises out of the sea and arches over the rails.
-bool fits(const Terrain& terrain, const std::vector<glm::vec3>& train, const glm::vec3& base, const glm::vec3& rail)
+// Where the hand waits above its place on the rails: the arm is nearly straight there.
+glm::vec3 raisedOver(const glm::vec3& base, const glm::vec3& rail, float reach)
 {
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    if (terrain.height(base.x, base.z) > -4.0f)
-        return false;
-    for (const float t : {0.25f, 0.5f, 0.75f, 1.0f}) {
-        const glm::vec3 low = glm::mix(base, rail, t) - 3.0f * up;
-        const glm::vec3 high = low + 13.0f * up;
-        if (terrain.solid(low) || terrain.solid(high) || distanceTo(train, 0.5f * (low + high)) < 13.0f)
+    const glm::vec3 up = rail - base + glm::vec3(0.3f * (base.x - rail.x), 20.0f, 0.3f * (base.z - rail.z));
+    return base + up * std::min(0.94f * reach / glm::length(up), 1.0f);
+}
+
+// The way of an arm from its base to the goal, about as Tentacle::archTo() bends it, keeps away from hills and cars.
+bool archFits(const Terrain& terrain, const std::vector<glm::vec3>& train, const glm::vec3& base, const glm::vec3& goal, float reach)
+{
+    constexpr float kFromCars = 9.0f;
+    constexpr int kSteps = 8;
+    const float distance = glm::distance(base, goal);
+    const glm::vec3 straight = (goal - base) / distance;
+    const glm::vec3 bulge = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - straight.y * straight);
+    const float half = std::max(arcHalfAngle(distance / reach), 0.01f);
+    for (int i = 1; i <= kSteps; ++i) {
+        const float angle = half * (1.0f - 2.0f * static_cast<float>(i) / kSteps);
+        const glm::vec3 p = base + 0.5f * reach / half * ((std::sin(half) - std::sin(angle)) * straight + (std::cos(angle) - std::cos(half)) * bulge);
+        if (terrain.solid(p - glm::vec3(0.0f, 2.5f, 0.0f)) || distanceTo(train, p) < kFromCars)
             return false;
     }
     return true;
@@ -372,7 +384,9 @@ void BossFight::aimTentacles(const World& world, const Terrain& terrain)
     const float nose = world.train.position() + 5.0f + speed * (warning - m_logic.stateTime() + (wave ? kSlamSeconds : 0.0f));
     const float ahead = speed * ((wave ? kArmsDown : m_logic.strikeTime()) + 0.6f) + 8.0f;
     const float behind = lengthOf(world.train) + 12.0f;
-    const std::vector<glm::vec3> occupied = trainBetween(world, nose - behind, nose + ahead);
+    // The cars from the moment that the arms come down, and before that, from the moment that they rise.
+    const std::vector<glm::vec3> cars = trainBetween(world, nose - behind, nose + ahead);
+    const std::vector<glm::vec3> carsBefore = trainBetween(world, world.train.position() + speed * (kRearUp * warning - m_logic.stateTime()) - behind, nose);
     for (Strike& strike : m_strikes)
         strike.aimed = false;
     size_t left = wave ? kFrontTentacles : kHoldingTentacles;
@@ -400,7 +414,9 @@ void BossFight::aimTentacles(const World& world, const Terrain& terrain)
                     cost += 20.0f * std::max(18.0f - glm::distance(m_strikes[other].rail, frame.position), 0.0f);
             }
             const glm::vec3 base = strike.rest + swim * onWater(glm::normalize(way));
-            if (cost < lowest && fits(terrain, occupied, base, frame.position)) {
+            const glm::vec3 above(0.0f, 10.0f, 0.0f); // no roof of a tunnel, and no ground close below
+            if (cost < lowest && terrain.height(base.x, base.z) < -4.0f && !terrain.solid(frame.position + above) && !terrain.solid(frame.position - 0.3f * above)
+                && archFits(terrain, cars, base, frame.position, reach) && archFits(terrain, carsBefore, base, raisedOver(base, frame.position, reach), reach)) {
                 lowest = cost;
                 strike.aimed = true;
                 strike.s = s;
@@ -413,8 +429,7 @@ void BossFight::aimTentacles(const World& world, const Terrain& terrain)
         if (!strike.aimed)
             continue;
         --left;
-        const glm::vec3 up = strike.rail - strike.base + glm::vec3(0.3f * (strike.base.x - strike.rail.x), 20.0f, 0.3f * (strike.base.z - strike.rail.z));
-        strike.raised = strike.base + up * std::min(0.94f * reach / glm::length(up), 1.0f);
+        strike.raised = raisedOver(strike.base, strike.rail, reach);
     }
 }
 
@@ -426,7 +441,7 @@ void BossFight::updateStrike(GameContext& context, size_t arm, float dt, Tentacl
     const State state = m_logic.state();
     const float progress = m_logic.stateProgress();
     const bool wave = m_logic.attack() == BossLogic::Attack::Wave;
-    const bool warns = state == State::Telegraph && progress > 0.45f;
+    const bool warns = state == State::Telegraph && progress > kRearUp;
     const bool holds = state == State::Strike || (wave && state == State::Recover && m_logic.stateTime() < kArmsDown);
     if (strike.aimed && state != State::Telegraph) {
         // It lets go early when the train is quicker than expected.

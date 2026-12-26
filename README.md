@@ -83,6 +83,8 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 ./build/release/SeaTrain --tour --cut short --record build/video --mp4 build/video.mp4
 ```
 
+**GitHub Actions**：不想在自己的電腦錄影時，可以在 PR 加上 `video` 標籤，或在 Actions 頁面手動執行 `video`。20 台電腦會各錄一段，再接成一支短版導覽。完成後從執行結果下載 `SeaTrain-video`，裡面有每秒 60 張的 `SeaTrain.mp4` 和檔案比較小的 `SeaTrain-small.mp4`。
+
 影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 8 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
 
 | 目的 | 參數 |

@@ -1,0 +1,65 @@
+name: video
+# Records the short cut of the guided tour in 1920 x 1080 with 60 pictures per second: SeaTrain-video.
+# Starts when a pull request gets the label "video" (take it off and put it on for another one), or by hand.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PACKAGES: xorg-dev libgl-dev libgl1-mesa-dri xvfb xauth ffmpeg
+
+jobs:
+  program:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'video'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+      - run: cmake --preset release
+      - run: cmake --build --preset release --target SeaTrain -j 4
+      - run: cp .github/video.sh build/release/ && tar czf program.tgz -C build/release SeaTrain assets video.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program
+          path: program.tgz
+          retention-days: 1
+
+  # No graphics card draws here, so many computers share the work. Free accounts may use 20 at a time.
+  part:
+    needs: program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: program
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+      - run: tar xzf program.tgz && ./video.sh part ${{ matrix.part }} 20
+      - uses: actions/upload-artifact@v7
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            part_*.mp4
+            sound.wav
+          retention-days: 1
+
+  join:
+    needs: part
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+      - run: tar xzf program.tgz && ./video.sh join
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SeaTrain-video
+          path: SeaTrain*.mp4

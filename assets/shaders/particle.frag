@@ -32,7 +32,7 @@ void main()
     bool square = vShape.y < 0.0;
     float r = square ? max(abs(vCorner.x), abs(vCorner.y)) : length(vCorner);
     // A lumpy rim makes puffs look hand drawn.
-    float angle = atan(vCorner.y, vCorner.x);
+    float angle = atan(vCorner.y, vCorner.x + 1e-6); // without the sum there is no angle in the very middle
     float rim = 1.0 - max(vShape.y, 0.0) * (0.5 + 0.5 * sin(angle * 5.0 + vShape.x * 40.0) * cos(angle * 3.0 - vShape.x * 17.0));
     float d = r / rim;
     float aa = fwidth(r) * 1.5;
@@ -52,6 +52,11 @@ void main()
     vec3 v = uOrtho ? uViewBack : normalize(uEye - vCenter);
     vec3 n = normalize(vAxisX * vCorner.x + vAxisY * vCorner.y + uViewBack * sqrt(max(1.0 - d * d, 0.0)));
     vec3 lit = styleShade(vColor.rgb, n, v, uSunDirection, 1.0, gl_FragCoord.xy);
+    if (vShape.y > 0.0) {
+        // The lower part of a puff is a tone darker, with an edge of curls: in full light it would be a blank disc.
+        float curls = abs(sin(vCorner.x * 4.2 + vShape.x * 23.0));
+        lit = mix(lit, lit * vec3(0.80, 0.62, 0.74), band(0.30, 0.34, -vCorner.y - 0.22 * curls));
+    }
     vec3 color = mix(lit, vColor.rgb * (d < 0.6 ? 1.0 : 0.7), vGlow);
     if (!uOrtho) {
         vec3 horizon = skyBands(normalize(vec3(-v.x, 0.02, -v.z)), uSunDirection);

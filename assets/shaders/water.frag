@@ -13,6 +13,12 @@ in vec2 vFlat;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragNormal;
 
+// Waves that are only a few pixels long look like grain. The small ones come from levels of the height map which are
+// this much coarser than the pixels ask for; close to the camera, where a texel covers many pixels, that changes nothing.
+const float CHOP_BIAS = 1.2;
+// The finest chop would tear what is mirrored and the lines of light on the bottom to shreds: bend by less of it.
+const float CALM_CHOP = 0.4;
+
 uniform mat4 uViewProjection;
 uniform vec3 uEye;
 uniform vec3 uForward;
@@ -225,10 +231,11 @@ void main()
     Footprint pixel = footprint(ray, distanceToEye);
     Wall wall = wallAt(vFlat);
     mat2 perPixel = mat2(dFdx(vFlat), dFdy(vFlat));
+    float level = 1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level); // 0 on the steep front of the big wave
     // 1 where whole waves disappear in a pixel, which the steep front never does.
-    float lost = smoothstep(1.0, 5.0, pixel.along) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level));
+    float lost = smoothstep(1.0, 5.0, pixel.along) * level;
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vFlat)).xyz;
-    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat)).xyz, texture(uHeightMap, detailUvB(vFlat)).xyz);
+    vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vFlat), CHOP_BIAS).xyz, texture(uHeightMap, detailUvB(vFlat), CHOP_BIAS).xyz);
     vec2 travel = normalize(uWaves[0].xy);
     vec4 swell = visibleSwell(vFlat, travel, pixel);
     vec3 broad = swell.xyz + ripples + whirlpoolSurface(vFlat) + wallSurface(wall);
@@ -246,9 +253,12 @@ void main()
     // mirror image would appear, so follow the bent ray for a typical distance.
     vec3 reflected = reflect(ray, normal);
     reflected.y = side * max(side * reflected.y, 0.02);
+    vec3 calmer = side * wallNormal(broad.yz + CALM_CHOP * detail.yz, upright);
     vec3 reflection;
     if (uSceneReflection == 1) {
-        vec2 at = screenUv(vWorld + vec3(reflected.x, -reflected.y, reflected.z) * 15.0, uv);
+        vec3 picture = reflect(ray, calmer);
+        picture.y = side * max(side * picture.y, 0.02);
+        vec2 at = screenUv(vWorld + vec3(picture.x, -picture.y, picture.z) * 15.0, uv);
         reflection = texture(uReflection, vec2(at.x, 1.0 - at.y)).rgb;
     } else {
         reflection = uUnderwater == 1 ? WATER_DEEP : skyAt(reflected);
@@ -258,8 +268,7 @@ void main()
     if (uUnderwater == 0)
         reflection = mix(reflection, higherSky, smoothstep(2.0, 20.0, pixel.along));
 
-    // Refraction. The finest chop would tear the lines of light on the bottom to shreds: bend by less of it.
-    vec3 bent = refract(ray, side * wallNormal(broad.yz + 0.4 * detail.yz, upright), eta);
+    vec3 bent = refract(ray, calmer, eta);
     if (dot(bent, bent) < 0.5)
         bent = ray;
     vec3 transmitted;
@@ -307,7 +316,9 @@ void main()
         // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
         // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * 0.55 * (1.0 - lost) * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
+        float dots = 0.55 * (1.0 - smoothstep(0.3, 1.6, pixel.along)); // far away, troughs are smaller than the dots
+        dots *= smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height));
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * dots));
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
@@ -330,7 +341,7 @@ void main()
         crest = max(crest, swellCrest(swell, travel, pixel));
         // The foam of the big wave replaces the patches around it until it has almost dissolved.
         crest *= 1.0 - smoothstep(0.0, 0.25, uWallShare.y) * smoothstep(0.0, 0.05, wall.level);
-        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat));
+        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat, pixel.away, pixel.along, pixel.across));
         if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
             float sunBehind = smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
             color = wallFront(color, wall, sunBehind);
@@ -364,6 +375,6 @@ void main()
     }
 
     fragColor = vec4(color, 1.0);
-    // Without the fine detail, which edge detection would turn into noise.
-    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - lost);
+    // Without the fine detail, which edge detection would turn into noise; far away it would do so with every ripple.
+    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - level * smoothstep(0.3, 1.2, pixel.along));
 }

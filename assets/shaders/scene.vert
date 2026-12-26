@@ -39,8 +39,8 @@ void main()
         vLocalNormal = transpose(vLocalToWorld) * normal;
     }
     vWorldPosition = world.xyz;
-    // Its blue skin turns violet and then red; the other colours stay.
-    vec3 rage = mix(min(uRage, 1.0) * vec3(0.50, -0.42, 0.25), vec3(1.45, -0.52, -0.85), max(uRage - 1.0, 0.0));
+    // Its blue skin turns violet, brighter than the stormy sea, and then red; the other colours stay.
+    vec3 rage = mix(min(uRage, 1.0) * vec3(1.20, -0.42, 0.70), vec3(1.45, -0.52, -0.85), max(uRage - 1.0, 0.0));
     vColor = vec4(aColor + max(aColor.b - aColor.r, 0.0) * rage, 1.0) * aTint;
     vUv = aUv;
     vFacing = sign(determinant(mat3(uView)) * determinant(vLocalToWorld));

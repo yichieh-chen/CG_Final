@@ -14,10 +14,10 @@ const float WHIRL_ARMS = 3.0;
 const float WHIRL_PITCH = 7.5;   // the arms are spirals: this many radians of their phase per e-fold of the radius
 
 // The arms run where the sine of this is 1. p = place in units of the rim. Without a jump behind the seam of
-// the angle, because the number of arms is whole.
+// the angle, because the number of arms is whole. The tiny sum gives the very middle an angle as well.
 float whirlpoolPhase(vec2 p)
 {
-    return WHIRL_ARMS * (atan(p.y, p.x) + uWhirlpoolTurn) + WHIRL_PITCH * log(max(length(p), 0.03));
+    return WHIRL_ARMS * (atan(p.y, p.x + 1e-6) + uWhirlpoolTurn) + WHIRL_PITCH * log(max(length(p), 0.03));
 }
 
 // Like a surface sample: vec3(height, dh/dx, dh/dz), to be added to the other waves.

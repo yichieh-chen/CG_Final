@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <deque>
 #include <vector>
 
 // Wave equation on the GPU: two float textures (height, previous height) that
@@ -42,12 +43,14 @@ private:
         std::vector<Impulse> impulses;
     };
     void run(const Step& step);
+    void clearStates();
 
     Framebuffer m_states[2];
     Framebuffer m_surface;
     int m_current = 0;
     std::vector<Impulse> m_impulses; // of the next step
-    std::vector<Step> m_steps;       // since the last picture
+    std::deque<Step> m_steps;        // since the last picture
+    bool m_flat = false;             // the states have just been cleared
     Shader m_stepShader;
     Shader m_impulseShader;
     Shader m_surfaceShader;

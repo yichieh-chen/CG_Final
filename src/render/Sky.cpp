@@ -112,7 +112,7 @@ void Sky::update(const FrameContext& frame)
     const Moment now = momentOf(frame);
     if (same(now, m_shown) && m_side == 0)
         return;
-    if (jumped(now, m_shown)) {
+    if (frame.complete || jumped(now, m_shown)) {
         m_next = now;
         for (int side = 0; side < kSides; ++side)
             drawSide(side);

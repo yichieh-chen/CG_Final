@@ -219,7 +219,7 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
         return;
     const float age = frame.time - causticsTime;
     const FocusArea area = focusArea(frame.camera);
-    if (settings.throttleCaustics && settings.caustics && causticsLit && area == causticsArea && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
+    if (settings.throttleCaustics && !frame.complete && settings.caustics && causticsLit && area == causticsArea && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
         return;
     causticsTime = frame.time;
     causticsArea = area;

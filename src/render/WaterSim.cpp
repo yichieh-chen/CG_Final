@@ -32,14 +32,21 @@ WaterSim::WaterSim()
 
 void WaterSim::calm()
 {
+    clearStates();
+    m_impulses.clear();
+    m_steps.clear();
+}
+
+void WaterSim::clearStates()
+{
+    if (std::exchange(m_flat, true))
+        return;
     const GlStateScope restore;
     const float flat[4] = {};
     for (const Framebuffer& state : m_states) {
         state.bind();
         glClearBufferfv(GL_COLOR, 0, flat);
     }
-    m_impulses.clear();
-    m_steps.clear();
 }
 
 void WaterSim::addDrop(const glm::vec2& xz, float radius, float strength)
@@ -60,9 +67,13 @@ void WaterSim::step(float dt, float damping)
         return;
     m_steps.push_back({dt, damping, std::move(m_impulses)});
     m_impulses.clear();
-    constexpr size_t kMost = 3600; // one minute, as for a window that has been minimised
-    if (m_steps.size() >= kMost)
-        catchUp();
+    // When nobody looks for longer than half a minute, the first steps do not matter any more: by then
+    // less than a thousandth is left of a wave.
+    constexpr size_t kMost = 1800;
+    if (m_steps.size() <= kMost)
+        return;
+    clearStates();
+    m_steps.pop_front();
 }
 
 void WaterSim::catchUp()
@@ -74,6 +85,7 @@ void WaterSim::catchUp()
 
 void WaterSim::run(const Step& step)
 {
+    m_flat = false;
     const GlStateScope restore;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);

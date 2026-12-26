@@ -375,7 +375,7 @@ void moveInk(World& world, const glm::vec3& middle, float seconds)
     }
 }
 
-constexpr float kLookAtSun = 5.2f;
+constexpr float kLookAtSun = 5.4f;
 
 Stop shaders()
 {
@@ -404,6 +404,16 @@ Stop shaders()
         if (seconds < kLookAtSun)
             moveInk(t.world, stand + glm::vec3(16.0f, 7.0f, 2.0f), seconds);
     };
+    return stop;
+}
+
+// The same without the sun.
+Stop pixels()
+{
+    Stop stop = shaders();
+    stop.title = "PIXELS AND INK";
+    stop.look = "A monster falls apart into pixels. Drops of ink melt into one.";
+    stop.seconds = kLookAtSun;
     return stop;
 }
 
@@ -598,32 +608,33 @@ Stop weather()
     stop.shots = {{0.0f, View::World, {{0.0f, {20.0f, 40.0f, 0.0f}, 196.0f, -6.0f, 90.0f}, {8.0f, {16.0f, 42.0f, 0.0f}, 188.0f, -8.0f, 84.0f}}}};
     stop.cues = {
         {0.0f, "DUSK", Tone::Plain},
-        {2.6f, "STORM", Tone::Plain, [](Targets& t) { t.world.weather.goTo(Weather::Mood::Storm); }},
+        {2.4f, "STORM", Tone::Plain, [](Targets& t) { t.world.weather.goTo(Weather::Mood::Storm); }},
+        {5.6f, "LIGHTNING", Tone::Plain, [](Targets& t) { t.world.weather.strikeNow(); }}, // its thunder follows within the stop
     };
     return stop;
 }
 
-// Two of them stand in the middle of the picture, not too far away.
+// A monster and some of the flying fish stand in the middle of the picture, not too far away.
 bool enemiesInSight(const Targets& t)
 {
     const PassView view = t.stage.shownView();
-    const auto inSight = [&view](const Prop& prop) {
-        if (prop.model != ModelId::SeaMonster && prop.model != ModelId::FlyingFish)
-            return false;
-        const glm::vec3 seen(view.view * prop.transform[3]);
-        const float depth = -seen.z;
-        return depth > 10.0f && depth < 110.0f && std::abs(seen.x) < 0.6f * depth && std::abs(seen.y) < 0.4f * depth;
+    const auto inSight = [&](ModelId model) {
+        return std::count_if(t.world.props.begin(), t.world.props.end(), [&view, model](const Prop& prop) {
+            const glm::vec3 seen(view.view * prop.transform[3]);
+            const float depth = -seen.z;
+            return prop.model == model && depth > 10.0f && depth < 110.0f && std::abs(seen.x) < 0.6f * depth && std::abs(seen.y) < 0.4f * depth;
+        });
     };
-    return std::count_if(t.world.props.begin(), t.world.props.end(), inSight) >= 2;
+    return inSight(ModelId::SeaMonster) >= 1 && inSight(ModelId::FlyingFish) >= 2;
 }
 
 Stop fight()
 {
-    Stop stop{"DEFEND THE TRAIN", "The computer plays: shoot the monsters and their ink.", kGame, 7.0f, 3.4f};
+    Stop stop{"DEFEND THE TRAIN", "The computer plays. It shoots monsters, flying fish and ink.", kGame, 7.0f, 3.4f};
     stop.act = SeaTrainRules::Act::Monsters;
     stop.warmUp = 15.0f; // until there is a lot to do
     stop.ready = enemiesInSight;
-    stop.warmUpLimit = 30.0f;
+    stop.warmUpLimit = 60.0f;
     stop.shots = {{0.0f, View::Gun}};
     stop.cues = {{0.0f, "COMPUTER PLAYER", Tone::Plain, [](Targets& t) { t.post.dash = false; }}}; // the lines would hide the monsters
     return stop;
@@ -689,6 +700,22 @@ Stop brokenTrack()
     return stop;
 }
 
+// A whole round of the computer player comes before it.
+Stop results()
+{
+    Stop stop{"YOUR SCORE AND YOUR RANK", "The boss is beaten. Now the game counts what you have done.", kGame, 7.0f, 5.5f};
+    stop.act = SeaTrainRules::Act::Treasure;
+    stop.warmUp = 60.0f;
+    stop.ready = [](const Targets& t) {
+        const BossLogic& boss = t.stage.boss().logic();
+        return boss.state() == BossLogic::State::Dying && boss.stateProgress() > 0.75f;
+    };
+    stop.warmUpLimit = 400.0f;
+    stop.shots = {{0.0f, View::Gun}};
+    stop.cues = {{0.0f, "", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
+    return stop;
+}
+
 Stop ending()
 {
     Stop stop{"THANK YOU FOR RIDING", "Press START, save the train and beat the boss.", kArtistic, 7.0f, 4.0f};
@@ -720,21 +747,23 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
 {
     if (cut == Cut::Short) {
         return {
-            brief(opening(), 5.6f),
-            brief(drawnTrack(), 7.6f, 1.1f),
-            brief(curves(), 8.6f, 1.2f),
-            brief(arcLength(), 7.2f, 1.1f),
-            brief(waves(), 7.8f, 1.15f),
-            brief(mirror(), 8.4f, 1.15f),
-            brief(comic(), 8.4f, 1.15f),
-            brief(rock(), 7.6f, 1.25f),
-            brief(shaders(), 5.2f),
-            brief(lessWork(tricks), 8.6f, 1.1f),
+            // real seconds, pace
+            brief(opening(), 5.2f),
+            brief(drawnTrack(), 7.4f, 1.1f),
+            brief(curves(), 8.4f, 1.25f),
+            brief(arcLength(), 7.4f),
+            brief(waves(), 7.4f, 1.2f),
+            brief(mirror(), 8.2f, 1.15f),
+            brief(comic(), 8.2f, 1.15f),
+            brief(rock(), 7.4f, 1.25f),
+            brief(pixels(), 5.4f),
+            brief(lessWork(tricks), 8.2f, 1.15f),
             brief(weather(), 8.0f),
-            brief(fight(), 7.0f),
-            brief(arms(), 6.4f),
-            brief(brokenTrack(), 7.0f),
-            brief(ending(), 6.2f),
+            brief(fight(), 6.6f),
+            brief(arms(), 6.0f),
+            brief(brokenTrack(), 6.6f),
+            brief(results(), 6.6f),
+            brief(ending(), 5.2f),
         };
     }
     return {opening(), curves(), arcLength(), gravity(), drawnTrack(), waves(), mirror(), comic(), rock(), shaders(),

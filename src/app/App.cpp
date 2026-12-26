@@ -1053,6 +1053,8 @@ void App::showBombs()
 
 void App::updateBombShow(float dt)
 {
+    if (m_tour->running())
+        return; // it has ink of its own
     Scene& s = *m_scene;
     GameContext context = gameContext();
     s.nextBombIn -= dt;
@@ -1107,6 +1109,7 @@ FrameContext App::frameContext() const
     const glm::ivec2 size = pictureSize();
     frame.outputWidth = size.x;
     frame.outputHeight = size.y;
+    frame.complete = m_options.record.has_value();
     const float scale = m_scene->resolution.scale();
     frame.width = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputWidth)));
     frame.height = static_cast<int>(std::lround(scale * static_cast<float>(frame.outputHeight)));

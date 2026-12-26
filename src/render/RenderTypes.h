@@ -46,6 +46,7 @@ struct FrameContext {
     int height = 0;
     int outputWidth = 0;   // of the window, which it may be enlarged to
     int outputHeight = 0;
+    bool complete = false; // spreads no work over several pictures, so that none depends on the one before
     // The weather, see world/Weather.h. All of it is 0 in the golden evening light.
     float dusk = 0.0f;
     float storm = 0.0f;

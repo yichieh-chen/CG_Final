@@ -40,7 +40,10 @@ struct FrameContext {
     // The weather, see world/Weather.h. All of it is 0 in the golden evening light.
     float dusk = 0.0f;
     float storm = 0.0f;
-    float flash = 0.0f;    // lightning at this moment
+    float flash = 0.0f;    // light of the lightning at this moment
+    int strikes = 0;       // of lightning so far
+    float strikeAge = 0.0f; // seconds since the last one began
+    bool lightning = false; // off: no bolt, only a calm glow in the clouds
     float wind = 0.0f;     // how far palms sway, 0 = not at all
     bool cloudsMove = false;
     bool rain = false;

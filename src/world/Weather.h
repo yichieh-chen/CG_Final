@@ -20,10 +20,21 @@ public:
 
     float dusk() const { return m_dusk; }   // 0 = the golden evening, 1 = the last light; also during a storm
     float storm() const { return m_storm; } // 0..1
-    float flash() const { return 0.0f; }    // 0..1, lightning at this moment
+
+    // Lightning, as long as it storms: at irregular moments, but at the same ones in every run.
+    struct Strike {
+        int number = 0;      // counts up; 0 = none so far
+        float age = 1000.0f; // seconds since it began
+    };
+    const Strike& strike() const { return m_strike; }
+    float flash() const;               // 0..1, the light of the last strike at this moment: two soft flashes
+    void strikeNow();                  // unless the last one is hardly over
+    void holdLightning(float seconds); // no strike begins before that, while the player has to see something
 
 private:
     Mood m_mood = Mood::Sunset;
     float m_dusk = 0.0f;
     float m_storm = 0.0f;
+    Strike m_strike;
+    float m_untilStrike = 0.0f; // seconds
 };

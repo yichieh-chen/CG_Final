@@ -791,6 +791,8 @@ void App::updateAudio()
     const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
     s.audio.setRain(s.world.weather.rain ? height * s.world.weather.storm() : 0.0f);
+    if (s.storm.thunder())
+        s.audio.playAt(Sound::Thunder, *s.storm.thunder());
 }
 
 FrameContext App::frameContext() const
@@ -807,7 +809,13 @@ FrameContext App::frameContext() const
     frame.time = world.time;
     frame.dusk = weather.dusk();
     frame.storm = weather.storm();
-    frame.flash = weather.lightning ? weather.flash() : 0.0f;
+    // A plan of the track has no sky to flash, and a paused picture must not stay lit.
+    const bool plan = frame.camera.projection[3][3] == 1.0f;
+    const bool paused = m_playing && m_scene->game.paused();
+    frame.flash = weather.lightning && !plan && !paused ? weather.flash() : 0.0f;
+    frame.strikes = weather.strike().number;
+    frame.strikeAge = weather.strike().age;
+    frame.lightning = weather.lightning;
     frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
     frame.cloudsMove = weather.clouds;
     frame.rain = weather.rain;
@@ -863,6 +871,7 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
         s.showcase.append(items, view.creatureDetail);
     s.sceneRenderer.stats() = {};
     s.sky.update(frame);
+    s.storm.updateShelter(items);
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const Texture* caustics = s.water.settings.caustics ? &s.water.causticsTexture() : nullptr;

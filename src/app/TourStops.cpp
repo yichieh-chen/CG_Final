@@ -717,18 +717,21 @@ Stop brokenTrack()
         return wave.running && wave.reach - wave.travelled < 1.5f * WaterSim::kWaveSpeed;
     };
     stop.warmUpLimit = 40.0f;
+    constexpr float kTrainComes = 4.5f;
     const auto broken = [](const Targets& t) { return t.stage.boss().logic().trackBroken(); };
+    const auto mended = [broken](const Targets& t) { return !broken(t); };
     stop.shots = {
         {0.0f, View::World, {{0.0f, {0.0f, 6.0f, 6.0f}, 60.0f, 14.0f, 64.0f}, {3.0f, {0.0f, 6.0f, 6.0f}, 40.0f, 14.0f, 60.0f}}, waveFront},
-        {0.5f, View::World, {{0.5f, {0.0f, 3.0f, 4.0f}, 10.0f, 10.0f, 60.0f}, {7.0f, {0.0f, 1.0f, 4.0f}, 34.0f, 11.0f, 56.0f}}, gap, broken},
+        {0.5f, View::World, {{0.5f, {0.0f, 3.0f, 4.0f}, 10.0f, 10.0f, 60.0f}, {kTrainComes, {0.0f, 3.0f, 4.0f}, 20.0f, 10.0f, 56.0f}}, gap, broken},
+        {kTrainComes, View::World, {{kTrainComes, {0.0f, 3.0f, 2.0f}, 40.0f, 4.0f, 46.0f}, {7.0f, {0.0f, 2.5f, 2.0f}, 52.0f, 4.0f, 42.0f}}, gap, mended},
     };
     stop.cues = {
         {0.0f, "A WAVE COMES", Tone::Plain},
         {0.5f, "BROKEN", Tone::Off, nullptr, nullptr, broken},
-        {1.0f, "MENDED", Tone::On, [](Targets& t) { // the train is far away: it is brought near, to pass while one looks
-             t.world.train.nudge(t.world.track, mendedPlace(t) - 55.0f - t.world.train.position());
-         }, nullptr, [broken](const Targets& t) { return !broken(t); }},
-        {5.4f, "THE TRAIN IS SAFE", Tone::On, nullptr, nullptr, [broken](const Targets& t) { return !broken(t); }},
+        {1.0f, "MENDED", Tone::On, nullptr, nullptr, mended},
+        {kTrainComes, "THE TRAIN IS SAFE", Tone::On, [](Targets& t) { // it is still far away, and the cut hides its jump
+             t.world.train.nudge(t.world.track, mendedPlace(t) - 32.0f - t.world.train.position());
+         }, nullptr, mended},
     };
     stop.marks = [broken](const Targets& t, float) {
         Marks marks;

@@ -165,10 +165,11 @@ std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, const V
     const float interval = (visit.end - visit.up) / static_cast<float>(kSamples - 1);
     const Train& train = world.train;
     const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
+    const float speed = std::max(train.speed(), 0.8f * train.cruiseSpeed); // it may just have started
     std::vector<Glimpse> glimpses;
     for (int i = 0; i < kSamples; ++i) {
         const float time = visit.up + interval * static_cast<float>(i);
-        const glm::mat4 car = world.track.frameAt(gun + time * train.speed()).matrix();
+        const glm::mat4 car = world.track.frameAt(gun + time * speed).matrix();
         glimpses.push_back({car, Turret::pivot(car), time >= visit.rest - kMargin});
     }
     return glimpses;

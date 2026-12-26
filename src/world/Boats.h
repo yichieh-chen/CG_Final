@@ -17,6 +17,7 @@ struct Boat {
     float heading = 0.0f;     // turned from +Z towards +X
     float bearing = 0.0f;     // from the middle of the sea, which tells the place on the course
     float distance = 0.0f;    // from there
+    float detour = 0.0f;      // how much of that is left from the course before an edit
     float speed = 0.0f;       // along the course; below 0 the other way round
     float sailSide = 1.0f;    // where the wind has blown the sails: 1 = towards +X of the boat, -1 = -X
     float sailHeight = 1.0f;  // less when they are reefed
@@ -58,7 +59,7 @@ private:
     void placeBuoys(const World& world);
     float courseAt(float bearing) const;
     float shelterFor(const World& world, const Boat& boat) const;
-    void sail(const World& world, size_t index, float dt);
+    void sail(const World& world, size_t index, bool jump, float dt);
 
     std::vector<Shore> m_shores; // of all islands
     std::array<float, kRays> m_course{};

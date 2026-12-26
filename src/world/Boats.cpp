@@ -15,8 +15,8 @@ constexpr float kShallow = -4.0f;        // the shore line for boats
 constexpr float kFromShore = 15.0f;
 constexpr float kFromTrack = 38.0f;      // clear of the widest supports
 constexpr float kFromBattle = 76.0f;     // monsters come up within 68 units of the track, and further from a high one
-constexpr float kBattleArea = 193.0f;    // but not beyond this square; as in SeaTrainRules::findSeaSpot()
-constexpr float kLaneWidth = 9.0f;
+constexpr float kBattleArea = 195.0f;    // but not beyond this square; as in SeaTrainRules::findSeaSpot()
+constexpr float kLaneWidth = 11.0f;     // enough to pass each other where the course is steep
 constexpr float kCruise = 5.5f;          // units per second
 constexpr float kFlight = 12.0f;
 constexpr float kBerth = 24.0f;          // between two boats in the shelter
@@ -60,24 +60,34 @@ glm::mat4 afloat(const glm::vec2& p, float heading, const glm::vec2& half, const
 void Boats::update(const World& world, const HeightFn& ground, const HeightFn& sea, float dt)
 {
     const bool first = m_shores.empty();
-    if (first)
-        measureShores(world, ground);
-    if (first || world.track.revision() != m_trackRevision) {
-        m_trackRevision = world.track.revision();
-        plotCourse(world);
-        placeBuoys(world);
-    }
     if (first) {
+        measureShores(world, ground);
         constexpr std::array<float, kCount> kStart{{0.45f, 1.55f, 3.5f, 5.1f}};
         for (size_t i = 0; i < m_boats.size(); ++i) {
             m_boats[i].bearing = kStart[i];
             m_boats[i].speed = cruise(i);
         }
     }
+    std::array<bool, kCount> jumps{};
+    if (first || world.track.revision() != m_trackRevision) {
+        m_trackRevision = world.track.revision();
+        for (Boat& boat : m_boats)
+            boat.detour += courseAt(boat.bearing);
+        plotCourse(world);
+        placeBuoys(world);
+        // A boat goes over to the new course, or it is there at once when that is a long way off.
+        for (size_t i = 0; i < m_boats.size(); ++i) {
+            float& detour = m_boats[i].detour;
+            detour -= courseAt(m_boats[i].bearing);
+            jumps[i] = first || std::abs(detour) > 30.0f;
+            if (jumps[i])
+                detour = 0.0f;
+        }
+    }
 
     const float storm = world.weather.storm();
     for (size_t i = 0; i < m_boats.size(); ++i) {
-        sail(world, i, dt);
+        sail(world, i, jumps[i], dt);
         Boat& boat = m_boats[i];
         const float phase = 2.1f * static_cast<float>(i);
         const float leaning = -0.13f * glm::dot(kWindDirection, {std::cos(boat.heading), -std::sin(boat.heading)}) * std::min(std::abs(boat.speed) / kCruise, 1.3f);
@@ -244,7 +254,7 @@ float Boats::shelterFor(const World& world, const Boat& boat) const
     return best;
 }
 
-void Boats::sail(const World& world, size_t index, float dt)
+void Boats::sail(const World& world, size_t index, bool jump, float dt)
 {
     Boat& boat = m_boats[index];
     const bool hiding = world.weather.mood() == Weather::Mood::Storm;
@@ -256,21 +266,20 @@ void Boats::sail(const World& world, size_t index, float dt)
     }
     boat.speed += glm::clamp(wanted - boat.speed, -2.5f * dt, 2.5f * dt);
 
-    const float distance = courseAt(boat.bearing) + kLaneWidth * static_cast<float>(index);
+    boat.detour -= std::min(1.5f * dt, 1.0f) * boat.detour;
+    const float lane = kLaneWidth * static_cast<float>(index) + boat.detour;
     const float steepness = (courseAt(boat.bearing + 0.01f) - courseAt(boat.bearing - 0.01f)) / 0.02f;
     const glm::vec2 out = towards(boat.bearing);
-    const glm::vec2 way = steepness * out + distance * glm::vec2(-out.y, out.x); // per radian
+    const glm::vec2 way = steepness * out + (courseAt(boat.bearing) + lane) * glm::vec2(-out.y, out.x); // per radian
     boat.velocity = boat.speed / glm::length(way) * way;
     boat.bearing = wrapAngle(boat.bearing + boat.speed * dt / glm::length(way));
-    // After an edit it goes over to the new course, or it is there at once when that is a long way off.
-    const bool moved = std::abs(distance - boat.distance) > 30.0f;
-    boat.distance = moved ? distance : glm::mix(boat.distance, distance, std::min(1.5f * dt, 1.0f));
+    boat.distance = courseAt(boat.bearing) + lane;
     boat.position = boat.distance * towards(boat.bearing);
 
     // At rest it lies with its bow to the wind, as at an anchor.
     const glm::vec2 ahead = std::abs(boat.speed) > 1.0f ? boat.velocity : -kWindDirection;
     const float course = std::atan2(ahead.x, ahead.y);
-    boat.heading = moved ? course : wrapAngle(boat.heading + glm::clamp(1.5f * wrapAngle(course - boat.heading), -0.9f, 0.9f) * dt);
+    boat.heading = jump ? course : wrapAngle(boat.heading + glm::clamp(1.5f * wrapAngle(course - boat.heading), -0.9f, 0.9f) * dt);
 
     const float across = glm::dot(kWindDirection, {std::cos(boat.heading), -std::sin(boat.heading)});
     if (std::abs(across) > 0.15f)

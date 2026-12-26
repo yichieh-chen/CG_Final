@@ -93,7 +93,9 @@ void emitTrails(GameContext& context, const FishSchool& school, int step)
                 context.water.addDrop({p.x, p.z}, 1.8f, -0.5f);
             if (turn % 2 == 0)
                 context.particles.foam(surface, 0.7f);
-        } else if (fish.inAir() && fish.timer < 0.7f && turn % 3 == 0) {
+        } else if (fish.state == FishSchool::Fish::State::Attacking && turn % 2 == 0) {
+            context.particles.trail(p - 3.5f * glm::normalize(fish.motion.velocity), 0.9f); // tells danger from play
+        } else if (fish.state == FishSchool::Fish::State::Leaping && fish.timer < 0.7f && turn % 3 == 0) {
             context.particles.spray(p, 0.3f * fish.motion.velocity, 1);
         }
     }

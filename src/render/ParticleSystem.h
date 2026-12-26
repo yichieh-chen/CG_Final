@@ -26,6 +26,7 @@ public:
     void splash(const glm::vec3& position, float size); // size is about the height of the column / 6
     void spray(const glm::vec3& position, const glm::vec3& velocity, int count); // drops from something wet
     void foam(const glm::vec3& position, float size); // a blob that stays on the water for a moment
+    void trail(const glm::vec3& position, float size); // a red-hot blob; many of them make the tail of a comet
     void explosion(const glm::vec3& position, float size);
     void sparks(const glm::vec3& position, const glm::vec3& direction, int count);
     // Square chips from a body that breaks into pixels; call every step with a small count.

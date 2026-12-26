@@ -116,7 +116,7 @@ cmake --build --preset release
 
 ![導覽的第 2 站：同樣的控制點，四種曲線](images/tour.jpg)
 
-完整的導覽有 20 站，大約 170 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
+完整的導覽有 21 站，大約 178 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
 
 | 畫面上的標題 | 評分項目 | 內容 | 自動切換的開關 |
 | --- | --- | --- | --- |
@@ -127,6 +127,7 @@ cmake --build --preset release
 | DRAW YOUR OWN TRACK | Something cool | 用滑鼠畫一條線，線會變成平滑的軌道。 | `Draw a track (K)` |
 | THREE KINDS OF WAVES | Water Surface | 從平靜的海面開始，依序加上三種波。 | `Sine waves`、`Height map`、`Wave equation` |
 | REFLECTION AND REFRACTION | Water Surface | 水面反射島嶼，並透出水下的沙灘。 | `Scene reflection`、`Scene refraction`、`Caustics` |
+| A HOLE IN THE SEA | Water Surface | 海面凹成漩渦，中間有一顆跳動的心臟。 | `Open a whirlpool` |
 | DRAWN LIKE A COMIC | Non-Photorealistic Rendering | 依序加上色階、網點、描邊和速度線。 | `Flat bands`、`Halftone dots`、`Ink outline` |
 | ROCK WITH DEPTH | Very Advanced Texturing | 隧道的牆是平的，貼圖讓它看起來凹凸不平。 | `Headlight`、`Rock normal map`、`Parallax rock` |
 | PIXELS, INK AND GLOW | Really cool shaders | 融合的墨汁、碎成方塊的海怪、天空和光暈。 | `Shatter`、`Bloom` |
@@ -141,7 +142,7 @@ cmake --build --preset release
 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來。 | |
 | THANK YOU FOR RIDING | Artistic Points | 結尾。 | |
 
-短版（`--cut short`）只有 16 站，大約 112 秒，順序也不同，適合錄影。短版另外有一站 YOUR SCORE AND YOUR RANK，展示結算畫面和等級。
+短版（`--cut short`）只有 17 站，大約 120 秒，順序也不同，適合錄影。短版另外有一站 YOUR SCORE AND YOUR RANK，展示結算畫面和等級。
 
 ## 4. 編輯模式
 

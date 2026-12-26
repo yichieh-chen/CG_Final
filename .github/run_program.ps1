@@ -46,7 +46,7 @@ try {
         $runs = [ordered]@{
             "$config-title" = '--title --screenshot "圖 title.png" --time 1 --size 640 360'
             "$config-play"  = '--play --screenshot "圖 play.png" --time 2 --size 640 360'
-            "$config-boss"  = '--tour-shot 18 3 "圖 boss.png" --size 640 360'
+            "$config-boss"  = '--tour-shot 19 3 "圖 boss.png" --size 640 360'
         }
         foreach ($name in $runs.Keys) {
             $report = Invoke-Program $folder $name $runs[$name] 240

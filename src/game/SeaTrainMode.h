@@ -79,6 +79,7 @@ private:
     float m_hitMarker = 0.0f;
     float m_damageFlash = 0.0f;
     float m_time = 0.0f;
+    float m_endingTime = 0.0f; // since the round has been decided
     float m_hurtSoundIn = 0.0f; // bullets hit faster than a monster can cry out
     int m_shots = 0;
     int m_step = 0;

@@ -184,6 +184,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
     if (m_boss.active())
         updateBoss(context, input, dt);
     m_rules.step(world, context.water.settings, input, bossLink(context), dt);
+    m_endingTime = m_rules.ending() ? m_endingTime + dt : 0.0f;
 
     m_hitMarker = std::max(m_hitMarker - 4.0f * dt, 0.0f);
     m_damageFlash = std::max(m_damageFlash - 2.0f * dt, 0.0f);
@@ -524,6 +525,7 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
     state.hitMarker = m_hitMarker;
     state.damageFlash = m_damageFlash;
     state.time = m_time;
+    state.endingTime = m_endingTime;
     state.best = &m_best;
     state.newBest = m_newBest;
     state.title = m_title;

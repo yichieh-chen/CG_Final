@@ -33,8 +33,8 @@ public:
 
     void note(const char* text)
     {
-        c.text((kLeft + 22.0f) * c.u, m_y - 8.0f * c.u, 17.0f * c.u, kPaper, text);
-        gap(22.0f);
+        c.text((kLeft + 22.0f) * c.u, m_y - 8.0f * c.u, 19.0f * c.u, kPaper, text);
+        gap(24.0f);
     }
 
     bool choice(const char* label, int& value, std::initializer_list<const char*> names, ImU32 color = kGold)

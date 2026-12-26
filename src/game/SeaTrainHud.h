@@ -32,6 +32,7 @@ public:
         float hitMarker = 0.0f;   // 1 right after a hit
         float damageFlash = 0.0f; // 1 right after damage
         float time = 0.0f;
+        float endingTime = 0.0f; // since the round has been decided
         const BestScores* best = nullptr;
         bool newBest = false;
         bool title = false;

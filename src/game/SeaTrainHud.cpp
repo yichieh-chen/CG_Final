@@ -43,6 +43,67 @@ constexpr const char* kControls[] = {
     "[MOUSE] aim and fire", "[W] [S] faster, slower", "[SHIFT] dash", "[SPACE] pause", "[1] [2] [3] views", "[F11] full screen",
 };
 
+// A slab in a thick frame with halftone dots at both ends.
+void drawStrip(const Canvas& c, float left, float right, float y, float h, ImU32 color, float frame, int columns)
+{
+    c.slab(left - frame, y - frame, right - left + 2.0f * frame, h + 2.0f * frame, kInk);
+    c.slab(left, y, right - left, h, color);
+    constexpr int kRows = 8;
+    const float cell = h / static_cast<float>(kRows);
+    for (int column = 0; column < columns; ++column) {
+        const float size = 0.46f * cell * (1.0f - static_cast<float>(column) / static_cast<float>(columns));
+        for (int row = 0; row < kRows; ++row) {
+            const float in = (static_cast<float>(column) + (row % 2 ? 1.0f : 0.5f)) * cell;
+            const float down = (static_cast<float>(row) + 0.5f) * cell;
+            const float lean = kSlant * (0.5f * h - down);
+            for (const float x : {left + in, right - in})
+                c.list->AddCircleFilled(ImVec2(x + lean, y + down), size, IM_COL32(28, 16, 36, 110), 10);
+        }
+    }
+}
+
+// The name of the act comes in as a strip across the picture and soon folds up into a label in the
+// corner. Below the label its goal can be read a little longer.
+void drawActName(const Canvas& c, SeaTrainRules::Act act, float time)
+{
+    constexpr float kComes = 0.3f; // seconds
+    constexpr float kFolds = 1.3f;
+    constexpr float kFoldTime = 0.35f;
+    constexpr float kGoalTime = 7.0f;
+    const float u = c.u;
+    const float folded = glm::smoothstep(kFolds, kFolds + kFoldTime, time);
+    const auto change = [folded](float strip, float label) { return strip + folded * (label - strip); };
+    char name[64];
+    std::snprintf(name, sizeof(name), "ACT %d  %s", static_cast<int>(act) + 1, actName(act));
+
+    constexpr float kLabelText = 21.0f;
+    const float labelWidth = c.measure(name, kLabelText * u).x + 28.0f * u;
+    const float labelRight = c.width - 26.0f * u;
+    const float slide = (easeOutBack(time / kComes) - 1.0f) * c.width; // from the left, its words from the right
+    const float left = change(-40.0f * u, labelRight - labelWidth) + slide;
+    const float right = change(c.width + 40.0f * u, labelRight) + slide;
+    const float y = change(0.2f * c.height, 18.0f * u);
+    const float h = change(118.0f, 36.0f) * u;
+    drawStrip(c, left, right, y, h, actColor(act), change(6.0f, 3.5f) * u, static_cast<int>(change(22.0f, 7.0f)));
+
+    // While it folds, the lettering is scaled as a picture: the font does not have to draw every size.
+    const float middle = 0.5f * c.width;
+    const auto words = [&](const char* text, float stripText, float labelText, float labelMiddle, float stripTop, float labelTop, float alpha) {
+        const float size = folded < 1.0f ? stripText : labelText;
+        const float scale = folded < 1.0f ? change(1.0f, labelText / stripText) : 1.0f;
+        const ImVec2 draft(middle, 0.5f * c.height); // letters outside of the window would be left out
+        const int first = c.list->VtxBuffer.Size;
+        c.text(draft.x, draft.y, size * u, kPaper, text, Canvas::Align::Center);
+        c.transform(first, draft, ImVec2(change(middle, labelMiddle) - slide, y + change(stripTop, labelTop) * u), scale, alpha);
+    };
+    words(name, 60.0f, kLabelText, labelRight - 0.5f * labelWidth, 9.0f, 7.0f, 1.0f);
+    if (time < kGoalTime) {
+        constexpr float kGoalText = 20.0f;
+        const float half = 0.5f * c.measure(actGoal(act), kGoalText * u).x;
+        words(actGoal(act), 32.0f, kGoalText, labelRight - half - 8.0f * u, 75.0f, 46.0f, (kGoalTime - time) / 0.4f);
+    }
+}
+
 } // namespace
 
 SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty, float width, float height)
@@ -127,8 +188,9 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
         const ScreenPoint p = c.project(world);
         if (p.visible)
             return;
-        // On an ellipse that keeps clear of the bars in the corners.
-        const ImVec2 at(0.5f * c.width + 0.44f * c.width * p.direction.x, 0.5f * c.height + 0.36f * c.height * p.direction.y);
+        // On an ellipse that keeps clear of the bars in the corners and of the hints below.
+        const float tall = p.direction.y > 0.0f ? 0.28f : 0.36f;
+        const ImVec2 at((0.5f + 0.44f * p.direction.x) * c.width, (0.5f + tall * p.direction.y) * c.height);
         const float beat = 1.0f + 0.12f * std::sin(10.0f * state.time);
         c.arrow(at, p.direction, size * beat * c.u, color);
         if (label)
@@ -223,68 +285,17 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
 void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
 {
     const SeaTrainRules& rules = state.rules;
-    const float u = c.u;
-    const float middle = 0.5f * c.width;
-    if (rules.ending()) {
-        const bool lost = rules.outcome() == SeaTrainRules::Outcome::Lost;
-        const char* word = lost ? "TRAIN LOST!" : rules.outcome() == SeaTrainRules::Outcome::Won ? "VICTORY!" : "IT GOT AWAY!";
-        c.text(middle, 0.3f * c.height, 96.0f * u, lost ? kRed : kGold, word, Canvas::Align::Center);
+    if (!rules.ending()) {
+        drawActName(c, rules.act(), rules.actTime());
         return;
     }
-    // The name of the act comes in as a wide strip. Soon it folds up into a label in the corner.
-    constexpr float kComes = 0.3f; // seconds
-    constexpr float kFolds = 1.3f;
-    constexpr float kFoldTime = 0.35f;
-    constexpr float kGoalTime = 7.0f;
-    constexpr float kTitleSize = 60.0f;
-    constexpr float kLabelSize = 21.0f;
-    constexpr float kGoalSize = 32.0f;
-    constexpr float kSmallGoalSize = 20.0f;
-    const float t = rules.actTime();
-    const float folded = glm::smoothstep(kFolds, kFolds + kFoldTime, t);
-    const auto change = [folded](float strip, float label) { return strip + folded * (label - strip); };
-    char title[64];
-    std::snprintf(title, sizeof(title), "ACT %d  %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
-
-    const float labelWidth = c.measure(title, kLabelSize * u).x + 28.0f * u;
-    const float labelRight = c.width - 26.0f * u;
-    const float slide = (easeOutBack(t / kComes) - 1.0f) * c.width; // from the left
-    const float left = change(-40.0f * u, labelRight - labelWidth) + slide;
-    const float right = change(c.width + 40.0f * u, labelRight) + slide;
-    const float y = change(0.2f * c.height, 18.0f * u);
-    const float h = change(118.0f * u, 36.0f * u);
-    const float b = change(6.0f * u, 3.5f * u);
-    c.slab(left - b, y - b, right - left + 2.0f * b, h + 2.0f * b, kInk);
-    c.slab(left, y, right - left, h, withAlpha(actColor(rules.act()), change(0.94f, 1.0f)));
-    // Halftone at both ends.
-    const float cell = h / 8.0f;
-    const int columns = static_cast<int>(change(22.0f, 7.0f));
-    for (int column = 0; column < columns; ++column) {
-        const float size = 0.46f * cell * (1.0f - static_cast<float>(column) / static_cast<float>(columns));
-        for (int row = 0; row < 8; ++row) {
-            const float down = (static_cast<float>(row) + 0.5f) * cell;
-            const float in = (static_cast<float>(column) + (row % 2 ? 1.0f : 0.5f)) * cell;
-            const float lean = kSlant * (0.5f * h - down);
-            for (const float x : {left + in, right - in})
-                c.list->AddCircleFilled(ImVec2(x + lean, y + down), size, IM_COL32(28, 16, 36, 110), 10);
-        }
-    }
-    // The lettering keeps its size while it moves and is scaled as a picture.
-    const auto lettering = [&](const char* text, float size, float smallSize, const ImVec2& at, const ImVec2& corner, float alpha) {
-        const int first = c.list->VtxBuffer.Size;
-        const bool settled = folded >= 1.0f;
-        const ImVec2 draft(middle, 0.5f * c.height); // letters outside of the window would be left out
-        c.text(draft.x, draft.y, (settled ? smallSize : size) * u, kPaper, text, Canvas::Align::Center);
-        c.transform(first, draft, ImVec2(change(at.x, corner.x), change(at.y, corner.y)), settled ? 1.0f : change(1.0f, smallSize / size), alpha);
-    };
-    const float labelMiddle = labelRight - 0.5f * labelWidth;
-    lettering(title, kTitleSize, kLabelSize, ImVec2(middle - slide, y + 9.0f * u), ImVec2(labelMiddle, y + 7.0f * u), 1.0f);
-    const float goalAlpha = std::min((kGoalTime - t) / 0.4f, 1.0f);
-    if (goalAlpha > 0.0f) {
-        const char* goal = actGoal(rules.act());
-        const float goalRight = labelRight - 0.5f * c.measure(goal, kSmallGoalSize * u).x - 8.0f * u;
-        lettering(goal, kGoalSize, kSmallGoalSize, ImVec2(middle - slide, y + 75.0f * u), ImVec2(goalRight, y + 46.0f * u), goalAlpha);
-    }
+    const bool won = rules.outcome() == SeaTrainRules::Outcome::Won;
+    const bool lost = rules.outcome() == SeaTrainRules::Outcome::Lost;
+    const float u = c.u;
+    const float slide = (easeOutBack(state.endingTime / 0.3f) - 1.0f) * c.width;
+    const float y = 0.26f * c.height;
+    drawStrip(c, -40.0f * u + slide, c.width + 40.0f * u + slide, y, 136.0f * u, won ? kGold : lost ? kRed : kOrange, 6.0f * u, 22);
+    c.text(0.5f * c.width - slide, y + 14.0f * u, 104.0f * u, kPaper, won ? "VICTORY!" : lost ? "TRAIN LOST!" : "IT GOT AWAY!", Canvas::Align::Center);
 }
 
 void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const

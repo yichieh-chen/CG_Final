@@ -9,6 +9,7 @@ public:
     explicit Frustum(const glm::mat4& viewProjection, const glm::vec4& extraPlane = glm::vec4(0.0f));
 
     bool intersectsSphere(const glm::vec3& center, float radius) const;
+    bool intersectsBox(const glm::vec3& lo, const glm::vec3& hi) const;
 
 private:
     glm::vec4 m_planes[7];

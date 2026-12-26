@@ -11,6 +11,7 @@ uniform float uHalfSize;
 // Grid spacing, see surfaceCoordinate() in Water.cpp.
 uniform float uLinearPart;
 uniform float uPower;
+uniform float uHorizon; // how much further out than uHalfSize the last row of vertices lies
 
 void main()
 {
@@ -22,6 +23,10 @@ void main()
     float spacing = max(cellSize.x, cellSize.y);
 
     float height = swellSurface(xz, spacing).x + detailSurfaceLod(xz, spacing).x + rippleSurfaceLod(xz, spacing).x + whirlpoolSurface(xz).x;
+    if (max(a.x, a.y) == 1.0) { // the outermost cells are a flat sea up to the horizon
+        height = 0.0;
+        xz *= uHorizon;
+    }
     vWorld = vec3(xz.x, height, xz.y);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }

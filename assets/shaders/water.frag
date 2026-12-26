@@ -14,9 +14,9 @@ uniform mat4 uInvViewProjection;
 uniform float uFloorY;
 uniform vec2 uViewport;
 uniform vec3 uSunDir;
-uniform float uHalfSize;
 uniform float uRefractiveIndex;
 uniform float uSwellHeight; // where all sine waves meet
+uniform vec2 uPixelSize;    // of a pixel in the world: a constant part, and a part that grows with the distance
 uniform int uSceneReflection;
 uniform int uSceneRefraction;
 uniform int uUnderwater;
@@ -62,23 +62,93 @@ float flatStep(float edge, float x)
     return smoothstep(edge - w, edge + w, x);
 }
 
-// Foam strokes along the crests of the swell: thicker where the crest is higher, torn into pieces.
-float swellCrest(vec3 swell)
+// What a pixel covers of the calm sea, in world units.
+struct Footprint {
+    vec2 away;    // horizontal unit vector from the eye to the point
+    float along;  // size in that direction, stretched where the view is flat
+    float across;
+};
+
+Footprint footprint(vec3 ray, float distanceToEye)
 {
-    vec2 travel = normalize(uWaves[0].xy);
-    float bend = 0.0; // second derivative along the direction of travel
+    float across = uPixelSize.x + uPixelSize.y * distanceToEye;
+    float slant = uPixelSize.y > 0.0 ? max(abs(ray.y), 1e-4) : 1.0;
+    return Footprint(normalize(ray.xz + vec2(1e-6, 0.0)), across / slant, across);
+}
+
+// How far one moves along a horizontal unit vector from one pixel to the next.
+float pixelStep(Footprint pixel, vec2 direction)
+{
+    float a = dot(direction, pixel.away);
+    return length(vec2(a * pixel.along, sqrt(max(1.0 - a * a, 0.0)) * pixel.across));
+}
+
+// Coverage of a line, where x is the distance from its middle. A line thinner than a pixel becomes fainter
+// instead of breaking up into dots.
+float thinLine(float x, float halfWidth, float pixel)
+{
+    float drawn = max(halfWidth, 0.5 * pixel);
+    return halfWidth / drawn * smoothstep(drawn + 0.5 * pixel, drawn - 0.5 * pixel, x);
+}
+
+// The swell without the waves that are too short for the pixels here: height, slopes and the second
+// derivative along the direction of travel. Unlike the drawn surface it goes on to the horizon.
+vec4 visibleSwell(vec2 xz, vec2 travel, Footprint pixel)
+{
+    vec4 sum = vec4(0.0);
+    // Six waves repeat to the eye when one sees many of them at once: gusts break the pattern.
+    float gust = mix(1.0, 0.2 + valueNoise(xz * 0.012 - 0.04 * uTime * travel), smoothstep(uSwellFade.x, uSwellFade.y, length(xz)));
     for (int i = 0; i < WAVE_COUNT; ++i) {
-        float k = dot(uWaves[i].xy, travel);
-        bend -= uWaves[i].w * k * k * sin(dot(uWaves[i].xy, vWorld.xz) - uWaves[i].z * uTime);
+        vec2 k = uWaves[i].xy;
+        float number = length(k);
+        float phase = dot(k, xz) - uWaves[i].z * uTime;
+        float amplitude = uWaves[i].w * (1.0 - smoothstep(0.8, 2.4, number * pixelStep(pixel, k / number)));
+        float forward = dot(k, travel);
+        sum += amplitude * vec4(sin(phase), k * cos(phase), -forward * forward * sin(phase));
     }
-    float fromCrest = abs(dot(swell.yz, travel) / min(bend, -1e-3)); // world units
+    return gust * sum;
+}
+
+// Foam strokes along the crests of the swell: thicker where the crest is higher, torn into pieces.
+float swellCrest(vec4 swell, vec2 travel, Footprint pixel)
+{
+    float fromCrest = abs(dot(swell.yz, travel) / min(swell.w, -1e-3)); // world units
     float height = swell.x / max(uSwellHeight, 0.2);
+    float size = pixelStep(pixel, travel);
     vec2 p = mat2(travel.x, -travel.y, travel.y, travel.x) * vWorld.xz + vec2(-0.6 * uTime, 0.0);
-    float tear = 0.7 * valueNoise(p * vec2(0.7, 0.18)) + 0.3 * valueNoise(p * vec2(2.6, 1.3));
+    float tear = 0.7 * valueNoise(p * vec2(0.7, 0.18)) + 0.3 * mix(valueNoise(p * vec2(2.6, 1.3)), 0.5, smoothstep(0.1, 0.4, size));
     float width = 0.5 * smoothstep(0.15, 0.7, height) * smoothstep(0.42, 0.62, tear + 0.25 * height);
-    fromCrest += 0.3 * valueNoise(p * 2.7) - 0.15; // a ragged edge up close
-    float w = max(fwidth(fromCrest), 1e-3);
-    return smoothstep(w, -w, fromCrest - width) * step(1e-3, width) * step(bend, 0.0);
+    fromCrest += (0.3 * valueNoise(p * 2.7) - 0.15) * (1.0 - smoothstep(0.1, 0.3, size)); // a ragged edge up close
+    return thinLine(fromCrest, width, size) * step(swell.w, 0.0) * (1.0 - smoothstep(0.5, 1.6, size));
+}
+
+// Strokes for the far sea: x covers the light ones, y the dark ones. Every cell of a grid that lies still in the
+// world holds one, which always lies level in the picture and has a width in pixels.
+vec2 cellStrokes(vec2 xz, float level, float grown, float share, Footprint pixel)
+{
+    float size = exp2(level);
+    vec2 cell = floor(xz / size);
+    float kind = hash12(cell + 17.0 * level);
+    float random = hash12(cell.yx + 17.0 * level + 5.3);
+    float reach = 0.2 + 0.2 * random; // half the length, in cells
+    float angle = 40.0 * random;
+    vec2 fromMiddle = xz - size * (cell + 0.5 + 0.8 * (0.5 - reach) * vec2(cos(angle), sin(angle)));
+    float u = dot(fromMiddle, vec2(-pixel.away.y, pixel.away.x)) / (reach * size); // -1 to 1 from end to end
+    float v = dot(fromMiddle, pixel.away) / pixel.along - 5.0 * uPixelScale * (fract(7.0 * random) - 0.5) * u * u; // slightly bent
+    float glimmer = 0.6 + 0.4 * sin(uTime * (0.4 + random) + 40.0 * kind);
+    float thickness = 1.5 * uPixelScale * grown * glimmer * max(1.0 - u * u, 0.0);
+    return vec2(thinLine(abs(v), thickness * smoothstep(0.0, 0.1, share - kind), 1.0),
+                thinLine(abs(v), thickness * smoothstep(0.0, 0.1, kind - 0.75), 1.0));
+}
+
+// The strokes keep about the same distance in the picture: two sizes of cells take turns, and while the strokes
+// of one dwindle, those of the other grow.
+vec2 farStrokes(vec2 xz, float distanceToEye, float spacing, float share, Footprint pixel)
+{
+    float octave = 0.5 * log2(spacing * spacing * distanceToEye * pixel.along / uPixelScale);
+    float level = floor(octave);
+    float turn = octave - level;
+    return max(cellStrokes(xz, level, 1.0 - turn, share, pixel), cellStrokes(xz, level + 1.0, turn, share, pixel));
 }
 
 vec3 skyAt(vec3 direction) { return texture(uSky, direction).rgb; }
@@ -89,17 +159,22 @@ void main()
     vec3 toPoint = vWorld - uEye;
     float distanceToEye = length(toPoint);
     vec3 ray = toPoint / distanceToEye;
+    Footprint pixel = footprint(ray, distanceToEye);
+    float lost = smoothstep(1.0, 5.0, pixel.along); // 1 where whole waves disappear in a pixel
 
     vec3 ripples = uRippleStrength * texture(uRipples, rippleUv(vWorld.xz)).xyz;
     vec3 detail = combineDetail(texture(uHeightMap, detailUvA(vWorld.xz)).xyz, texture(uHeightMap, detailUvB(vWorld.xz)).xyz);
-    vec3 swell = swellSurface(vWorld.xz, length(fwidth(vWorld.xz)));
-    vec3 broad = swell + ripples + whirlpoolSurface(vWorld.xz);
+    vec2 travel = normalize(uWaves[0].xy);
+    vec4 swell = visibleSwell(vWorld.xz, travel, pixel);
+    vec3 broad = swell.xyz + ripples + whirlpoolSurface(vWorld.xz);
     vec2 slope = broad.yz + detail.yz;
 
     float side = uUnderwater == 1 ? -1.0 : 1.0;
     vec3 normal = side * normalize(vec3(-slope.x, 1.0, -slope.y));
     float eta = uUnderwater == 1 ? uRefractiveIndex : 1.0 / uRefractiveIndex;
-    float cosView = max(-dot(ray, normal), 0.02);
+    // Unseen waves turn towards the eye as well: a far sea mirrors less, and more of the higher sky.
+    float unseen = 0.22 * lost;
+    float cosView = length(vec2(max(-dot(ray, normal), 0.02), unseen));
     float mirror = fresnel(cosView, eta);
 
     // Reflection. The mirrored image shows a point at the place where the point's
@@ -113,6 +188,10 @@ void main()
     } else {
         reflection = uUnderwater == 1 ? WATER_DEEP : skyAt(reflected);
     }
+    vec3 horizon = skyAt(vec3(ray.x, 0.01, ray.z));
+    vec3 higherSky = vec3(0.7, 0.45, 0.9) * vec3(horizon.rg, max(horizon.b, 0.5 * horizon.r)); // darker, more violet
+    if (uUnderwater == 0)
+        reflection = mix(reflection, higherSky, smoothstep(2.0, 20.0, pixel.along));
 
     // Refraction. The finest chop would tear the lines of light on the bottom to shreds: bend by less of it.
     vec2 calm = broad.yz + 0.4 * detail.yz;
@@ -142,7 +221,7 @@ void main()
             float depth = max(vWorld.y - hit.y, 0.0);
             float path = depth / steepness;
             vec3 body = mix(WATER_SHALLOW, WATER_DEEP, smoothstep(0.0, 16.0, depth));
-            murk = 1.0 - exp(-0.035 * path - 0.003 * depth * depth);
+            murk = max(1.0 - exp(-0.035 * path - 0.003 * depth * depth), lost);
             transmitted = mix(transmitted, body, murk);
             float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vWorld.xz * 0.15));
             // The distance term keeps foam off wave faces with nothing close behind them.
@@ -164,7 +243,7 @@ void main()
         // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
         // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
+        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, 0.55 * (1.0 - lost) * smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height))));
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
         float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
         color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
@@ -174,7 +253,7 @@ void main()
         vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
         vec3 flatSun = normalize(uSunDir * vec3(1.0, 0.45, 1.0));
         float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
-        color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint);
+        color = mix(color, vec3(1.25, 0.72, 0.26), 0.92 * glint * (1.0 - lost));
         // Broken foam on tall crests, solid only at the top of a big wave, and a faint line along every ring.
         float patches = smoothstep(0.5, 0.6, valueNoise(vWorld.xz * 0.9 + uTime * 0.5));
         float crest = max(patches * smoothstep(0.35, 0.9, ripples.x), smoothstep(1.8, 2.1, ripples.x + 0.8 * detail.x));
@@ -182,20 +261,28 @@ void main()
         // Relative to the surroundings: a passing wave leaves the water raised for a while.
         float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vWorld.xz), 4.0).x;
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
-        crest = max(crest, swellCrest(swell));
-        vec3 foam = FOAM_COLOR;
-        color = mix(color, foam, 0.85 * max(shore, crest));
+        crest = max(crest, swellCrest(swell, travel, pixel));
+        color = mix(color, FOAM_COLOR, 0.85 * max(shore, crest));
         color = whirlpoolColor(color, vWorld.xz);
     }
 
-    color = styleFog(color, skyAt(normalize(vec3(ray.x, 0.01, ray.z))), distanceToEye);
-    // The plane ends here; beyond it only the sky is visible.
-    float rim = length(vWorld.xz) / uHalfSize;
-    color = mix(color, skyAt(ray), smoothstep(0.6, 0.98, rim));
+    if (uUnderwater == 0) {
+        if (lost > 0.0) {
+            // Where the waves are too small to be drawn, a few long strokes stand for them.
+            float underSun = smoothstep(0.970, 0.998, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
+            vec2 place = vWorld.xz - 0.8 * uTime * travel;
+            vec2 stroke = farStrokes(place, distanceToEye, 2.0, mix(0.35, 0.9, underSun), pixel);
+            if (underSun > 0.0)
+                stroke.x = max(stroke.x, farStrokes(place, distanceToEye, 1.0, 1.1 * underSun, pixel).x);
+            color = mix(color, SHADE_INK, 0.4 * lost * stroke.y);
+            color = mix(color, mix(horizon, vec3(1.25, 0.72, 0.26), underSun), mix(0.7, 0.95, underSun) * lost * stroke.x);
+        }
+        color = styleFog(color, horizon, distanceToEye);
+    }
     if (uUnderwater == 1)
         color = mix(WATER_DEEP, color, exp(-0.03 * distanceToEye));
 
     fragColor = vec4(color, 1.0);
     // Without the fine detail, which edge detection would turn into noise.
-    fragNormal = vec4(side * normalize(vec3(-broad.y, 1.0, -broad.z)) * 0.5 + 0.5, 1.0 - smoothstep(0.4, 0.6, rim)); // no ink on the horizon
+    fragNormal = vec4(side * normalize(vec3(-broad.y, 1.0, -broad.z)) * 0.5 + 0.5, 1.0 - lost);
 }

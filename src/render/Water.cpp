@@ -32,6 +32,9 @@ constexpr float kCausticSoftness = 0.09f; // the sun is no point: it draws lines
 constexpr float kGridLinearPart = 0.34f;
 constexpr float kGridPower = 6.0f;
 constexpr float kHighestWave = 14.0f; // generous, for culling
+// The outermost vertices lie this many eye heights away, less than half a pixel below the true horizon.
+constexpr float kHorizonPerHeight = 3000.0f;
+constexpr float kNearestHorizon = 20000.0f;
 constexpr int kWaveCount = 6;
 constexpr float kPi = 3.14159265f;
 // The swell dies out where the grid gets too coarse to carry it.
@@ -300,6 +303,8 @@ void Water::draw(const FrameContext& frame)
 
     const GlStateScope restore;
     glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL); // the horizon is beyond the far plane, where the depth ends at 1
+    glEnable(GL_DEPTH_CLAMP);
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE); // seen from below as well
     glDisable(GL_BLEND);
@@ -313,6 +318,11 @@ void Water::draw(const FrameContext& frame)
     shader.set("uHalfSize", kWaterHalfSize);
     shader.set("uLinearPart", kGridLinearPart);
     shader.set("uPower", kGridPower);
+    const float horizon = std::max(kHorizonPerHeight * std::abs(camera.eye.y - kWaterLevel), kNearestHorizon) / kWaterHalfSize;
+    shader.set("uHorizon", horizon);
+    // Size of a pixel in the world: the same everywhere in the top view, otherwise it grows with the distance.
+    const float pixel = 2.0f / (camera.projection[1][1] * static_cast<float>(frame.height));
+    shader.set("uPixelSize", camera.projection[3][3] == 1.0f ? glm::vec2(pixel, 0.0f) : glm::vec2(0.0f, pixel));
     const glm::mat4 viewProjection = camera.projection * camera.view;
     shader.set("uViewProjection", viewProjection);
     shader.set("uInvViewProjection", glm::inverse(viewProjection));
@@ -351,10 +361,16 @@ void Water::draw(const FrameContext& frame)
     const int drawn = impl.surfaceGrid.draw([&](int column, int row) {
         if (!settings.tileCulling)
             return true;
-        const glm::vec3 lo(edge(column), -kHighestWave, edge(row));
-        const glm::vec3 hi(edge(column + 1), kHighestWave, edge(row + 1));
-        return frustum.intersectsSphere(0.5f * (lo + hi), 0.5f * glm::distance(lo, hi));
+        glm::vec3 lo(edge(column), -kHighestWave, edge(row));
+        glm::vec3 hi(edge(column + 1), kHighestWave, edge(row + 1));
+        if (column == 0 || row == 0 || column == tiles - 1 || row == tiles - 1) { // reaches out to the horizon
+            const glm::vec3 reach(horizon, 1.0f, horizon);
+            lo = glm::min(lo, reach * lo);
+            hi = glm::max(hi, reach * hi);
+        }
+        return frustum.intersectsBox(lo, hi);
     });
+    glDisable(GL_DEPTH_CLAMP);
     impl.triangles += 2LL * drawn * kCellsPerTile * kCellsPerTile;
     ++impl.drawCalls;
 }

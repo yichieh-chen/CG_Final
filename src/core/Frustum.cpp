@@ -24,6 +24,17 @@ bool Frustum::intersectsSphere(const glm::vec3& center, float radius) const
     return true;
 }
 
+bool Frustum::intersectsBox(const glm::vec3& lo, const glm::vec3& hi) const
+{
+    for (int i = 0; i < m_count; ++i) {
+        const glm::vec3 normal(m_planes[i]);
+        const glm::vec3 innermost = glm::mix(lo, hi, glm::greaterThan(normal, glm::vec3(0.0f)));
+        if (glm::dot(m_planes[i], glm::vec4(innermost, 1.0f)) < 0.0f)
+            return false;
+    }
+    return true;
+}
+
 BoundingSphere transformSphere(const glm::mat4& model, const glm::vec3& center, float radius)
 {
     const float scale2 = std::max({glm::dot(model[0], model[0]), glm::dot(model[1], model[1]), glm::dot(model[2], model[2])});

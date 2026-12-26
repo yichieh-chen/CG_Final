@@ -232,7 +232,7 @@ void Water::Impl::renderCaustics(const WaterSettings& settings, const FrameConte
         return;
     const float age = frame.time - causticsTime;
     const FocusArea area = focusArea(frame.camera);
-    if (settings.throttleCaustics && settings.caustics && causticsLit && area == causticsArea && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
+    if (settings.throttleCaustics && !frame.complete && settings.caustics && causticsLit && area == causticsArea && causticsTime >= 0.0f && age >= 0.0f && age < kCausticInterval)
         return;
     causticsTime = frame.time;
     causticsArea = area;
@@ -334,6 +334,8 @@ void Water::calm()
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
+    if (!exact)
+        m_impl->ripples.forgetOldSteps();
     Impl::Wall& wall = m_impl->wall;
     if (wall.width == 0.0f)
         return;
@@ -343,6 +345,16 @@ void Water::update(float dt)
     wall.hump *= std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f));
     if (wall.hump < 0.1f && wall.age > wall.breaks + kWallFoamFade)
         wall = Impl::Wall();
+}
+
+void Water::catchUp()
+{
+    m_impl->ripples.catchUp();
+}
+
+void Water::forgetOldRipples()
+{
+    m_impl->ripples.forgetOldSteps();
 }
 
 void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)

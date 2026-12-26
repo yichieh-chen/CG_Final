@@ -12,7 +12,7 @@
 // and a stop looks the same from wherever one comes.
 class Tour {
 public:
-    explicit Tour(tour::Targets targets);
+    explicit Tour(tour::Targets targets, tour::Cut cut = tour::Cut::Full);
 
     void start(int stop = 0); // remembers how everything is
     void end();               // and gives it back
@@ -28,6 +28,11 @@ public:
     float seconds() const;    // since the stop has begun
     const std::vector<tour::Stop>& stops() const { return m_stops; }
     float length() const;     // seconds of the whole tour
+    int steps(int first = 0) const; // from this stop to the end
+    // Some gauges count what is drawn. When they look at the picture of this step, the pictures of so
+    // many steps after it depend on it: to the end of the stop.
+    int countedSteps() const;
+    bool showKeys = true; // what one can press, at the first stop
 
     enum class Command { None, Next, Back, Hold, End };
     void order(Command command) { m_command = command; } // carried out by the next step
@@ -56,6 +61,7 @@ private:
     };
 
     const tour::Stop& current() const { return m_stops[static_cast<size_t>(m_index)]; }
+    static int stepsOf(const tour::Stop& stop);
     void obey(Command command);
     void begin(int index);
     void clearStage();

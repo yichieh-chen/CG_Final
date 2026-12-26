@@ -447,7 +447,7 @@ struct Audio::Impl {
 
     void load() // worker thread
     {
-        if (output != Output::Offline && !openDevice())
+        if (output == Output::Nowhere || (output != Output::Offline && !openDevice()))
             return;
         for (std::size_t i = 0; i < kSoundCount; ++i)
             mixer.sounds[i] = kTraits[i].make();
@@ -493,7 +493,7 @@ void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, con
     m_impl->setVolumes(*this);
     const glm::vec3 right = glm::cross(forward, up);
     const float length = glm::length(right);
-    if (!m_impl->ready.load(std::memory_order_acquire) || !(length > 1e-6f))
+    if (muted || !m_impl->ready.load(std::memory_order_acquire) || !(length > 1e-6f)) // skipped time would fill the queue
         return;
     Command command;
     command.type = Command::Type::Listener;

@@ -20,7 +20,8 @@ public:
     enum class Output {
         Device,  // the default speakers
         Null,    // miniaudio's null backend: runs in real time, plays nothing (tests)
-        Offline, // no device; the caller pulls the mix with render() (tests, previews)
+        Offline, // no device; the caller pulls the mix with render() (tests, recordings)
+        Nowhere, // nobody listens, so no sound is even made
     };
     explicit Audio(Output output = Output::Device);
     ~Audio();

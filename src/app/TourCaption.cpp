@@ -106,7 +106,7 @@ void drawStrip(const Canvas& c, const Caption& caption)
     c.text(left + 0.5f * kNumberWidth * u, line + 14.0f * u, 27.0f * u, kPaper, number, Canvas::Align::Center);
     c.text(left + (kNumberWidth + kNumberGap) * u + slide(0.12f), line, kTitleSize * u, kGold, caption.stop->title, Canvas::Align::Left, shown(0.12f));
     c.text(left + slide(0.24f), line + 59.0f * u, kLookSize * u, kPaper, caption.stop->look, Canvas::Align::Left, shown(0.24f));
-    if (caption.number == 1 || caption.held)
+    if (caption.keys)
         c.text(c.width - left, line + 18.0f * u, kKeysSize * u, kFaint, kKeys, Canvas::Align::Right);
 
     // One piece per stop; the current one fills with its time.
@@ -196,7 +196,7 @@ void drawState(const Canvas& c, const Caption& caption)
         y = underItem;
     }
     for (size_t i = 0; caption.traces && i < caption.traces->size(); ++i) {
-        drawGauge(c, checks ? right : left, y, caption.stop->gauges[i], (*caption.traces)[i], caption.stop->seconds);
+        drawGauge(c, checks ? right : left, y, caption.stop->gauges[i], (*caption.traces)[i], caption.stop->length());
         y += (kGaugeHeight + 12.0f) * u;
     }
 }

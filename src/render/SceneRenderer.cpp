@@ -413,9 +413,9 @@ void SceneRenderer::renderSunShadow(SunShadow& shadow, const SunShadow* finer, c
 }
 
 // Not every frame: the map stays true for the place it was drawn from, and the lamp has hardly moved since.
-void SceneRenderer::updateHeadlightShadow(const std::vector<const RenderItem*>& casters)
+void SceneRenderer::updateHeadlightShadow(const std::vector<const RenderItem*>& casters, bool always)
 {
-    if (++m_headlightShadowAge < kHeadlightShadowInterval && m_headlightShadowMatrix != glm::mat4(0.0f))
+    if (!always && ++m_headlightShadowAge < kHeadlightShadowInterval && m_headlightShadowMatrix != glm::mat4(0.0f))
         return;
     m_headlightShadowAge = 0;
     // The near plane lies in front of the locomotive, which would otherwise block its own light.
@@ -478,7 +478,7 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     glDisable(GL_DEPTH_CLAMP);
 
     if (m_headlight.intensity > 0.0f)
-        updateHeadlightShadow(casters);
+        updateHeadlightShadow(casters, frame.complete);
     glDisable(GL_POLYGON_OFFSET_FILL);
 }
 

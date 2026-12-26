@@ -22,6 +22,7 @@ struct Caption {
     const std::vector<std::vector<float>>* traces = nullptr; // of the gauges of the stop, one value per step
     Marks marks;
     bool held = false;
+    bool keys = false; // says what one can press
     bool gunView = false; // the head-up display of the game has the left corner
     PassView view;        // of the picture below
 };

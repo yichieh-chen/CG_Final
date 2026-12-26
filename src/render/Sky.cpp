@@ -120,7 +120,7 @@ void Sky::update(const FrameContext& frame)
         resize(frame.budget.skySize);
     if (!empty && same(now, m_shown) && m_side == 0)
         return;
-    if (empty || jumped(now, m_shown)) {
+    if (empty || frame.complete || jumped(now, m_shown)) {
         m_next = now;
         for (int side = 0; side < kSides; ++side)
             drawSide(side);

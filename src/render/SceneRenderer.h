@@ -66,7 +66,7 @@ private:
     bool updateStillCasters(const std::vector<const RenderItem*>& casters);
     // finer may be null: another map in whose square this one is not read.
     void renderSunShadow(SunShadow& shadow, const SunShadow* finer, const std::vector<const RenderItem*>& casters, bool stillChanged);
-    void updateHeadlightShadow(const std::vector<const RenderItem*>& casters);
+    void updateHeadlightShadow(const std::vector<const RenderItem*>& casters, bool always);
     bool isCached(const RenderItem& item) const;
 
     Shader m_sceneShader;

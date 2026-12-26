@@ -103,6 +103,7 @@ struct Gauge {
     const char* label = "";
     float full = 1.0f; // top of the scale
     float (*value)(const Targets&) = nullptr;
+    bool counted = false; // while the last picture was drawn
 };
 
 // The drawn hand that moves a point or draws a line.
@@ -142,9 +143,11 @@ struct Stop {
     const char* title = "";
     const char* look = ""; // one short sentence: what to look at
     const char* item = ""; // of the grading sheet
-    float seconds = 0.0f;
+    float seconds = 0.0f; // on the clock of the stop, like all moments below
     float picture = 0.0f; // the best moment for a picture
     const char* headline = nullptr; // in huge letters over the picture
+    float pace = 1.0f; // of the clock of the stop; the world keeps its own
+    float length() const { return seconds / pace; } // in real seconds
 
     // The scene at its beginning. All effects are on, whatever the last stop has switched.
     const char* track = "archipelago.txt";
@@ -169,7 +172,8 @@ struct Stop {
     std::function<Marks(const Targets&, float seconds)> marks{};
 };
 
-std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks); // one stop shows them all
+enum class Cut { Full, Short }; // Short: the strongest stops, in less than two minutes
+std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut = Cut::Full); // one stop shows all tricks
 
 CameraPose poseAt(const Shot& shot, float seconds, const Targets& targets);
 

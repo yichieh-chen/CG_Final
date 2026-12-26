@@ -11,6 +11,7 @@
 #include "game/InkDrops.h"
 #include "game/SeaTrainMode.h"
 #include "game/Terrain.h"
+#include "gfx/Framebuffer.h"
 #include "render/GpuTimer.h"
 #include "render/LightBeam.h"
 #include "render/ParticleSystem.h"
@@ -36,13 +37,11 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_internal.h> // SetKeyOwner
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb_image_write.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -109,7 +108,7 @@ struct App::Scene {
     GpuTimer gpuTimer;
     DynamicResolution resolution;
 
-    explicit Scene(const std::string& scoreFile) : game(world, scoreFile)
+    Scene(const std::string& scoreFile, Audio::Output output) : audio(output), game(world, scoreFile)
     {
         water.setSky(sky.cubemap());
         particles.onWaterHit = [this](const glm::vec3& p, float radius) {
@@ -123,7 +122,12 @@ public:
     explicit TourStage(App& app) : m_app(app), m_scene(*app.m_scene) {}
 
     void simulate(float dt) override { m_app.simulate(dt); }
-    void mute(bool on) override { m_scene.audio.muted = on; }
+    void mute(bool on) override
+    {
+        m_scene.audio.muted = on;
+        if (!on)
+            m_scene.water.forgetOldRipples();
+    }
     void tidyUp() override
     {
         m_scene.particles.clear();
@@ -179,7 +183,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
     try {
         createWindow();
         initUi();
-        m_scene = std::make_unique<Scene>(options.scoreFile);
+        const Audio::Output output = !options.record ? Audio::Output::Device : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
+        m_scene = std::make_unique<Scene>(options.scoreFile, output);
         World& world = m_scene->world;
         m_camera.setGround(cameraGround(world, m_scene->terrain));
         if (options.track.empty())
@@ -200,7 +205,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
         m_tourStage = std::make_unique<TourStage>(*this);
         m_tour = std::make_unique<Tour>(tour::Targets{
             world, m_camera, m_chaseView, s.water.settings, m_post, m_view, s.showcase.settings, s.sketch, m_headlight, s.sceneRenderer.shadows,
-            s.sceneRenderer.parallax, s.sceneRenderer.rockRelief, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage});
+            s.sceneRenderer.parallax, s.sceneRenderer.rockRelief, performanceTricks(s.sceneRenderer, s.water.settings, m_view), m_settings, s.stats, *m_tourStage},
+            options.shortTour ? tour::Cut::Short : tour::Cut::Full);
         m_tourWanted = options.tour;
     } catch (...) {
         shutdown(); // the destructor does not run when a constructor throws
@@ -226,6 +232,7 @@ void App::createWindow()
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     if (m_options.screenshotPath.empty()) // a picture has exactly the size asked for
         glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, m_options.record ? GLFW_FALSE : GLFW_TRUE);
     m_window = glfwCreateWindow(m_options.width, m_options.height, "Sea Train", nullptr, nullptr);
     if (!m_window)
         throw std::runtime_error("cannot create an OpenGL 4.1 core window");
@@ -244,6 +251,11 @@ void App::createWindow()
         fitWindow();
         setFullscreen(m_settings.fullscreen);
     }
+    // The size of a video must not depend on the desktop, and nobody may cover it with another window.
+    if (m_options.record) {
+        m_canvas = std::make_unique<Framebuffer>(m_options.record->width, m_options.record->height, std::vector<GLenum>{GL_RGBA8}, 0);
+        Framebuffer::replaceDefault(m_canvas.get());
+    }
 }
 
 void App::initUi()
@@ -253,6 +265,10 @@ void App::initUi()
     m_uiReady = true;
     ImGui::GetIO().IniFilename = nullptr; // same layout on every launch
     ImGui::StyleColorsDark();
+    if (m_options.record) { // room for every letter: one that is thrown out comes back a little different
+        ImGui::GetIO().Fonts->TexMinWidth = 2048;
+        ImGui::GetIO().Fonts->TexMinHeight = 2048;
+    }
     ImGui::GetIO().Fonts->AddFontDefaultVector(); // stays sharp at the sizes of the HUD
     if (!ImGui_ImplGlfw_InitForOpenGL(m_window, true) || !ImGui_ImplOpenGL3_Init("#version 410 core"))
         throw std::runtime_error("cannot initialise Dear ImGui");
@@ -263,6 +279,8 @@ void App::shutdown()
     m_tour.reset();
     m_tourStage.reset();
     m_scene.reset(); // needs the context
+    Framebuffer::replaceDefault(nullptr);
+    m_canvas.reset();
     if (m_uiReady) {
         if (ImGui::GetIO().BackendRendererUserData)
             ImGui_ImplOpenGL3_Shutdown();
@@ -429,10 +447,22 @@ void App::freePointer()
 
 glm::vec2 App::windowSize() const
 {
+    if (m_canvas)
+        return outputSize();
     int width = 0;
     int height = 0;
     glfwGetWindowSize(m_window, &width, &height);
     return {std::max(width, 1), std::max(height, 1)};
+}
+
+glm::ivec2 App::outputSize() const
+{
+    glm::ivec2 size(0);
+    if (m_canvas)
+        size = {m_canvas->width(), m_canvas->height()};
+    else
+        glfwGetFramebufferSize(m_window, &size.x, &size.y);
+    return size;
 }
 
 PassView App::currentView(float aspect) const
@@ -475,6 +505,10 @@ void App::run()
         runBenchmark();
         return;
     }
+    if (m_options.record) {
+        record();
+        return;
+    }
 
     double previous = glfwGetTime();
     double accumulator = 0.0;
@@ -493,6 +527,47 @@ void App::run()
         m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
         glfwSwapBuffers(m_window);
     }
+}
+
+// Neither the clock nor the mouse, the settings of the player or the speed of the computer has a part in it.
+void App::record()
+{
+    Scene& s = *m_scene;
+    const RecordOptions& options = *m_options.record;
+    m_settings = Settings();
+    m_settings.dynamicResolution = false;
+    applySettings();
+    s.world.train.running = true;
+    s.water.exact = true;
+    s.audio.waitUntilLoaded();
+    m_tour->showKeys = false;
+
+    constexpr float kMinute = 60.0f;
+    const int whole = m_options.tour ? m_tour->steps(*m_options.tour) : std::numeric_limits<int>::max();
+    if (whole == 0)
+        throw std::runtime_error("the tour has no such stop");
+    const float seconds = options.seconds > 0.0f ? options.seconds : m_options.tour ? m_tour->length() : kMinute;
+    const int steps = std::min(static_cast<int>(std::lround(seconds * Recorder::kStepsPerSecond)), whole);
+    Recorder::Program program;
+    program.step = [this] { update(kFixedDt); };
+    program.sound = [&s](float* stereo, int samples) { s.audio.render(stereo, samples); };
+    program.draw = [this, settled = false]() mutable {
+        glfwPollEvents();
+        for (; !settled; settled = true) { // Dear ImGui needs a few frames to settle its layout
+            render();
+            render();
+        }
+        render();
+        return readPicture();
+    };
+    program.dependentSteps = [this] { return m_tour->countedSteps(); };
+    program.skip = [this, whole](int step) { // a stop is the same whatever came before it
+        int left = 0;
+        while (m_tourWanted && *m_tourWanted + 1 < static_cast<int>(m_tour->stops().size()) && whole - m_tour->steps(*m_tourWanted + 1) <= step)
+            left = whole - m_tour->steps(++*m_tourWanted);
+        return left;
+    };
+    Recorder(options, steps).run(program);
 }
 
 // The same scene and camera path once with all performance tricks, once without each of them and
@@ -904,7 +979,7 @@ void App::handleInput()
 
 GameInput App::gameInput()
 {
-    if (m_tour->running() || (m_options.start == StartScreen::Game && !m_options.screenshotPath.empty()))
+    if (m_tour->running() || (m_options.start == StartScreen::Game && !m_options.interactive()))
         return m_scene->game.autoplay();
     const ImGuiIO& io = ImGui::GetIO();
     GameInput input;
@@ -1049,6 +1124,7 @@ void App::simulate(float dt)
     else
         updateEditMode(dt);
     m_camera.update(dt);
+    m_camera.setRideFrame(m_scene->world.train.riderFrame(m_scene->world.track)); // the ears go along, also when nothing is drawn
     if (!(m_playing && m_scene->game.paused())) {
         m_scene->world.weather.update(dt);
         m_scene->water.settings.storm = m_scene->world.weather.storm();
@@ -1066,9 +1142,7 @@ void App::updateEditMode(float dt)
     world.train.update(world.track, dt);
     world.flock.update(world, dt);
     updateBoats(dt);
-    m_scene->gpuTimer.begin(FramePass::Ripples);
     m_scene->water.update(dt);
-    m_scene->gpuTimer.end();
     m_scene->particles.update(dt);
     m_scene->showcase.update(dt, m_scene->particles);
     updateBombShow(dt);
@@ -1115,6 +1189,8 @@ void App::showBombs()
 
 void App::updateBombShow(float dt)
 {
+    if (m_tour->running())
+        return; // it has ink of its own
     Scene& s = *m_scene;
     GameContext context = gameContext();
     s.nextBombIn -= dt;
@@ -1166,11 +1242,14 @@ FrameContext App::frameContext() const
     const World& world = m_scene->world;
     const Weather& weather = world.weather;
     FrameContext frame;
-    glfwGetFramebufferSize(m_window, &frame.outputWidth, &frame.outputHeight);
+    const glm::ivec2 output = outputSize();
+    frame.outputWidth = output.x;
+    frame.outputHeight = output.y;
     frame.budget = budgetOf(m_quality);
-    const glm::ivec2 size = pictureSize(frame.budget, m_scene->resolution.scale(), {frame.outputWidth, frame.outputHeight});
+    const glm::ivec2 size = pictureSize(frame.budget, m_scene->resolution.scale(), output);
     frame.width = size.x;
     frame.height = size.y;
+    frame.complete = m_options.record.has_value();
     frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
     frame.sunDirection = world.sunDirection;
     frame.time = world.time;
@@ -1202,7 +1281,12 @@ FrameContext App::frameContext() const
 void App::render()
 {
     ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
+    if (m_canvas) { // without the mouse and the clock
+        ImGui::GetIO().DisplaySize = ImVec2(windowSize().x, windowSize().y);
+        ImGui::GetIO().DeltaTime = 1.0f / static_cast<float>(m_options.record->fps);
+    } else {
+        ImGui_ImplGlfw_NewFrame();
+    }
     ImGui::NewFrame();
     handleInput();
 
@@ -1259,6 +1343,8 @@ void App::renderScene(const FrameContext& frame, const WorldViewSettings& view)
     s.sky.update(frame);
     if (frame.rain > 0.0f)
         s.storm.updateShelter(items);
+    s.gpuTimer.begin(FramePass::Ripples);
+    s.water.catchUp();
     s.gpuTimer.begin(FramePass::Shadows);
     s.sceneRenderer.renderShadowMap(items, frame);
     const auto drawOpaque = [&](const PassView& pass) {
@@ -1403,17 +1489,17 @@ void App::drawTour()
     m_tour->draw(size.x, size.y);
 }
 
+Picture App::readPicture() const
+{
+    const glm::ivec2 size = outputSize();
+    Picture picture{size.x, size.y, std::vector<unsigned char>(3 * static_cast<size_t>(size.x) * static_cast<size_t>(size.y))};
+    Framebuffer::bindDefault(size.x, size.y);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, size.x, size.y, GL_RGB, GL_UNSIGNED_BYTE, picture.rgb.data());
+    return picture;
+}
+
 void App::saveScreenshot() const
 {
-    int width = 0;
-    int height = 0;
-    glfwGetFramebufferSize(m_window, &width, &height);
-    std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-
-    stbi_flip_vertically_on_write(1);
-    if (!stbi_write_png(m_options.screenshotPath.c_str(), width, height, 3, pixels.data(), width * 3))
-        throw std::runtime_error("cannot write " + m_options.screenshotPath);
+    savePicture(readPicture(), m_options.screenshotPath);
 }

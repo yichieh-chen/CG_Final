@@ -3,6 +3,12 @@
 #include <stdexcept>
 #include <utility>
 
+namespace {
+
+GLuint g_default = 0;
+
+} // namespace
+
 Framebuffer::Framebuffer(int width, int height, const std::vector<GLenum>& colorFormats, GLenum depthFormat)
     : m_width(width), m_height(height)
 {
@@ -64,6 +70,11 @@ void Framebuffer::bind() const
 
 void Framebuffer::bindDefault(int width, int height)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_default);
     glViewport(0, 0, width, height);
+}
+
+void Framebuffer::replaceDefault(const Framebuffer* other)
+{
+    g_default = other ? other->id() : 0;
 }

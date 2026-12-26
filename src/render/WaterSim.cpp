@@ -5,6 +5,8 @@
 #include "render/RenderTypes.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
 
 namespace {
 
@@ -31,13 +33,21 @@ WaterSim::WaterSim()
 
 void WaterSim::calm()
 {
+    clearStates();
+    m_impulses.clear();
+    m_steps.clear();
+}
+
+void WaterSim::clearStates()
+{
+    if (std::exchange(m_flat, true))
+        return;
     const GlStateScope restore;
     const float flat[4] = {};
     for (const Framebuffer& state : m_states) {
         state.bind();
         glClearBufferfv(GL_COLOR, 0, flat);
     }
-    m_impulses.clear();
 }
 
 void WaterSim::addDrop(const glm::vec2& xz, float radius, float strength)
@@ -56,29 +66,53 @@ void WaterSim::step(float dt, float damping)
 {
     if (dt <= 0.0f)
         return;
+    m_steps.push_back({dt, damping, std::move(m_impulses)});
+    m_impulses.clear();
+}
+
+void WaterSim::forgetOldSteps()
+{
+    constexpr std::ptrdiff_t kKept = 1800;
+    const std::ptrdiff_t old = static_cast<std::ptrdiff_t>(m_steps.size()) - kKept;
+    if (old <= 0)
+        return;
+    clearStates();
+    m_steps.erase(m_steps.begin(), m_steps.begin() + old);
+}
+
+void WaterSim::catchUp()
+{
+    for (const Step& step : m_steps)
+        run(step);
+    m_steps.clear();
+}
+
+void WaterSim::run(const Step& step)
+{
+    m_flat = false;
     const GlStateScope restore;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
 
-    const float courant = kWaveSpeed * dt / kTexelSize;
+    const float courant = kWaveSpeed * step.dt / kTexelSize;
     m_states[1 - m_current].bind();
     m_stepShader.use();
     m_stepShader.set("uState", 0);
     m_stepShader.set("uCourant2", std::min(courant * courant, kMaxCourant2));
-    m_stepShader.set("uDamping", std::clamp(damping, 0.0f, 1.0f));
+    m_stepShader.set("uDamping", std::clamp(step.damping, 0.0f, 1.0f));
     m_states[m_current].color().bind(0);
     drawFullscreenTriangle();
     m_current = 1 - m_current;
 
-    if (m_impulses.empty())
+    if (step.impulses.empty())
         return;
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     m_impulseShader.use();
     m_impulseShader.set("uHalfSize", kRippleHalfSize);
-    m_impulseShader.set("uTravel", kWaveSpeed * dt);
-    for (const Impulse& impulse : m_impulses) {
+    m_impulseShader.set("uTravel", kWaveSpeed * step.dt);
+    for (const Impulse& impulse : step.impulses) {
         m_impulseShader.set("uShape", impulse.wavefront ? 1 : 0);
         m_impulseShader.set("uCenter", impulse.wavefront ? glm::vec2(0.0f) : impulse.point);
         m_impulseShader.set("uExtent", impulse.wavefront ? kRippleHalfSize : 3.5f * impulse.size);
@@ -89,11 +123,11 @@ void WaterSim::step(float dt, float damping)
         m_impulseShader.set("uStrength", impulse.strength);
         drawFullscreenTriangle();
     }
-    m_impulses.clear();
 }
 
 void WaterSim::updateSurface()
 {
+    catchUp();
     const GlStateScope restore;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);

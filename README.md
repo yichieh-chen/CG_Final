@@ -42,6 +42,42 @@ cmake --build --preset release
 
 執行自動測試：`ctest --test-dir build/release --output-on-failure`（Windows 是 `ctest --test-dir build/vs2022 -C Release --output-on-failure`）。
 
+## 製作影片
+
+程式可以把導覽錄成影片，不需要螢幕錄影軟體。模擬會等每一張圖片畫完才前進，所以慢的電腦也不會掉格，聲音和畫面一定同步。請先安裝 [ffmpeg](https://ffmpeg.org/)，它把圖片和聲音合成 MP4。
+
+**Windows**：
+
+```
+build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 build\video.mp4
+```
+
+**Linux**：
+
+```
+./build/release/SeaTrain --tour --cut short --record build/video --mp4 build/video.mp4
+```
+
+影片是 1920x1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 6 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
+
+| 目的 | 參數 |
+| --- | --- |
+| 短版導覽，1 分 52 秒 | `--tour --cut short` |
+| 完整導覽，2 分 50 秒 | `--tour` |
+| 電腦玩遊戲 2 分鐘 | `--play --seconds 120` |
+| 比較小的影片，每秒 30 張 | `--size 1280 720 --fps 30` |
+| 按 Ctrl+C 中斷以後繼續 | 同一個指令加上 `--continue` |
+| 兩個程式同時分工 | 同一個指令執行兩次，分別加上 `--frames 0 3365` 和 `--frames 3366 6731`。比較晚結束的程式會產生影片。 |
+| 只重做聲音 | 同一個指令加上 `--sound-only` |
+
+`--tour-shot` 把導覽的一個瞬間存成 1920x1080 的圖片。下面的指令存下第 16 站的第 4.55 秒。加上 `--no-ui` 時，圖片上沒有說明文字。
+
+```
+./build/release/SeaTrain --tour-shot 16 4.55 storm.png --no-ui
+```
+
+`SeaTrain --help` 會列出所有的參數。
+
 ## 功能和驗證方式
 
 下表列出主要的功能，以及我們如何確認它正確。完整的清單在技術文件第 20 節，自動測試的說明在第 21 節。

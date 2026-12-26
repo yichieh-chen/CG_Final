@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <deque>
 #include <vector>
 
 // Wave equation on the GPU: two float textures (height, previous height) that
@@ -21,7 +22,10 @@ public:
     void addDrop(const glm::vec2& xz, float radius, float strength);
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength);
 
-    void step(float dt, float damping);
+    void step(float dt, float damping); // is only noted down: time that nobody looks at costs nothing
+    void catchUp();       // carries out the steps
+    // When nobody has looked for longer than half a minute: by then less than a thousandth is left of a wave.
+    void forgetOldSteps();
     void updateSurface(); // heights and slopes for drawing
 
     const Texture& state() const { return m_states[m_current].color(); }
@@ -35,11 +39,20 @@ private:
         float size;
         float strength;
     };
+    struct Step {
+        float dt;
+        float damping;
+        std::vector<Impulse> impulses;
+    };
+    void run(const Step& step);
+    void clearStates();
 
     Framebuffer m_states[2];
     Framebuffer m_surface;
     int m_current = 0;
-    std::vector<Impulse> m_impulses;
+    std::vector<Impulse> m_impulses; // of the next step
+    std::deque<Step> m_steps;        // since the last picture
+    bool m_flat = false;             // the states have just been cleared
     Shader m_stepShader;
     Shader m_impulseShader;
     Shader m_surfaceShader;

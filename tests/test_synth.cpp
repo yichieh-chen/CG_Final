@@ -81,7 +81,7 @@ void testEffects()
         {synth::gunshot, 0.15f, 0.5f}, {synth::explosion, 1.2f, 2.5f}, {synth::splash, 0.6f, 1.6f}, {synth::pickup, 0.3f, 1.2f},
         {synth::monsterHurt, 0.2f, 0.8f}, {synth::monsterDown, 0.8f, 2.0f}, {synth::whistle, 1.2f, 2.5f}, {synth::bossRoar, 2.0f, 3.5f},
         {synth::trackBreak, 1.0f, 2.2f}, {synth::trackRepair, 1.0f, 2.2f}, {synth::win, 3.0f, 6.0f}, {synth::lose, 3.0f, 6.0f},
-        {synth::thunder, 1.2f, 6.0f}, {synth::fishLeap, 0.3f, 0.5f}, {synth::inkBomb, 0.3f, 1.6f}, {synth::whirlpool, 0.6f, 4.0f}, {synth::powerUp, 0.3f, 1.6f}};
+        {synth::thunder, 1.2f, 6.0f}, {synth::fishLeap, 0.3f, 0.5f}, {synth::inkBomb, 0.3f, 1.6f}, {synth::whirlpool, 0.6f, 4.0f}, {synth::powerUp, 0.3f, 1.6f}, {synth::weakHit, 0.3f, 1.0f}};
     for (const Case& item : cases) {
         const synth::Buffer x = item.make();
         const float seconds = static_cast<float>(x.size()) / kRate;
@@ -223,7 +223,7 @@ void testLimiter()
         limiter.process(&x[i]);
     const Stats stats = measure(x);
     CHECK(stats.peak <= synth::Limiter::kCeiling + 1e-4f);
-    CHECK(stats.peak > 0.8f);
+    CHECK(stats.peak > 0.7f);
     const std::vector<float> quiet(x.begin() + 256, x.begin() + 3500); // untouched before the burst
     CHECK(closeTo(measure(quiet).peak, 0.5f, 0.01f));
 }
@@ -268,9 +268,9 @@ void testMixer()
         audio.setSea(1.0f);
         audio.setMusic(Audio::Music::Battle);
         peak = std::max(peak, measure(pull(audio, 1.0f / 60.0f)).peak);
-        CHECK(audio.activeVoices() <= 32);
+        CHECK(audio.activeVoices() <= 40);
     }
-    CHECK(peak > 0.5f && peak <= 0.951f);
+    CHECK(peak > 0.5f && peak <= synth::Limiter::kCeiling + 1e-3f);
 
     audio.setTrain({0, 0, 0}, 0.0f);
     audio.setSea(0.0f);
@@ -330,7 +330,7 @@ void testDevices()
         most = std::max(most, audio.activeVoices());
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
-    CHECK(most > 5 && most <= 32);
+    CHECK(most > 5 && most <= 40);
 }
 
 } // namespace

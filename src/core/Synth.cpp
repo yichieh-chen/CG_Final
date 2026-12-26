@@ -85,46 +85,71 @@ Buffer rollingNoise()
 
 } // namespace
 
+// A crack that tells when, a bark in the range that every speaker plays, a thump below, and a breath of
+// echo from the water. Twelve of them follow each other in a second, so each must be over quickly.
 Buffer gunshot()
 {
-    Buffer buffer = silence(0.3f);
+    Buffer buffer = silence(0.26f);
     Rng rng(1);
     Phase thump;
+    Phase bark;
     Filter blast;
+    Filter barrel;
+    Filter echo;
     OnePole crack;
     for (std::size_t i = 0; i < buffer.size(); ++i) {
         const float t = timeOf(i);
         const float x = noise(rng);
-        const float y = 0.9f * strike(t, 0.001f, 0.03f) * thump.sine(75.0f + 160.0f * std::exp(-t / 0.018f))
-            + 2.4f * strike(t, 0.0008f, 0.028f) * blast.step(x, 700.0f + 4200.0f * std::exp(-t / 0.012f), 0.7f).low
-            + 0.7f * strike(t, 0.0005f, 0.004f) * crack.high(x, OnePole::coefficient(1800.0f));
-        buffer[i] = std::tanh(1.7f * y);
+        const float y = 0.55f * strike(t, 0.001f, 0.022f) * thump.sine(72.0f + 90.0f * std::exp(-t / 0.015f))
+            + 0.75f * strike(t, 0.001f, 0.030f) * bark.sine(185.0f + 420.0f * std::exp(-t / 0.014f))
+            + 2.1f * strike(t, 0.0008f, 0.020f) * blast.step(x, 900.0f + 4200.0f * std::exp(-t / 0.010f), 0.7f).low
+            + 1.6f * strike(t, 0.002f, 0.034f) * barrel.step(x, 430.0f, 1.6f).band
+            + 0.8f * strike(t, 0.0005f, 0.005f) * crack.high(x, OnePole::coefficient(1500.0f));
+        buffer[i] = std::tanh(1.8f * y) + 0.22f * strike(t - 0.03f, 0.02f, 0.05f) * echo.step(x, 750.0f, 0.8f).band;
     }
-    addStruck(buffer, 0.022f, 1650.0f, 0.1f, {{1.0f, 1.0f, 0.012f}, {1.47f, 0.6f, 0.009f}}); // the bolt
-    finish(buffer, 0.18f);
+    addStruck(buffer, 0.022f, 1650.0f, 0.12f, {{1.0f, 1.0f, 0.012f}, {1.47f, 0.6f, 0.009f}}); // the bolt
+    finish(buffer, 0.2f);
     return buffer;
 }
 
+// A bang, the fireball that rolls away for two seconds, splinters, and the water that comes down again.
 Buffer explosion()
 {
-    Buffer buffer = silence(1.9f);
+    Buffer buffer = silence(2.4f);
     Rng rng(2);
     Phase sub;
     Filter blast;
+    Filter roll;
+    Filter shower;
+    OnePole crack;
     OnePole rumble;
     for (std::size_t i = 0; i < buffer.size(); ++i) {
         const float t = timeOf(i);
         const float x = noise(rng);
-        const float churn = 1.0f + 2.5f * rumble.low(noise(rng), OnePole::coefficient(14.0f)) * 6.0f;
-        const float y = 0.6f * strike(t, 0.004f, 0.2f) * sub.sine(34.0f + 70.0f * std::exp(-t / 0.09f))
-            + 2.4f * strike(t, 0.003f, 0.36f) * churn * blast.step(x, 300.0f + 4200.0f * std::exp(-t / 0.13f), 0.7f).low;
-        buffer[i] = std::tanh(1.5f * y);
+        const float churn = std::max(1.0f + 15.0f * rumble.low(noise(rng), OnePole::coefficient(14.0f)), 0.2f);
+        const float bang = 0.7f * strike(t, 0.004f, 0.16f) * sub.sine(52.0f + 85.0f * std::exp(-t / 0.07f))
+            + 2.2f * strike(t, 0.002f, 0.17f) * blast.step(x, 420.0f + 4600.0f * std::exp(-t / 0.11f), 0.7f).low
+            + 0.9f * strike(t, 0.0005f, 0.012f) * crack.high(x, OnePole::coefficient(1600.0f));
+        const float tail = 1.5f * strike(t - 0.06f, 0.12f, 0.52f) * churn * roll.step(x, 210.0f + 420.0f * std::exp(-t / 0.5f), 0.8f).band
+            + 0.16f * strike(t - 0.35f, 0.35f, 0.4f) * shower.step(x, 2600.0f, 0.6f).band;
+        buffer[i] = std::tanh(1.5f * bang) + tail;
     }
-    for (int i = 0; i < 26; ++i) { // debris
-        const float t = 0.12f + 1.1f * rng.uniform() * rng.uniform() + 0.2f * rng.uniform();
-        addPuff(buffer, rng, t, rng.range(700.0f, 2600.0f), 3.0f, 0.55f * std::exp(-t / 0.5f), 0.001f, rng.range(0.006f, 0.02f));
+    for (int i = 0; i < 30; ++i) { // debris
+        const float t = 0.1f + 1.3f * rng.uniform() * rng.uniform() + 0.2f * rng.uniform();
+        addPuff(buffer, rng, t, rng.range(700.0f, 2600.0f), 3.0f, 0.6f * std::exp(-t / 0.6f), 0.001f, rng.range(0.006f, 0.02f));
     }
-    finish(buffer, 0.3f);
+    finish(buffer, 0.26f);
+    return buffer;
+}
+
+// A small bell in the key of the boss music (D and A). It rings where the gun is quiet, so it passes through the fire.
+Buffer weakHit()
+{
+    Buffer buffer = silence(0.6f);
+    Rng rng(13);
+    addPuff(buffer, rng, 0.0f, 3200.0f, 1.0f, 0.5f, 0.0005f, 0.003f);
+    addStruck(buffer, 0.0f, midiToHz(86.0f), 0.5f, {{1.0f, 1.0f, 0.10f}, {1.498f, 0.45f, 0.08f}, {2.003f, 0.55f, 0.07f}, {2.76f, 0.25f, 0.035f}, {4.07f, 0.08f, 0.02f}});
+    finish(buffer, 0.16f);
     return buffer;
 }
 
@@ -188,8 +213,8 @@ Buffer monsterHurt()
         const float hz = 150.0f + 260.0f * std::exp(-t / 0.12f) * smooth(t / 0.03f);
         const float growl = 0.65f + 0.35f * rough.sine(47.0f);
         const float x = growl * (voice.saw(hz) + 0.6f * second.saw(hz * 1.49f)) + 0.35f * noise(rng);
-        const float y = throat.step(x, 750.0f - 500.0f * t, 3.0f).band + 0.6f * mouth.step(x, 1500.0f - 900.0f * t, 4.0f).band
-            + 0.15f * breath.step(x, 3000.0f, 1.0f).band;
+        const float y = throat.step(x, 900.0f - 600.0f * t, 2.5f).band + 1.1f * mouth.step(x, 2000.0f - 1500.0f * t, 3.0f).band
+            + 0.15f * breath.step(x, 3200.0f, 1.0f).band;
         buffer[i] = std::tanh(1.6f * y) * hold(t, 0.012f, 0.5f, 0.32f);
     }
     finish(buffer, 0.2f);
@@ -285,7 +310,8 @@ Buffer bossRoar()
             + 0.8f * formants[1].step(x, mix(700.0f, 1150.0f, open), 3.5f).band
             + 0.35f * formants[2].step(x, 2400.0f, 3.0f).band
             + 0.4f * open * breath.step(noise(rng), 1700.0f, 0.7f).band + 0.2f * sub.sine(hz * 0.5f + 14.0f);
-        buffer[i] = std::tanh(1.5f * y) * hold(t, 0.09f, kLength, 1.2f);
+        const float growling = mix(0.4f, 1.0f, std::exp(-std::max(t - 0.8f, 0.0f) / 0.45f)); // leaves room for the others
+        buffer[i] = growling * std::tanh(1.5f * y) * hold(t, 0.09f, kLength, 1.2f);
     }
     finish(buffer, 0.24f);
     return buffer;
@@ -423,13 +449,56 @@ void TrainSound::render(float* mono, int frames)
     }
 }
 
+float lufs(const Buffer& interleaved, int channels, float seconds)
+{
+    const std::size_t stride = static_cast<std::size_t>(channels);
+    const std::size_t frames = interleaved.size() / stride;
+    if (frames == 0)
+        return -100.0f;
+    std::vector<double> sum(frames + 1, 0.0); // of the weighted squares up to each frame
+    for (std::size_t channel = 0; channel < stride; ++channel) {
+        // The two filters of the standard at 48 kHz: the head lifts the treble, the ear hardly hears the deep bass.
+        double a1 = 0.0, a2 = 0.0, b1 = 0.0, b2 = 0.0;
+        for (std::size_t i = 0; i < frames; ++i) {
+            const double x = static_cast<double>(interleaved[i * stride + channel]) + 1.69065929318241 * a1 - 0.73248077421585 * a2;
+            const double shelf = 1.53512485958697 * x - 2.69169618940638 * a1 + 1.19839281085285 * a2;
+            a2 = a1;
+            a1 = x;
+            const double y = shelf + 1.99004745483398 * b1 - 0.99007225036621 * b2;
+            const double out = y - 2.0 * b1 + b2;
+            b2 = b1;
+            b1 = y;
+            sum[i + 1] += out * out;
+        }
+    }
+    for (std::size_t i = 0; i < frames; ++i)
+        sum[i + 1] += sum[i];
+    const std::size_t window = std::min(static_cast<std::size_t>(toFrames(seconds)), frames);
+    double loudest = 1e-10;
+    for (std::size_t i = window; i <= frames; ++i)
+        loudest = std::max(loudest, (sum[i] - sum[i - window]) / static_cast<double>(window));
+    return static_cast<float>(-0.691 + 10.0 * std::log10(loudest));
+}
+
 void Limiter::process(float* stereo)
 {
-    constexpr float kRelease = 0.012f; // per block: about a quarter of a second from half gain
+    constexpr float kRelease = 0.005f; // per block: about a quarter of a second from half gain
     float peak = 0.0f;
-    for (int i = 0; i < kBlock * 2; ++i)
-        peak = std::max(peak, std::abs(stereo[i]));
-    const float need = peak > kCeiling ? kCeiling / peak : 1.0f;
+    for (int channel = 0; channel < 2; ++channel) {
+        float a = m_delayed[2 * kBlock - 6 + channel];
+        float b = m_delayed[2 * kBlock - 4 + channel];
+        float c = m_delayed[2 * kBlock - 2 + channel];
+        for (int i = channel; i < kBlock * 2; i += 2) {
+            const float d = stereo[i];
+            const float between = 0.5625f * (b + c) - 0.0625f * (a + d); // the curve through four samples
+            peak = std::max({peak, std::abs(d), std::abs(between)});
+            a = b;
+            b = c;
+            c = d;
+        }
+    }
+    constexpr float kRoom = kCeiling - kKnee;
+    const float need = peak > kKnee ? (kKnee + kRoom * std::tanh((peak - kKnee) / kRoom)) / peak : 1.0f;
     // Both ends of the ramp satisfy the delayed block, so every sample in between does too.
     const float target = std::min({m_delayedNeed, need, m_gain + kRelease});
     for (int i = 0; i < kBlock * 2; ++i) {

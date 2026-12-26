@@ -10,11 +10,12 @@ constexpr int kSampleRate = 48000;
 
 using Buffer = std::vector<float>; // mono
 
-// One-shot effects, levelled against each other; they start and end at silence.
+// One-shot effects; they start and end at silence. How loud each is in the game is decided in app/SoundTable.
 Buffer gunshot(); // one round of the machine gun
 Buffer explosion();
 Buffer splash();
 Buffer pickup();
+Buffer weakHit(); // rings when the weak spot of the boss is hit
 Buffer monsterHurt();
 Buffer monsterDown();
 Buffer whistle();
@@ -37,6 +38,8 @@ Buffer rain();
 // the tails and the reverb of the last notes are already mixed into the start.
 struct Music {
     std::vector<std::int16_t> samples;
+    int beat = 0;          // in frames
+    float loudness = 0.0f; // LUFS, all of it
     int frames() const { return static_cast<int>(samples.size() / 2); }
 };
 Music calmMusic();
@@ -73,12 +76,18 @@ private:
     int m_rollingCursor = 0;
 };
 
-// Keeps stereo peaks under a ceiling by lowering the gain one block ahead of
-// them, so loud moments duck instead of distorting. Delays by one block.
+// How loud a sound is to the ear, in LUFS (ITU-R BS.1770): its loudest stretch of the
+// given length, or all of it when it is shorter.
+float lufs(const Buffer& interleaved, int channels = 1, float seconds = 0.1f);
+
+// Keeps the peaks of a stereo mix under a ceiling, also those between the samples. It lowers the
+// gain one block ahead of them, so loud moments duck instead of distorting, and it does so softly:
+// the nearer a peak comes to the ceiling, the more it is lowered. Delays by one block.
 class Limiter {
 public:
     static constexpr int kBlock = 128;
-    static constexpr float kCeiling = 0.95f;
+    static constexpr float kKnee = 0.55f; // peaks up to here are left alone
+    static constexpr float kCeiling = 0.85f;
     void process(float* stereo); // kBlock frames, in place
 
 private:

@@ -58,7 +58,7 @@ Buffer thunder()
     Filter air;
     for (std::size_t i = 0; i < buffer.size(); ++i)
         buffer[i] = air.step(buffer[i], 260.0f + 9000.0f * std::exp(-timeOf(i) / 0.30f), 0.6f).low;
-    finish(buffer, 0.26f);
+    finish(buffer, 0.45f); // bends the crack, or the rolling would be lost after it
     return buffer;
 }
 
@@ -69,11 +69,13 @@ Buffer rain()
     Rng rng(32);
     Filter hiss;
     Filter patter;
+    OnePole soft;
     for (std::size_t i = 0; i < buffer.size(); ++i) { // so many drops that they are only noise
         const float turn = 2.0f * kPi * timeOf(i) / kLength; // whole cycles per loop
         const float gust = 0.5f + 0.3f * std::sin(turn + 0.4f) + 0.2f * std::sin(3.0f * turn + 2.0f);
         const float x = noise(rng);
-        buffer[i] = (0.7f + 0.3f * gust) * hiss.step(x, 5200.0f, 0.5f).band + (0.3f + 0.4f * gust) * patter.step(x, 1100.0f + 500.0f * gust, 0.7f).band;
+        const float drops = (0.7f + 0.3f * gust) * hiss.step(x, 3600.0f, 0.5f).band + (0.45f + 0.5f * gust) * patter.step(x, 1000.0f + 500.0f * gust, 0.7f).band;
+        buffer[i] = soft.low(drops, OnePole::coefficient(5000.0f));
     }
     foldLoop(buffer, static_cast<std::size_t>(toFrames(kLength)));
     // The ones nearby: each closes a bubble in the water, which rings at a pitch that rises a little.

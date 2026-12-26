@@ -333,9 +333,11 @@ private:
     Buffer m_send;
 };
 
-Music pack(const Buffer& stereo)
+Music pack(const Buffer& stereo, float beatSeconds)
 {
     Music music;
+    music.beat = toFrames(beatSeconds);
+    music.loudness = lufs(stereo, 2, 60.0f);
     music.samples.reserve(stereo.size());
     for (float x : stereo)
         music.samples.push_back(static_cast<std::int16_t>(std::lround(x * 32767.0f)));
@@ -438,7 +440,7 @@ Music calmMusic()
         if (half % 2 == 0 || lifted)
             song.add(frame, at(unit), half % 2 == 0 ? 0.42f : 0.22f, -0.1f, 0.2f);
     }
-    return pack(song.render(1.5f, 0.13f));
+    return pack(song.render(1.5f, 0.13f), 3.0f * kUnit);
 }
 
 // 4/4 at 150, 24 bars. The bass gallops like wheels over rail joints.
@@ -527,7 +529,7 @@ Music battleMusic()
             }
         }
     }
-    return pack(song.render(0.9f, 0.15f));
+    return pack(song.render(0.9f, 0.15f), 4.0f * kUnit);
 }
 
 // 4/4 at 100, 16 bars over a grinding figure around low D and E flat.
@@ -598,7 +600,7 @@ Music bossMusic()
             song.add(pad, at(unit), 0.12f, pitch % 2 == 0 ? 0.75f : -0.75f, 0.45f);
         }
     }
-    return pack(song.render(1.9f, 0.16f));
+    return pack(song.render(1.9f, 0.16f), 4.0f * kUnit);
 }
 
 namespace {

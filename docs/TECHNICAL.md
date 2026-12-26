@@ -1132,7 +1132,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 - `Instancing` 減少的是 CPU 呼叫 OpenGL 的次數。關閉時三角形反而比較少，因為每棵樹分開繪製，也分開剔除；使用 instancing 時，整群樹一起畫。
 - `Skip deep water`、`Half-size reflection` 和 `Caustics at 30 Hz` 減少的是像素和更新的次數，不會出現在這張表，只能從 GPU 時間看出來。
 
-GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上執行 `SeaTrain --benchmark`，報告會列出每一輪和每個 pass 的毫秒數。
+GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上執行 `SeaTrain --benchmark`，或連按兩下 `benchmark.bat`，報告會列出每一輪和每個 pass 的毫秒數。
 ## 25. 自動測試
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。

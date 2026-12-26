@@ -33,6 +33,10 @@ endif()
 # Keep the executable's folder complete, so it can be copied and handed in as is.
 add_custom_command(TARGET SeaTrain POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:SeaTrain>/assets)
+if(WIN32)
+    add_custom_command(TARGET SeaTrain POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark.bat $<TARGET_FILE_DIR:SeaTrain>)
+endif()
 
 enable_testing()
 file(GLOB SEATRAIN_TESTS CONFIGURE_DEPENDS tests/test_*.cpp)

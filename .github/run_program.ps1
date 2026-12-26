@@ -111,11 +111,21 @@ function Test-Live([string]$folder, [string]$name) {
     return $report -join '; '
 }
 
+# As with a double click on the file.
+function Test-Benchmark([string]$folder) {
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    & cmd.exe /c "$folder\benchmark.bat" --frames 1 --size 320 180 *> "$pictures\benchmark.log"
+    if ($LASTEXITCODE) { throw "the benchmark ended with code $LASTEXITCODE. $(Get-Content "$pictures\benchmark.log" -Tail 5)" }
+    $report = Get-Content "$folder\benchmark.txt"
+    Copy-Item "$folder\benchmark.txt" $pictures
+    return '{0:n1} s, {1} lines, {2}' -f $clock.Elapsed.TotalSeconds, $report.Count, $report[-1]
+}
+
 Rename-Item assets assets_of_the_source # the program would take these first
 try {
     foreach ($config in 'Release', 'Debug') {
         $folder = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP "海上列車 $config")
-        Copy-Item "build/vs2022/$config/SeaTrain.exe" $folder
+        Copy-Item "build/vs2022/$config/SeaTrain.exe", "build/vs2022/$config/benchmark.bat" $folder
         Copy-Item -Recurse -Force "build/vs2022/$config/assets" $folder
         Copy-Item "$mesa\opengl32.dll", "$mesa\libgallium_wgl.dll" $folder
 
@@ -131,7 +141,10 @@ try {
             Copy-Item $file "$pictures\$name.png"
             Write-Host "::notice title=${name}::$report, $colors colors"
         }
-        if ($config -eq 'Release') { Write-Host "::notice title=$config-live::$(Test-Live $folder "$config-live")" }
+        if ($config -eq 'Release') {
+            Write-Host "::notice title=$config-live::$(Test-Live $folder "$config-live")"
+            Write-Host "::notice title=$config-benchmark::$(Test-Benchmark $folder)"
+        }
     }
 } finally {
     Rename-Item assets_of_the_source assets

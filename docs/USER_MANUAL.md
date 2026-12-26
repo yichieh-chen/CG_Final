@@ -601,6 +601,8 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 
 `SeaTrain --benchmark` 會用固定的鏡頭路徑量測每一項效能技巧和三種畫質，把表格印在終端機，並寫入目前資料夾的 `benchmark.txt`。
 
+在 Windows 上也可以連按兩下 `SeaTrain.exe` 旁邊的 `benchmark.bat`。量測完成後會自動打開報告。量測時請讓程式的視窗留在最前面。
+
 | 參數 | 作用 |
 | --- | --- |
 | `--benchmark 檔案` | 寫入指定的檔案。 |

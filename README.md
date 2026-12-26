@@ -55,7 +55,7 @@ cmake --build --preset release
 | `--play` | 直接開始遊戲 |
 | `--edit` | 直接進入編輯模式 |
 | `--screenshot out.png` | 模擬 2 秒，存成圖片後結束 |
-| `--benchmark` | 量測每項效能技巧和三種畫質，寫入 `benchmark.txt` |
+| `--benchmark` | 量測每項效能技巧和三種畫質，寫入 `benchmark.txt`；在 Windows 上也可以連按兩下 `benchmark.bat` |
 
 `SeaTrain --help` 會列出所有的參數，使用手冊有詳細的說明。
 

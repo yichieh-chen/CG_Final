@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -528,11 +529,10 @@ void App::record()
     s.audio.waitUntilLoaded();
     m_tour->showKeys = false;
 
-    int steps = static_cast<int>(std::lround(options.seconds * Recorder::kStepsPerSecond));
-    if (m_options.tour) {
-        const int whole = m_tour->steps(*m_options.tour);
-        steps = steps > 0 ? std::min(steps, whole) : whole;
-    }
+    constexpr float kMinute = 60.0f;
+    const int whole = m_options.tour ? m_tour->steps(*m_options.tour) : std::numeric_limits<int>::max();
+    const float seconds = options.seconds > 0.0f ? options.seconds : m_options.tour ? m_tour->length() : kMinute;
+    const int steps = std::min(static_cast<int>(std::lround(seconds * Recorder::kStepsPerSecond)), whole);
     Recorder::Program program;
     program.step = [this] { update(kFixedDt); };
     program.sound = [&s](float* stereo, int samples) { s.audio.render(stereo, samples); };

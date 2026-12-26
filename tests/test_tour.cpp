@@ -4,6 +4,7 @@
 #include "check.h"
 #include "core/Assets.h"
 #include "game/Terrain.h"
+#include "game/Vortex.h"
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -20,8 +21,8 @@
 namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
-constexpr float kLongestTour = 170.0f; // seconds, so that it fits into the video
-constexpr float kShortTour = 115.0f;   // the same for the short cut
+constexpr float kLongestTour = 178.0f; // seconds, so that it fits into the video
+constexpr float kShortTour = 120.0f;   // the same for the short cut
 
 // The world moves, but nothing is drawn or heard and no round is played.
 class QuietStage final : public tour::Stage {
@@ -37,7 +38,7 @@ public:
         m_camera.update(dt);
     }
     void mute(bool on) override { muted = on; }
-    void tidyUp() override {}
+    void tidyUp() override { whirlpool = false; }
     void setQuality(Quality level) override { quality = level; }
     int railSamples() const override { return 0; }
     PassView shownView() const override { return m_chaseView ? gunView : m_camera.view(16.0f / 9.0f); }
@@ -45,12 +46,19 @@ public:
     const BossFight& boss() const override { return m_boss; }
     void stopPlaying() override { playing = false; }
     void throwStone(const glm::vec3&, float) override {}
+    void openWhirlpool(const glm::vec3& where) override
+    {
+        whirlpool = true;
+        hole = where;
+    }
     void explode(const glm::vec3& where) override { m_world.flock.scare(where, 80.0f); }
     void shatterCreature() override {}
 
     Quality quality = Quality::High;
     bool muted = false;
     bool playing = false;
+    bool whirlpool = false;
+    glm::vec3 hole{0.0f};
     PassView gunView;
 
 private:
@@ -114,6 +122,9 @@ std::vector<float> describe(const Program& p)
     add(train.position(), train.speed(), train.boost, train.cruiseSpeed, train.carCount(), train.running, train.useArcLength, train.usePhysics);
     for (const Gull& gull : w.flock.gulls())
         addPoint(gull.position);
+    for (const Boat& boat : w.boats.boats())
+        add(boat.position.x, boat.position.y, boat.heading);
+    add(w.boats.buoys().size(), w.bossRage, train.lean);
     add(w.weather.mood(), w.weather.dusk(), w.weather.storm(), w.time, w.gapBegin, w.gapEnd);
     add(w.props.size(), w.dynamicMeshes.size(), w.ink.size());
     const CameraPose pose = p.camera.pose();
@@ -124,7 +135,7 @@ std::vector<float> describe(const Program& p)
     add(p.post.bands, p.post.dots, p.post.outline, p.post.bloom, p.post.bloomStrength, p.post.dash, p.post.dashStrength, p.post.exposure);
     add(p.view.controlPoints, p.view.selectedPoint, p.view.adaptiveRails, p.view.samplePoints, p.view.compareSampling, p.view.levelOfDetail, p.view.instancing);
     add(p.showcase.visible, p.showcase.creature, p.showcase.compareLevels, p.showcase.wireframe);
-    add(p.sketch.active(), p.headlight, p.shadows, p.parallax, p.rockRelief, p.cachedShadows, p.stage.quality, p.stage.muted, p.stage.playing);
+    add(p.sketch.active(), p.headlight, p.shadows, p.parallax, p.rockRelief, p.cachedShadows, p.stage.quality, p.stage.muted, p.stage.playing, p.stage.whirlpool);
     return row;
 }
 
@@ -141,6 +152,7 @@ void useProgram(Program& p)
     p.world.weather.goTo(Weather::Mood::Storm);
     for (int i = 0; i < 90; ++i)
         p.stage.simulate(kDt);
+    p.world.boats.update(p.world, [](const glm::vec2&) { return -10.0f; }, [](const glm::vec2&) { return 0.0f; }, kDt);
     p.camera.setOrbit({10.0f, 5.0f, -8.0f}, 1.2f, 0.4f, 77.0f);
     p.camera.mode = CameraMode::TopDown;
     p.chaseView = true;
@@ -203,7 +215,7 @@ void testTable(const std::vector<tour::Stop>& stops)
     // What has to be shown, by the words that stand beside it.
     for (const char* tag : {"LINEAR", "CARDINAL", "B-SPLINE", "INTERPOLATING", "ARC LENGTH OFF", "ARC LENGTH ON", "WHEELS", "GRAVITY", "TOP VIEW", "TRAIN VIEW",
                             "DRAW A LINE", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION", "CAUSTICS", "FLAT BANDS", "HALFTONE DOTS",
-                            "INK LINES", "SPEED LINES", "NORMAL MAP", "PARALLAX", "HEADLIGHT", "METABALL", "PIXEL SHATTER", "SKY", "BLOOM", "ALL TRICKS OFF",
+                            "WHIRLPOOL", "INK LINES", "SPEED LINES", "NORMAL MAP", "PARALLAX", "HEADLIGHT", "METABALL", "PIXEL SHATTER", "SKY", "BLOOM", "ALL TRICKS OFF",
                             "QUALITY", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "ISLAND", "LIGHTHOUSE", "L-SYSTEM", "LEVELS 0 TO 3", "WIREFRAME", "FLOCK",
                             "STEAM", "SPRAY", "FIRE", "HANDS UP", "DUSK", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "BROKEN", "MENDED"}) {
         if (tags.find(tag) == std::string::npos)
@@ -299,6 +311,39 @@ void testWholeTour(tour::Cut cut)
     watched.tour.update(kDt);
     CHECK(!watched.tour.running());
     CHECK(describe(watched) == before);
+}
+
+// A whirlpool has room beside the rails, and waits while the tour is held: it does not live for long.
+void testWhirlpool()
+{
+    Program p;
+    const auto& stops = p.tour.stops();
+    const auto stop = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& s) { return std::strcmp(s.title, "A HOLE IN THE SEA") == 0; });
+    CHECK(stop != stops.end());
+    p.tour.start(static_cast<int>(stop - stops.begin()));
+    p.run(120);
+    CHECK(p.stage.whirlpool);
+
+    const glm::vec2 middle(p.stage.hole.x, p.stage.hole.z);
+    const Terrain terrain(p.world.sites);
+    for (int i = 0; i < 24; ++i) {
+        const float angle = glm::radians(15.0f * static_cast<float>(i));
+        const glm::vec2 rim = middle + Vortex::kRadius * glm::vec2(std::cos(angle), std::sin(angle));
+        CHECK(terrain.height(rim.x, rim.y) < -2.0f);
+    }
+    float nearest = 1e9f;
+    for (float s = 0.0f; s < p.world.track.length(); s += 2.0f) {
+        const glm::vec3 rail = p.world.track.frameAt(s).position;
+        nearest = std::min(nearest, glm::distance(middle, glm::vec2(rail.x, rail.z)));
+    }
+    CHECK(nearest > Vortex::kRadius && nearest < 2.0f * Vortex::kRadius);
+
+    p.order(Tour::Command::Hold);
+    const float time = p.world.time;
+    p.run(60);
+    CHECK(p.tour.held() && p.world.time == time);
+    p.order(Tour::Command::Hold);
+    CHECK(!p.tour.held() && p.world.time > time);
 }
 
 // The hand really draws the track with the tool of the editor, and it is always the same one.
@@ -454,6 +499,7 @@ int main(int, char** argv)
     }
     testKeys();
     testFrameRate();
+    testWhirlpool();
     testDrawnTrack();
     testEscape();
     testWholeTour(tour::Cut::Full);

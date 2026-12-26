@@ -106,6 +106,7 @@ private:
     void showBombs(); // starts the show for the editor
     void updateBombShow(float dt);
     void showWhirlpool(); // the same
+    void stirSea(const glm::vec3& where); // a whirlpool begins there
     void stopWhirlpoolShow();
     void updateWhirlpoolShow(float dt);
     void emitSteam(float dt);

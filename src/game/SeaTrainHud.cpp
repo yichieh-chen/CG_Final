@@ -136,7 +136,7 @@ void drawRankBar(const Canvas& c, const ImVec2& p, float width, const RoundResul
     if (part == 0)
         std::snprintf(value, sizeof(value), "%d", static_cast<int>(std::lround(grown * static_cast<float>(result.score))));
     else
-        std::snprintf(value, sizeof(value), "%.0f %%", static_cast<double>(100.0f * share));
+        std::snprintf(value, sizeof(value), "%.0f %%", static_cast<double>(std::floor(100.0f * share + 0.001f))); // 69.6 is not yet 70
     c.text(p.x + width, p.y - 1.0f * u, 28.0f * u, kPaper, value, Canvas::Align::Right);
     c.bar(p.x, y, width, h, share, share >= markOf(wanted) ? kTeal : kOrange, 0);
     for (const RankMarks& marks : kRanks) {

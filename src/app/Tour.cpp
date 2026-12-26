@@ -126,8 +126,8 @@ void Tour::update(float dt)
             current().animate(m_targets, seconds());
         ++m_step;
     }
-    // A fight waits while it is held, so that one can walk around in it. Everything else goes on.
-    if (m_held && current().act)
+    // A fight waits while it is held, so that one can walk around in it. Most other things go on.
+    if (m_held && (current().act || current().waits))
         m_targets.camera.update(dt);
     else
         m_targets.stage.simulate(dt);

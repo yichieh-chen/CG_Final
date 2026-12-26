@@ -686,7 +686,7 @@ Stop arms()
     stop.mood = Weather::Mood::Storm;
     stop.warmUp = 4.0f;
     stop.ready = [](const Targets& t) { return t.stage.boss().logic().attack() == BossLogic::Attack::Bombs && anArmReaches(t); };
-    stop.warmUpLimit = 200.0f;
+    stop.warmUpLimit = 80.0f;
     stop.shots = {{0.0f, View::World, {{0.0f, {5.0f, 10.0f, 23.0f}, -36.0f, 9.0f, 70.0f}, {4.2f, {5.0f, 10.0f, 23.0f}, -31.0f, 8.0f, 66.0f}, {7.0f, {9.0f, 9.0f, 25.0f}, -28.0f, 8.0f, 68.0f}}, infrontOfBoss}};
     stop.cues = {{0.0f, "INVERSE KINEMATICS", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
     stop.marks = [](const Targets& t, float) {
@@ -699,6 +699,7 @@ Stop arms()
                 chain.joints.push_back(arm.path()[static_cast<size_t>(ring)].position);
             chain.goal = arm.goal();
             marks.chains.push_back(chain);
+            marks.labels.push_back({chain.goal, "GOAL"});
         }
         return marks;
     };

@@ -219,12 +219,13 @@ void drawHeadline(const Canvas& c, const Caption& caption)
 void drawLabel(const Canvas& c, const Label& label)
 {
     const ScreenPoint p = c.project(label.at);
-    if (!p.visible)
-        return;
     const float size = kLabelSize * c.u;
     const float width = c.measure(label.text.c_str(), size).x + 1.1f * size;
-    c.slab(p.position.x - 0.5f * width, p.position.y - 1.4f * size, width, 1.4f * size, kDark);
-    c.text(p.position.x, p.position.y - 1.2f * size, size, kPaper, label.text.c_str(), Canvas::Align::Center);
+    if (!p.visible || p.position.x < 0.5f * width || p.position.x > c.width - 0.5f * width)
+        return;
+    const float top = p.position.y - 1.4f * size - 28.0f * c.u; // above the ring of a goal
+    c.slab(p.position.x - 0.5f * width, top, width, 1.4f * size, kDark);
+    c.text(p.position.x, top + 0.2f * size, size, kPaper, label.text.c_str(), Canvas::Align::Center);
 }
 
 // The bones of an arm, and a target where its hand has to go.

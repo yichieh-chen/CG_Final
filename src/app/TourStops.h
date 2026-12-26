@@ -113,7 +113,7 @@ struct Hand {
     bool down = false;
 };
 
-// Words at a place of the scene.
+// Words over a place of the scene.
 struct Label {
     glm::vec3 at{0.0f};
     std::string text;

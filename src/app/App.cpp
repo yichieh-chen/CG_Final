@@ -131,6 +131,7 @@ public:
         m_scene.particles.clear();
         m_scene.water.calm();
         m_scene.showcase.mend();
+        m_app.stopWhirlpoolShow();
         m_app.m_steamTimer = 0.0f;
     }
     void setQuality(Quality quality) override { applyQuality(quality, m_scene.sceneRenderer, m_scene.water.settings, m_app.m_post, m_app.m_view); }
@@ -623,8 +624,7 @@ void App::setPlaying(bool playing)
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
-        m_scene->shownVortex = {};
-        vortexview::clear(context);
+        stopWhirlpoolShow();
         m_editCamera = m_camera;
         m_chaseView = !m_options.camera;
         m_scene->game.enter(context);
@@ -1027,6 +1027,13 @@ void App::showWhirlpool()
     m_scene->showcase.settings.visible = false; // it would stand in the middle
     m_scene->shownVortex.stir({{Showcase::kCenter.x, Showcase::kCenter.z}, 5.0f}, 1);
     lookAt(Showcase::kCenter, 0.12f, 0.45f, 58.0f);
+}
+
+void App::stopWhirlpoolShow()
+{
+    GameContext context = gameContext();
+    m_scene->shownVortex = {};
+    vortexview::clear(context);
 }
 
 void App::updateWhirlpoolShow(float dt)

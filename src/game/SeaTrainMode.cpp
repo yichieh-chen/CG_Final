@@ -269,7 +269,7 @@ SeaTrainRules::BossLink SeaTrainMode::bossLink(GameContext& context)
         const int points = m_boss.hit(context, p, radius, damage);
         if (beating && !vortex.beating()) {
             m_hints.learn(Hints::Kind::Whirlpool);
-            m_callout = {"HEART BURST!", "+" + std::to_string(points), true, 0.0f};
+            m_callout = {"HEART BURST!", "The train is free again.", true, 0.0f};
             context.audio.play(Sound::PowerUp);
         } else if (m_boss.bombs().size() < bombs) {
             m_hints.learn(Hints::Kind::Bombs, 0.5f);

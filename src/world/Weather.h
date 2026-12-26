@@ -20,6 +20,7 @@ public:
 
     float dusk() const { return m_dusk; }   // 0 = the golden evening, 1 = the last light; also during a storm
     float storm() const { return m_storm; } // 0..1
+    float rainfall() const;                 // 0..1, how much rain falls; it begins when the clouds have come
 
     // Lightning, as long as it storms: at irregular moments, but at the same ones in every run.
     struct Strike {

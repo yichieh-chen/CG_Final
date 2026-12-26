@@ -2,6 +2,7 @@
 #include "style.glsl"
 #include "water_surface.glsl"
 #include "whirlpool.glsl"
+#include "rain_rings.glsl"
 
 in vec3 vWorld;
 layout(location = 0) out vec4 fragColor;
@@ -184,7 +185,7 @@ void main()
         crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
         crest = max(crest, swellCrest(swell));
         vec3 foam = FOAM_COLOR;
-        color = mix(color, foam, 0.85 * max(shore, crest));
+        color = mix(color, foam, max(0.85 * max(shore, crest), rainRings(vWorld.xz)));
         color = whirlpoolColor(color, vWorld.xz);
     }
 

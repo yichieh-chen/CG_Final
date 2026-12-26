@@ -1,0 +1,29 @@
+// Rings of raindrops on the sea. Needs common.glsl and uTime.
+
+uniform float uRain; // 0..1
+
+// In every cell of a grid one drop falls after another, each at another place. Two thin circles
+// grow around it and vanish. 0..1 = how much of the pixel a line covers.
+float rainRings(vec2 xz)
+{
+    const float CELL = 5.0; // world units
+    const float RATE = 1.3; // drops per second
+    vec2 p = xz / CELL;
+    vec2 dx = dFdx(p);
+    vec2 dy = dFdy(p);
+    float pixel = length(abs(dx) + abs(dy));
+    if (uRain == 0.0 || pixel > 0.1) // too small to be seen
+        return 0.0;
+
+    vec2 cell = floor(p);
+    float clock = uTime * RATE + 9.0 * hash12(cell);
+    float drop = floor(clock);
+    float age = 1.5 * (clock - drop); // above 1: a pause
+    vec2 fromDrop = p - cell - 0.3 - 0.4 * vec2(hash12(cell + 0.37 * drop), hash12(cell - 0.61 * drop));
+    float d = length(fromDrop);
+    float nearest = min(abs(d - 0.28 * sqrt(age)), abs(d - 0.15 * sqrt(age)));
+    // Pixels count across the line, so that it is equally thin all around at a flat angle.
+    vec2 across = fromDrop / max(d, 1e-4);
+    float line = 1.0 - smoothstep(0.6, 1.6, nearest / max(abs(dot(across, dx)) + abs(dot(across, dy)), 1e-5));
+    return uRain * line * max(1.0 - age, 0.0) * smoothstep(0.1, 0.04, pixel);
+}

@@ -12,8 +12,8 @@ namespace {
 
 // Values match the constants in assets/shaders/bolt.vert and rain.vert.
 constexpr int kBoltPieces = 1 + 2 * (13 + 4 * 4); // the glow, then all edges and all cores
-constexpr int kDrops = 1500;
-const glm::vec3 kRainBox(84.0f, 46.0f, 84.0f);
+constexpr int kDrops = 700;
+const glm::vec3 kRainBox(70.0f, 46.0f, 70.0f);
 
 constexpr float kNearestStrike = 110.0f; // world units from the camera
 constexpr float kFarthestStrike = 620.0f;
@@ -119,7 +119,7 @@ void Storm::draw(const FrameContext& frame, const Texture& sceneDepth)
     sceneDepth.bind(0);
     const glm::mat4 viewProjection = frame.camera.projection * frame.camera.view;
     drawBolt(frame, viewProjection);
-    if (frame.rain)
+    if (frame.rain > 0.0f && frame.camera.eye.y > kWaterLevel)
         drawRain(frame, viewProjection);
     glDisable(GL_BLEND);
 }
@@ -148,7 +148,6 @@ void Storm::drawBolt(const FrameContext& frame, const glm::mat4& viewProjection)
 
 void Storm::drawRain(const FrameContext& frame, const glm::mat4& viewProjection) const
 {
-    const float amount = glm::smoothstep(0.35f, 1.0f, frame.storm);
     const Shader& s = m_rainShader;
     s.use();
     s.set("uViewProjection", viewProjection);
@@ -166,5 +165,5 @@ void Storm::drawRain(const FrameContext& frame, const glm::mat4& viewProjection)
     s.set("uShelter", 1);
     m_shelter.depth().bind(1);
     s.set("uSceneDepth", 0);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<int>(amount * kDrops));
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<int>(frame.rain * kDrops));
 }

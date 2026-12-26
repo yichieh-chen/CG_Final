@@ -46,7 +46,7 @@ struct FrameContext {
     bool lightning = false; // off: no bolt, only a calm glow in the clouds
     float wind = 0.0f;     // how far palms sway, 0 = not at all
     bool cloudsMove = false;
-    bool rain = false;
+    float rain = 0.0f;     // 0..1, how much of it falls
     bool beams = false;    // the lighthouses are lit
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};

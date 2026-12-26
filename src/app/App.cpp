@@ -790,7 +790,7 @@ void App::updateAudio()
     s.audio.setTrain(s.world.train.carPose(s.world.track, 0).center, moving ? s.world.train.speed() : 0.0f);
     const float height = glm::clamp(1.0f - view.eye.y / 150.0f, 0.2f, 1.0f);
     s.audio.setSea(height);
-    s.audio.setRain(s.world.weather.rain ? height * s.world.weather.storm() : 0.0f);
+    s.audio.setRain(height * s.world.weather.rainfall());
     if (s.storm.thunder())
         s.audio.playAt(Sound::Thunder, *s.storm.thunder());
 }
@@ -818,7 +818,7 @@ FrameContext App::frameContext() const
     frame.lightning = weather.lightning;
     frame.wind = weather.wind ? 1.0f + weather.storm() : 0.0f;
     frame.cloudsMove = weather.clouds;
-    frame.rain = weather.rain;
+    frame.rain = weather.rainfall();
     frame.beams = weather.beams;
     return frame;
 }

@@ -3,7 +3,7 @@
 
 // Drops in a box in front of the camera, one stroke per instance. Where a drop is depends on its number
 // and the time alone: the box only decides which of its endless copies is shown.
-const float LENGTH = 5.0; // world units
+const float LENGTH = 7.0; // world units
 
 uniform mat4 uViewProjection;
 uniform vec2 uViewport;

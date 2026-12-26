@@ -47,6 +47,11 @@ void Weather::update(float dt)
         strikeNow();
 }
 
+float Weather::rainfall() const
+{
+    return rain ? glm::smoothstep(0.35f, 1.0f, m_storm) : 0.0f;
+}
+
 float Weather::flash() const
 {
     const auto pulse = [age = m_strike.age](float begin, float end, float gone) {

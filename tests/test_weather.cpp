@@ -49,6 +49,22 @@ void testMoods()
     CHECK(weather.dusk() == 1.0f && weather.storm() == 1.0f);
 }
 
+void testRain()
+{
+    Weather weather;
+    weather.goTo(Weather::Mood::Storm);
+    run(weather, 1.5f);
+    CHECK(weather.storm() > 0.2f && weather.rainfall() == 0.0f); // first the clouds, then the rain
+    run(weather, 4.0f);
+    CHECK(weather.rainfall() == 1.0f);
+    weather.rain = false;
+    CHECK(weather.rainfall() == 0.0f);
+    weather.rain = true;
+    weather.goTo(Weather::Mood::Dusk);
+    run(weather, 5.1f);
+    CHECK(weather.rainfall() == 0.0f);
+}
+
 void testRhythm()
 {
     Weather weather;
@@ -124,6 +140,7 @@ void testHold()
 int main()
 {
     testMoods();
+    testRain();
     testRhythm();
     testFlashes();
     testHold();

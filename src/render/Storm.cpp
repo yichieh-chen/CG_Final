@@ -10,8 +10,7 @@
 
 namespace {
 
-// Values match the constants in assets/shaders/bolt.vert and rain.vert.
-constexpr int kBoltPieces = 1 + 2 * (13 + 4 * 4); // the glow, then all edges and all cores
+constexpr int kBoltPieces = 1 + 2 * (13 + 4 * 4); // the glow, then all edges and all cores: PIECES in assets/shaders/bolt.vert
 constexpr int kDrops = 700;
 const glm::vec3 kRainBox(70.0f, 46.0f, 70.0f);
 

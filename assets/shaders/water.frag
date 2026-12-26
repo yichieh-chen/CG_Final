@@ -334,7 +334,12 @@ void main()
             foam = max(foam, wallFoam(wall));
         }
         color += beamLight(vWorld, vec3(0.0, 1.0, 0.0)) * (color + vec3(0.30, 0.12, 0.02));
-        color = mix(color, BEAM_COLOR, 0.8 * beamMirror(vWorld, reflected));
+        // The lamps and their cones appear as on a calmer sea, in level strokes. On single waves they would be
+        // scattered all over it.
+        vec3 calm = wallNormal(0.3 * broad.yz, upright);
+        float lamps = beamMirror(vWorld, reflect(ray, calm), calm);
+        if (lamps > 0.01)
+            color = mix(color, BEAM_COLOR, 0.85 * farStrokes(vFlat - 0.8 * uTime * travel, distanceToEye, 0.75, lamps, pixel).x);
         // The steep front would stretch the rings of the rain.
         foam = max(foam, rainRings(vFlat, distanceToEye) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level)));
         color = mix(color, FOAM_COLOR, foam);

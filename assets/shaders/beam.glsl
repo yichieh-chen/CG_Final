@@ -68,20 +68,25 @@ float beamLight(vec3 point, vec3 normal)
     return light * uLampPower;
 }
 
-// How brightly the waves show the lamps and their cones, 0 to 1. reflected is the mirrored view ray.
-float beamMirror(vec3 point, vec3 reflected)
+// How much of the lamps and their cones the sea mirrors at a point, 0 to 1. reflected is the view ray, mirrored
+// by a surface with this unit normal.
+float beamMirror(vec3 point, vec3 reflected, vec3 normal)
 {
+    vec3 toEye = 2.0 * dot(normal, reflected) * normal - reflected;
     float light = 0.0;
     for (int i = 0; i < uLampCount; ++i) {
         vec3 axis = uBeamAxes[i];
-        float thickness;
-        float amount = max(beamAmount(point, reflected, 1e4, uLamps[i], axis, thickness),
-                           beamAmount(point, reflected, 1e4, uLamps[i], vec3(-axis.x, axis.y, -axis.z), thickness));
-        light = max(light, 0.5 * smoothstep(0.30, 0.36, amount));
-        // A lamp is a long streak of glitter below it: the direction counts more loosely in height, as for the sun.
-        const vec3 LOOSE = vec3(1.0, 0.45, 1.0);
-        float near = dot(normalize(reflected * LOOSE), normalize((uLamps[i] - point) * LOOSE));
-        light = max(light, uLampPower * smoothstep(0.9988, 0.9992, near));
+        for (int side = 0; side < 2; ++side) {
+            float thickness;
+            float amount = beamAmount(point, reflected, 1e4, uLamps[i], axis, thickness);
+            light = max(light, 0.5 * amount * (1.0 - smoothstep(0.05, 0.12, thickness))); // as in beam.frag
+            axis.xz = -axis.xz;
+        }
+        // The path of glitter below a lamp: the steeper a wave has to be to mirror it to the eye, the fewer there
+        // are (Cox and Munk 1954).
+        vec3 facing = normalize(uLamps[i] - point) + toEye;
+        vec2 slope = facing.xz / facing.y - normal.xz / normal.y;
+        light = max(light, uLampPower * exp(-30.0 * dot(slope, slope)));
     }
     return light;
 }

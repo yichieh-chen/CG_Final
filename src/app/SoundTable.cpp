@@ -7,6 +7,7 @@ namespace {
 using G = SoundGroup;
 
 constexpr SoundTraits kSounds[] = {
+    // group, level, voices, priority, spread of pitch and of level, reach
     {synth::gunshot, G::Gun, -11.0f, 5, 1.0f, 0.05f, 1.0f, 60.0f},
     {synth::explosion, G::Creatures, -7.5f, 4, 1.5f, 0.08f, 1.0f, 80.0f},
     {synth::splash, G::Creatures, -11.0f, 5, 0.6f, 0.12f, 1.5f, 50.0f},
@@ -19,7 +20,7 @@ constexpr SoundTraits kSounds[] = {
     {synth::trackRepair, G::Interface, -11.0f, 2, 4.0f, 0.0f, 0.0f, 120.0f},
     {synth::win, G::Interface, -13.0f, 1, 20.0f, 0.0f, 0.0f, 100.0f},
     {synth::lose, G::Interface, -13.0f, 1, 20.0f, 0.0f, 0.0f, 100.0f},
-    {synth::thunder, G::Ambience, -7.5f, 2, 4.0f, 0.15f, 1.0f, 200.0f},
+    {synth::thunder, G::Ambience, -6.5f, 2, 4.0f, 0.15f, 1.0f, 200.0f},
     {synth::fishLeap, G::Creatures, -13.0f, 4, 0.8f, 0.10f, 1.0f, 60.0f},
     {synth::inkBomb, G::Creatures, -10.5f, 4, 1.5f, 0.08f, 1.0f, 100.0f},
     {synth::whirlpool, G::Creatures, -11.5f, 2, 3.0f, 0.03f, 0.0f, 100.0f},
@@ -29,16 +30,16 @@ constexpr SoundTraits kSounds[] = {
 static_assert(sizeof(kSounds) / sizeof(kSounds[0]) == kSoundCount, "one entry per sound");
 
 constexpr LoopTraits kLoops[] = {
-    {synth::sea, -15.5f},
-    {synth::rain, -17.0f},
+    {synth::sea, -14.5f},
+    {synth::rain, -16.0f},
 };
 static_assert(sizeof(kLoops) / sizeof(kLoops[0]) == kLoopCount, "one entry per loop");
 
 constexpr GroupTraits kGroups[] = {
-    //                    gives way to: Music Ambience Train  Gun  Creatures Interface
+    // voices, left in a pause, loud at; gives way to music, ambience, train, gun, creatures, interface
     {0, 0.4f, 0.04f, {0.0f, 0.0f, 0.0f, 4.0f, 8.0f, 5.0f}}, // Music
-    {2, 0.3f, 1.0f, {6.0f, 0.0f, 0.0f, 8.0f, 10.0f, 7.0f}}, // Ambience
-    {2, 0.0f, 1.0f, {6.0f, 0.0f, 0.0f, 8.0f, 10.0f, 7.0f}}, // Train
+    {2, 0.3f, 1.0f, {7.0f, 0.0f, 0.0f, 9.0f, 11.0f, 8.0f}}, // Ambience
+    {2, 0.0f, 1.0f, {7.0f, 0.0f, 0.0f, 9.0f, 11.0f, 8.0f}}, // Train
     {6, 1.0f, 0.1f, {0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 0.0f}},  // Gun
     {12, 1.0f, 0.2f, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}, // Creatures
     {8, 1.0f, 0.1f, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},  // Interface

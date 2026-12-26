@@ -44,7 +44,7 @@ struct GroupTraits {
 const GroupTraits& of(SoundGroup group);
 
 constexpr std::array<float, kTrackCount> kMusicLevels{-12.0f, -11.5f, -12.0f}; // of the whole track: calm, battle, boss
-constexpr float kTrainGain = 1.8f; // of what synth::TrainSound makes
-constexpr float kTrainReach = 45.0f;
+constexpr float kTrainGain = 2.0f; // of what synth::TrainSound makes
+constexpr float kTrainReach = 60.0f;
 
 } // namespace soundtable

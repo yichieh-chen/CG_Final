@@ -7,7 +7,7 @@
 enum class Sound {
     Gunshot, Explosion, Splash, Pickup, MonsterHurt, MonsterDown, Whistle, BossRoar, TrackBreak, TrackRepair, Win, Lose,
     Thunder, FishLeap, InkBomb, Whirlpool, PowerUp,
-    WeakHit, // on top of what the boss says to it
+    WeakHit, // rings when the weak spot of the boss is hit
     Count
 };
 

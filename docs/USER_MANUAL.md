@@ -14,9 +14,19 @@
 
 ## 1. 建置與啟動
 
-所有函式庫的原始碼都附在 `third_party/`，建置時不需要連網，也不需要另外安裝函式庫。顯示卡和驅動程式必須支援 OpenGL 4.1 core。
+顯示卡和驅動程式必須支援 OpenGL 4.1 core。
 
-### Windows
+### 直接執行
+
+繳交檔案的 `Program` 資料夾裡有編譯好的 Windows 程式，也可以從 GitHub Actions 的 `build` 執行結果下載 `SeaTrain-windows`。程式不需要安裝：
+
+1. 把壓縮檔全部解壓縮。`SeaTrain.exe` 和 `assets` 資料夾必須放在一起。
+2. 執行 `SeaTrain.exe`。
+3. 程式沒有數位簽章，所以第一次執行時，Windows 可能會顯示警告視窗。請按「其他資訊」，再按「仍要執行」。
+
+### 在 Windows 建置
+
+所有函式庫的原始碼都附在 `third_party/`，建置時不需要連網，也不需要另外安裝函式庫。
 
 需要 Visual Studio 2022（含「使用 C++ 的桌面開發」）和 CMake 3.21 以上。在專案的根目錄執行：
 
@@ -30,7 +40,7 @@ build\vs2022\Release\SeaTrain.exe
 
 電腦有兩張顯示卡時，程式會要求使用比較快的那一張。
 
-### Linux
+### 在 Linux 建置
 
 需要 X11 和 OpenGL 的開發套件（Ubuntu 是 `xorg-dev` 和 `libgl-dev`）。
 
@@ -614,6 +624,7 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 
 | 問題 | 處理方式 |
 | --- | --- |
+| Windows 11 的「智慧型應用程式控制」封鎖程式 | 這項功能會封鎖所有沒有數位簽章的程式，而且不能只放行其中一個。請換一台電腦執行。 |
 | 出現 `This computer cannot open a window with OpenGL 4.1.` | 顯示卡或驅動程式不支援 OpenGL 4.1。請更新驅動程式，並避免透過遠端桌面執行。 |
 | 出現 `The folder "assets" is missing.` | 請把 `assets` 資料夾放在執行檔旁邊。 |
 | 出現 `cannot load the images in textures/waves` | `assets/textures/waves` 必須有 200 張 512×512 的圖片，檔名從 `000.png` 到 `199.png`。請重新複製整個 `assets`。 |

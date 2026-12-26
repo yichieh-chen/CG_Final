@@ -349,7 +349,7 @@ void main()
         color = color * daylight + headlight(albedo, n) * headlightReach;
     }
 
-    float outlined = 1.0;
+    float outlined = vColor.a; // 0 for glowing signs, which are thinner than two ink lines in the distance
     if (uDissolve > 0.0) {
         outlined = smoothstep(0.10, 0.16, margin); // ink would hide the glowing rim
         float edge = 1.0 - smoothstep(0.05, 0.10, margin);

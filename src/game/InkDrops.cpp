@@ -68,7 +68,7 @@ namespace {
 void addBomb(std::vector<Metaball>& balls, const InkBombs::Bomb& bomb)
 {
     struct Tail { float delay; float radius; };
-    constexpr Tail kTail[] = {{0.055f, 1.45f}, {0.105f, 0.95f}, {0.150f, 0.62f}, {0.200f, 0.40f}};
+    constexpr Tail kTail[] = {{0.06f, 1.75f}, {0.12f, 1.15f}, {0.18f, 0.75f}, {0.25f, 0.50f}, {0.33f, 0.38f}};
     const float beat = 11.0f * bomb.age + bomb.target.position.x;
     balls.push_back({bomb.motion.position, InkBombs::kRadius * (1.0f + 0.06f * std::sin(beat) + 0.25f * bomb.flash)});
     const glm::vec3 side = glm::normalize(glm::cross(bomb.motion.velocity, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f, 0.0f, 0.0f));
@@ -132,12 +132,12 @@ void addMouthful(std::vector<Metaball>& balls, const glm::mat4& mouth, float ful
     constexpr int kBubbles = 5;
     if (full <= 0.0f)
         return;
-    balls.push_back({glm::vec3(mouth[3]), 3.0f * full});
+    balls.push_back({glm::vec3(mouth[3]), 4.0f * full});
     for (int i = 0; i < kBubbles; ++i) {
         const float a = 1.2566f * static_cast<float>(i) + 5.0f * time;
         const float beat = std::sin(9.0f * time + 2.0f * static_cast<float>(i));
-        const glm::vec3 local(2.6f * std::cos(a), 0.9f * std::sin(a) + 0.5f * beat, 1.8f + 1.3f * beat);
-        balls.push_back({glm::vec3(mouth * glm::vec4(full * local, 1.0f)), (1.0f + 0.3f * beat) * full});
+        const glm::vec3 local(3.6f * std::cos(a), 1.6f * std::sin(a) + 0.8f * beat, 2.2f + 1.6f * beat);
+        balls.push_back({glm::vec3(mouth * glm::vec4(full * local, 1.0f)), (1.4f + 0.4f * beat) * full});
     }
 }
 

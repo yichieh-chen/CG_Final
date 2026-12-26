@@ -10,7 +10,6 @@ constexpr float kGravity = 20.0f; // for high arcs: 18 to 27 units above the str
 constexpr float kShortestFlight = 2.7f;
 constexpr float kFlightStep = 0.12f; // each one of a salvo flies a little longer than the one before
 constexpr float kCarReach = 3.0f + InkBombs::kRadius;
-constexpr float kNearRing = 6.0f; // only there a bomb can hit: the ring does not lie
 
 constexpr size_t kPairs = InkBombs::kSalvo / 2; // one for a car and one for the sea beside it
 // In this order there is time both to fall behind all of them and to dash past them.
@@ -131,7 +130,7 @@ std::vector<InkBombs::Event> InkBombs::update(const World& world, float dt)
         bomb.motion.position = bomb.motion.at(dt);
         bomb.motion.velocity.y -= bomb.motion.gravity * dt;
         const glm::vec3& p = bomb.motion.position;
-        const bool hitsTrain = glm::distance(p, bomb.target.position) < kNearRing && std::any_of(cars.begin(), cars.end(), [&](const TrainCarPose& car) {
+        const bool hitsTrain = glm::distance(p, bomb.target.position) < kRingRadius && std::any_of(cars.begin(), cars.end(), [&](const TrainCarPose& car) {
             const glm::vec3 half = 4.0f * glm::vec3(car.body[2]);
             return segmentDistance(p, car.center - half, car.center + half) < kCarReach;
         });

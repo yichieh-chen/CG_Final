@@ -12,8 +12,9 @@
 class InkBombs {
 public:
     static constexpr int kSalvo = 6; // half of them for the train, half for the sea beside it
-    static constexpr float kRadius = 2.1f;
+    static constexpr float kRadius = 2.5f;
     static constexpr float kHitRadius = 4.8f; // for bullets: small things in the air are hard to hit
+    static constexpr float kRingRadius = 6.0f; // of the marked place; a bomb hits nothing outside of it
 
     struct Place {
         glm::vec3 position{0.0f};

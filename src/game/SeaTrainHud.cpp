@@ -285,6 +285,8 @@ void SeaTrainHud::drawArrows(const Canvas& c, const State& state) const
     }
     for (const SeaTrainRules::Projectile& ink : rules.ink())
         point(ink.motion.position, 16.0f, kRed, nullptr);
+    for (const ballistics::Motion& threat : rules.threats())
+        point(threat.position, 16.0f, kRed, nullptr);
     if (state.bossHint)
         point(*state.bossHint, 26.0f, state.trackBroken ? kTeal : kGold, state.trackBroken ? "MEND" : "WEAK SPOT");
     else if (state.bossFocus)
@@ -341,6 +343,8 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
         c.bar(middle - 230.0f * u, 46.0f * u, 460.0f * u, 20.0f * u, *state.bossHealth, kRed, 5);
         if (state.trackBroken)
             c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kTeal : kPaper, "TRACK BROKEN! DRAG THE GLOWING POINT", Canvas::Align::Center);
+        else if (!rules.threats().empty())
+            c.text(middle, 78.0f * u, 28.0f * u, std::sin(10.0f * state.time) > 0.0f ? kRed : kPaper, "INK BOMBS! SHOOT THEM, BRAKE OR DASH", Canvas::Align::Center);
     } else if (rules.act() == SeaTrainRules::Act::Treasure || rules.act() == SeaTrainRules::Act::Monsters) {
         if (rules.act() == SeaTrainRules::Act::Treasure)
             std::snprintf(buffer, sizeof(buffer), "CHESTS LEFT  %d", rules.seaTreasuresLeft());

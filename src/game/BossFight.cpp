@@ -34,7 +34,9 @@ const glm::vec3 kSteel(0.42f, 0.45f, 0.50f);
 const glm::vec4 kPointGlow(3.4f, 1.9f, 0.25f, 1.0f);
 const glm::vec4 kTargetGlow(0.25f, 1.9f, 1.7f, 1.0f);
 const glm::vec4 kWeakGlow(3.2f, 0.75f, 0.12f, 1.0f);
-const glm::vec4 kDangerGlow(1.5f, 0.10f, 0.05f, 1.0f);
+const glm::vec3 kDangerGlow(1.25f, 0.07f, 0.06f);
+const glm::vec3 kFillGlow(0.50f, 0.015f, 0.04f);
+constexpr float kRingRadius = InkBombs::kRingRadius;
 constexpr glm::vec3 kInkColor{0.45f, 0.06f, 0.85f};
 // The skin and the eyes in the three phases.
 const std::array<glm::vec3, 3> kSkinTint{{{1.0f, 1.0f, 1.0f}, {1.25f, 0.76f, 0.92f}, {1.6f, 0.48f, 0.74f}}};
@@ -520,12 +522,10 @@ void BossFight::addHead(World& world)
     }
 }
 
-// Red rings that close in on the places where the bombs come down.
+// Red rings around the places where the bombs come down; they fill up until it happens.
 void BossFight::addTargetRings(World& world, const WaterSettings& water)
 {
     for (const InkBombs::Bomb& bomb : bombs()) {
-        const float left = 1.0f - bomb.progress();
-        const float hurry = left < 0.25f ? 0.75f + 0.5f * std::sin(40.0f * bomb.age) : 1.0f;
         glm::vec3 center = bomb.target.position + 0.5f * bomb.target.up;
         glm::vec3 up = bomb.target.up;
         if (!bomb.target.onTrack) { // it floats on the swell
@@ -534,16 +534,18 @@ void BossFight::addTargetRings(World& world, const WaterSettings& water)
             const float slopeX = (height(kSide, 0.0f) - height(-kSide, 0.0f)) / (2.0f * kSide);
             const float slopeZ = (height(0.0f, kSide) - height(0.0f, -kSide)) / (2.0f * kSide);
             up = glm::normalize(glm::vec3(-slopeX, 1.0f, -slopeZ));
-            center = bomb.target.position + glm::vec3(0.0f, height(0.0f, 0.0f) + 0.9f, 0.0f);
+            center = bomb.target.position + glm::vec3(0.0f, height(0.0f, 0.0f) + 0.4f, 0.0f);
         }
         const glm::vec3 side = glm::normalize(glm::cross(up, std::abs(up.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
         const float turn = 1.5f * bomb.age;
         const glm::vec3 x = std::cos(turn) * side + std::sin(turn) * glm::cross(up, side);
         const glm::mat4 place(glm::vec4(x, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::cross(x, up), 0.0f), glm::vec4(center, 1.0f));
-        const float grown = std::min(bomb.age / 0.15f, 1.0f);
-        const float radius = grown * glm::mix(2.6f, 6.4f, left);
-        add(world, ModelId::TargetRing, glm::scale(place, glm::vec3(radius, 5.0f, radius)), kDangerGlow * hurry, true);
-        add(world, ModelId::Marker, glm::scale(place, glm::vec3(0.8f, 0.25f, 0.8f) * grown), kDangerGlow * hurry, true);
+        const float radius = kRingRadius * (1.0f + 0.7f * std::exp(-12.0f * bomb.age)); // drops into its place
+        const float left = bomb.flight - bomb.age;
+        const float blink = left < 0.7f ? 1.0f + 0.8f * std::sin(38.0f * bomb.age) : 1.0f;
+        add(world, ModelId::TargetRing, glm::scale(place, glm::vec3(radius)), glm::vec4(kDangerGlow * blink, 0.0f), true);
+        const float fill = std::max(0.84f * radius * bomb.progress(), 0.8f);
+        add(world, ModelId::Marker, glm::scale(place, glm::vec3(fill, 0.35f, fill)), glm::vec4(kFillGlow * blink, 0.0f), true);
     }
 }
 
@@ -559,7 +561,7 @@ void BossFight::addInk(std::vector<Metaball>& ink, float time) const
     if (m_logic.attack() == BossLogic::Attack::Bombs && (state == State::Telegraph || state == State::Strike)) {
         const float progress = m_logic.stateProgress();
         const float full = state == State::Telegraph ? glm::smoothstep(0.1f, 1.0f, progress) : 1.0f - 0.8f * progress;
-        ink::addMouthful(ink, glm::translate(head, glm::vec3(0.0f, 17.0f, 12.0f)), full, time);
+        ink::addMouthful(ink, glm::translate(head, glm::vec3(0.0f, 15.0f, 15.5f)), full, time);
     }
 }
 

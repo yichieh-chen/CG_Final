@@ -501,12 +501,23 @@ MeshData bossHead(int level)
     return mesh;
 }
 
+// Low walls instead of flat bands, because the player sees them from far away and hardly from above.
+// They bring their own ink lines, which stay as thick as the ring allows at any distance.
 MeshData targetRing()
 {
-    const glm::vec3 white(1.0f);
-    MeshData mesh = lathe({{0.86f, -0.03f}, {1.0f, -0.03f}, {1.0f, 0.03f}, {0.86f, 0.03f}, {0.86f, -0.03f}}, 40, white);
-    for (int i = 0; i < 4; ++i)
-        mesh.append(bevelBox({0.055f, 0.03f, 0.19f}, 0.01f, white), place(glm::vec3(0.0f), {0.0f, 90.0f * static_cast<float>(i), 0.0f}) * place({0.0f, 0.0f, 1.0f}));
+    constexpr float kHeight = 0.2f;
+    constexpr float kLine = 0.05f;
+    const glm::vec3 white(1.0f), ink(0.02f);
+    const auto band = [](float inner, float outer, float bottom, float top, const glm::vec3& color) {
+        return lathe({{inner, bottom}, {outer, bottom}, {outer, top}, {inner, top}, {inner, bottom}}, 48, color);
+    };
+    MeshData mesh = band(0.82f, 1.0f, 0.0f, kHeight, white);
+    mesh.append(band(0.82f - kLine, 1.0f + kLine, -kLine, 0.4f * kHeight, ink));
+    for (int i = 0; i < 4; ++i) {
+        const glm::mat4 turned = place(glm::vec3(0.0f), {0.0f, 90.0f * static_cast<float>(i), 0.0f});
+        mesh.append(bevelBox({0.055f, 0.5f * kHeight, 0.27f}, 0.01f, white), turned * place({0.0f, 0.5f * kHeight, 1.0f}));
+        mesh.append(bevelBox({0.055f + kLine, 0.25f * kHeight, 0.27f + kLine}, 0.01f, ink), turned * place({0.0f, 0.1f * kHeight, 1.0f}));
+    }
     return mesh;
 }
 

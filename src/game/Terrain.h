@@ -16,6 +16,9 @@ public:
     float height(float x, float z) const; // the sea floor away from the islands
     bool solid(const glm::vec3& p) const; // inside a hill or a lighthouse
     bool clearLine(const glm::vec3& from, const glm::vec3& to) const;
+    // 1 on the track from `before` units in front of a tunnel to `after` units behind it, and down to
+    // 0 within the length of the ramp on both sides.
+    float inTunnel(float s, float before, float after, float ramp) const;
 
 private:
     struct Island {
@@ -29,6 +32,12 @@ private:
 
         float height(float x, float z) const { return works ? works->height({x, z}) : natural.height(x, z); }
     };
+    struct Tunnel { // as arc lengths of the track
+        float begin = 0.0f;
+        float end = 0.0f;
+    };
     std::vector<Island> m_islands;
+    std::vector<Tunnel> m_tunnels;
+    float m_trackLength = 1.0f;
     unsigned m_trackRevision = 0;
 };

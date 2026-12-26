@@ -222,7 +222,8 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
 
     const float dash = m_rules.dashing() ? 1.0f : 0.0f;
     context.post.dashStrength += (dash - context.post.dashStrength) * std::min(6.0f * dt, 1.0f);
-    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt, m_boss.focus());
+    m_camera.update(Turret::pivot(m_rules.gunCar()), m_rules.gunCar(), m_aim, m_rules.terrain(), m_boss.active() && m_boss.capturingMouse(), dt, m_boss.focus(),
+                    ChaseCamera::passage(world, m_rules.terrain()));
 }
 
 void SeaTrainMode::updateBoss(GameContext& context, const GameInput& input, float dt)

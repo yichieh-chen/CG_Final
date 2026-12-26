@@ -29,10 +29,22 @@ float ease(float rate, float dt)
 
 } // namespace
 
+TunnelPassage ChaseCamera::passage(const World& world, const Terrain& terrain)
+{
+    constexpr float kFollow = 16.5f; // behind the gun: its car stands between, so further away than outside
+    constexpr float kRoof = 9.1f;  // above the rails: over the roof of the car, under the vault of the tunnel
+    constexpr float kAside = 2.1f; // beside the spine that hangs from the vault, to look past the car
+    constexpr float kRibs = 22.0f; // in front of a portal the spine goes on
+    constexpr float kRamp = 45.0f;
+    const Train& train = world.train;
+    const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
+    const Frame frame = world.track.frameAt(gun - kFollow);
+    return {frame.position + kAside * frame.right + glm::vec3(0.0f, kRoof, 0.0f), terrain.inTunnel(gun, kRibs - kFollow, kRibs + kFollow, kRamp)};
+}
+
 glm::vec3 ChaseCamera::forward() const
 {
-    const float yaw = m_heading + m_turn;
-    return {std::sin(yaw) * std::cos(m_pitch), std::sin(m_pitch), std::cos(yaw) * std::cos(m_pitch)};
+    return {std::sin(yaw()) * std::cos(m_pitch), std::sin(m_pitch), std::cos(yaw()) * std::cos(m_pitch)};
 }
 
 glm::vec3 ChaseCamera::wantedEye(const glm::vec3& gun) const
@@ -41,14 +53,14 @@ glm::vec3 ChaseCamera::wantedEye(const glm::vec3& gun) const
     return gun - kBack * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) + glm::vec3(0.0f, kAbove, 0.0f);
 }
 
-void ChaseCamera::followHeading(const glm::mat4& car, float blend)
+void ChaseCamera::followHeading(const glm::mat4& car, float blend, float most)
 {
     // Upside down in a loop the direction of travel flips for a moment; ignore it there.
     const glm::vec3 up(car[1]);
     const glm::vec3 along(car[2]);
     if (up.y < 0.4f)
         return;
-    m_heading += blend * wrapAngle(std::atan2(along.x, along.z) - m_heading);
+    m_heading += glm::clamp(blend * wrapAngle(std::atan2(along.x, along.z) - m_heading), -most, most);
 }
 
 float ChaseCamera::angleTo(const glm::vec3& point) const
@@ -70,23 +82,29 @@ void ChaseCamera::reset(const glm::vec3& gun, const glm::mat4& car)
 {
     m_turn = m_tilt = m_lead = 0.0f;
     m_pitch = -0.2f;
-    followHeading(car, 1.0f);
+    followHeading(car, 1.0f, glm::pi<float>());
     m_eye = wantedEye(gun);
 }
 
 void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::vec3& aim, const Terrain& terrain, bool frozen, float dt,
-                         const std::optional<glm::vec3>& interest)
+                         const std::optional<glm::vec3>& interest, const TunnelPassage& passage)
 {
+    // In a tunnel the view points ahead. That is of no use to somebody who fights the boss or looks back.
+    constexpr float kAhead = 2.0f; // radians
+    if (passage.share <= 0.0f)
+        m_through = !frozen && !interest && std::abs(m_turn) < kAhead;
+    m_inside = m_through ? passage.share : 0.0f;
     if (!frozen) {
         const float before = m_heading;
-        followHeading(car, ease(3.0f, dt));
+        constexpr float kQuickest = 1.4f; // radians per second: a hairpin must not whip the picture round
+        followHeading(car, ease(3.0f, dt), kQuickest * dt);
         if (interest) // the train may turn below, the view stays on it
             m_turn = wrapAngle(m_turn - m_lead * wrapAngle(m_heading - before));
-        const float yaw = wrapAngle(std::atan2(aim.x, aim.z) - m_heading - m_turn);
-        const float beyond = std::max(std::abs(yaw) - kDeadZone, 0.0f);
-        m_turn = wrapAngle(m_turn + std::copysign(std::min(beyond, 0.7f), yaw) * kTurnRate * dt);
+        const float aside = wrapAngle(std::atan2(aim.x, aim.z) - yaw());
+        const float beyond = (1.0f - m_inside) * std::max(std::abs(aside) - kDeadZone, 0.0f);
+        m_turn = wrapAngle(m_turn + std::copysign(std::min(beyond, 0.7f), aside) * kTurnRate * dt);
         if (interest) {
-            const bool steersAway = beyond > 0.0f && yaw * angleTo(*interest) < 0.0f;
+            const bool steersAway = beyond > 0.0f && aside * angleTo(*interest) < 0.0f;
             m_lead += ease(steersAway ? 12.0f : 1.5f, dt) * ((steersAway ? 0.0f : 1.0f) - m_lead);
             lead(*interest, 0.3f, dt);
         } else {
@@ -97,7 +115,8 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
         const float above = std::atan(std::max(gun.y - 8.0f, 0.0f) / 130.0f);
         const float pointer = std::asin(glm::clamp(aim.y, -1.0f, 1.0f)) - m_pitch;
         m_tilt += ease(3.0f, dt) * (glm::clamp(0.35f * pointer, -0.2f, 0.2f) - m_tilt);
-        m_pitch += ease(4.0f, dt) * (-0.2f - above + m_tilt - m_pitch);
+        const float level = glm::mix(-0.2f - above, -0.08f, m_inside);
+        m_pitch += ease(4.0f, dt) * (level + m_tilt - m_pitch);
     } else if (interest) {
         m_lead = 1.0f;
         lead(*interest, 0.5f, dt);
@@ -112,8 +131,9 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
         ground = std::max(ground, terrain.height(p.x, p.z));
     }
     wanted.y = std::max(wanted.y, ground + kClearance);
-    m_eye += ease(9.0f, dt) * (wanted - m_eye);
-    m_eye.y = std::max(m_eye.y, std::max(terrain.height(m_eye.x, m_eye.z), kWaterLevel) + kClearance);
+    m_eye += ease(9.0f, dt) * (glm::mix(wanted, passage.eye, m_inside) - m_eye);
+    if (m_inside < 1.0f)
+        m_eye.y = std::max(m_eye.y, std::max(terrain.height(m_eye.x, m_eye.z), kWaterLevel) + kClearance);
 }
 
 PassView ChaseCamera::view(float aspect) const

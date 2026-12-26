@@ -1,6 +1,7 @@
 #include "render/WorldRenderer.h"
 
 #include "core/Sweep.h"
+#include "world/TrackSupports.h"
 #include "world/TrainParts.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -203,6 +204,7 @@ void WorldRenderer::buildSites(const World& world)
             m_lighthouseSites.push_back(siteIndex);
         }
     }
+    m_works.resize(world.sites.size());
     m_tunnels.resize(world.sites.size());
     m_siteCleared.assign(world.sites.size(), 0);
 }
@@ -241,23 +243,8 @@ void WorldRenderer::placePlants()
     m_flags.mesh.setInstances(m_flags.instances);
 }
 
-void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
+void WorldRenderer::rebuildTrack(const World& world, bool adaptive, int fewerSamples)
 {
-    TrackMeshOptions options;
-    options.adaptive = adaptive;
-    options.supportBaseY = kSeaFloorY;
-    options.gapBegin = world.gapBegin;
-    options.gapEnd = world.gapEnd;
-    const TrackMesh mesh = buildTrackMesh(world.track, options);
-    m_railFrames = mesh.railFrames;
-    m_rails = Mesh(mesh.rails);
-    m_supports = Mesh(mesh.supports);
-    m_ties.mesh = Mesh(mesh.tie);
-    m_ties.instances.clear();
-    for (const glm::mat4& tie : mesh.tieInstances)
-        m_ties.instances.push_back({tie, glm::vec4(1.0f)});
-    m_ties.mesh.setInstances(m_ties.instances);
-
     const TrackSamples samples(world.track);
     bool moved = false;
     for (size_t i = 0; i < m_islands.size(); ++i) {
@@ -270,17 +257,39 @@ void WorldRenderer::rebuildTrack(const World& world, bool adaptive)
         placePlants();
     m_groundTrack = world.track;
 
+    SupportLand land;
+    for (size_t i = 0; i < m_islands.size(); ++i)
+        land.add(*m_works[i], world.sites[i].position, m_islands[i].reach, world.sites[i].lighthouseHeight);
+    TrackMeshOptions options;
+    options.adaptive = adaptive;
+    options.fewerSamples = fewerSamples;
+    options.supportBaseY = kSeaFloorY;
+    options.land = &land;
+    options.gapBegin = world.gapBegin;
+    options.gapEnd = world.gapEnd;
+    const TrackMesh mesh = buildTrackMesh(world.track, options);
+    m_rails = Mesh(mesh.rails);
+    m_railSamples = mesh.railSamples;
+    m_marks.clear();
+    m_supports = Mesh(mesh.supports);
+    m_ties.mesh = Mesh(mesh.tie);
+    m_ties.instances.clear();
+    for (const glm::mat4& tie : mesh.tieInstances)
+        m_ties.instances.push_back({tie, glm::vec4(1.0f)});
+    m_ties.mesh.setInstances(m_ties.instances);
+
     m_trackRevision = world.track.revision();
     m_gapBegin = world.gapBegin;
     m_gapEnd = world.gapEnd;
     m_adaptive = adaptive;
+    m_fewerSamples = fewerSamples;
 }
 
 // The terrain of one island with its cuttings and tunnels, and the plants on it.
 void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track, size_t site)
 {
     const models::Island& island = m_islands[site];
-    const Earthworks works(track, island, world.sites[site].position);
+    const Earthworks& works = m_works[site].emplace(track, island, world.sites[site].position);
     m_islandMeshes[site] = Mesh(models::reshapeIsland(island, works));
 
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
@@ -449,9 +458,12 @@ void WorldRenderer::addFlock(const World& world, bool instancing)
 
 const RenderList& WorldRenderer::build(const World& world, const WorldViewSettings& settings)
 {
-    if (world.track.revision() != m_trackRevision || settings.adaptiveRails != m_adaptive ||
+    const bool compare = settings.samplePoints && settings.compareSampling && settings.adaptiveRails &&
+                         world.track.curveType() != CurveType::Linear; // which has no bends to cut
+    const int fewerSamples = compare ? settings.fewerSamples : 1;
+    if (world.track.revision() != m_trackRevision || settings.adaptiveRails != m_adaptive || fewerSamples != m_fewerSamples ||
         world.gapBegin != m_gapBegin || world.gapEnd != m_gapEnd)
-        rebuildTrack(world, settings.adaptiveRails);
+        rebuildTrack(world, settings.adaptiveRails, fewerSamples);
     if (settings.creatureDetail != m_creatureDetail)
         loadCreatures(settings.creatureDetail);
 
@@ -487,6 +499,14 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     }
 
     add(m_rails, identity, Material::Metal);
+    if (settings.samplePoints) {
+        if (m_marks.empty() || m_marks.comparing() != compare)
+            m_marks.measure(world.track, m_railSamples, compare);
+        if (!settings.flatMarks)
+            m_marks.append(m_list, settings.eye, settings.minPointSize);
+    } else if (!m_marks.empty()) {
+        m_marks.clear();
+    }
     add(m_supports, identity, Material::Plain);
     addGroup(m_ties, settings.instancing);
     for (size_t i = 0; i < m_tunnels.size(); ++i) {

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "render/RenderTypes.h"
+#include "render/SampleMarks.h"
 #include "world/Earthworks.h"
 #include "world/TrackMesh.h"
 #include "world/World.h"
 
 #include <array>
+#include <optional>
 
 struct WorldViewSettings {
     bool controlPoints = true;
@@ -15,7 +17,9 @@ struct WorldViewSettings {
     bool hideTrain = false;          // while riding, the locomotive would block the view
     bool adaptiveRails = true;
     bool samplePoints = false;       // where the curve is sampled for the rails
-    bool compareSampling = false;    // the same number of points at even distances, beside them
+    bool compareSampling = false;    // the same number of points at even distances, with rails of their own
+    int fewerSamples = 6;            // divides both numbers then, or the difference would be too small to see
+    bool flatMarks = false;          // the overlay of the top view draws them instead
     int creatureDetail = 2;          // Loop subdivision steps, 0..3
     bool levelOfDetail = true;       // simpler palms at a distance from the eye
     glm::vec3 eye{0.0f};
@@ -33,7 +37,8 @@ public:
     // The list stays valid until the next call.
     const RenderList& build(const World& world, const WorldViewSettings& settings);
 
-    int railFrames() const { return m_railFrames; }
+    int railSamples() const { return static_cast<int>(m_railSamples.frames.size()); }
+    const SampleMarks& sampleMarks() const { return m_marks; } // empty while they are hidden
     // Of the lighthouses that stand, valid after build().
     const std::vector<glm::vec3>& lamps() const { return m_lamps; }
 
@@ -71,7 +76,7 @@ private:
     };
 
     void buildSites(const World& world);
-    void rebuildTrack(const World& world, bool adaptive);
+    void rebuildTrack(const World& world, bool adaptive, int fewerSamples);
     void rebuildGround(const World& world, const TrackSamples& track, size_t site);
     void placePlants();
     void loadCreatures(int detail);
@@ -97,8 +102,11 @@ private:
     std::vector<char> m_siteCleared;       // a track runs through the lighthouse of that island
 
     Mesh m_rails;
+    CurveSamples m_railSamples;
+    SampleMarks m_marks;
     Mesh m_supports;
     InstanceGroup m_ties;
+    std::vector<std::optional<Earthworks>> m_works;   // per island, for the track in m_groundTrack
     std::vector<std::vector<TunnelMeshes>> m_tunnels; // per island
     std::vector<std::vector<Plant>> m_plants;         // per island
     Track m_groundTrack; // the one they were built for
@@ -122,6 +130,6 @@ private:
     float m_gapBegin = 0.0f;
     float m_gapEnd = 0.0f;
     bool m_adaptive = true;
+    int m_fewerSamples = 1;
     int m_creatureDetail = -1;
-    int m_railFrames = 0;
 };

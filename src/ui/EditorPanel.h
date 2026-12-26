@@ -36,12 +36,14 @@ public:
         const SceneStats& stats;
         const GpuTimer& gpuTimer;
         double cpuMilliseconds;
-        int railFrames;
+        int railSamples;
+        const SampleMarks& sampleMarks;
         int particleCount;
 
         // Set by the panel for the application to carry out.
         bool frameTrack = false;
         bool lookAtShowcase = false;
+        bool lookAtDeviation = false;
         bool settingsChanged = false;
     };
     void draw(Targets& t);
@@ -51,6 +53,7 @@ public:
 private:
     void drawTrain(Targets& t);
     void drawTrack(Targets& t);
+    void drawSampling(Targets& t);
     void drawFiles(Targets& t);
     void drawWeather(Targets& t);
     void drawWater(Targets& t);

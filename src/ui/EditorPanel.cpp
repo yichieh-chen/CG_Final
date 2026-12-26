@@ -186,12 +186,39 @@ void EditorPanel::drawTrack(Targets& t)
     ImGui::Checkbox("Show points", &t.view.controlPoints);
     ImGui::SameLine();
     ImGui::Checkbox("Adaptive rails", &t.view.adaptiveRails);
-    ImGui::Checkbox("Show rail samples", &t.view.samplePoints);
-    ImGui::BeginDisabled(!t.view.samplePoints);
-    ImGui::Checkbox("Compare with even spacing", &t.view.compareSampling);
-    ImGui::EndDisabled();
-    ImGui::Text("Length %.0f, %d rail samples", track.length(), t.railFrames);
+    tip("Samples close together in the bends and far apart on the straights. Off: one sample per unit.");
+    drawSampling(t);
     drawFiles(t);
+}
+
+// Where the rails are sampled, and what as many samples at even distances would give.
+void EditorPanel::drawSampling(Targets& t)
+{
+    ImGui::Checkbox("Show rail samples", &t.view.samplePoints);
+    ImGui::BeginDisabled(!t.view.samplePoints || !t.view.adaptiveRails);
+    ImGui::Checkbox("Compare with even spacing", &t.view.compareSampling);
+    tip("The blue rails have as many samples as the real ones, but at even distances: they cut the bends short.");
+    ImGui::EndDisabled();
+    ImGui::Text("Length %.0f, %d rail samples", t.world.track.length(), t.railSamples);
+    if (t.sampleMarks.empty())
+        return;
+    const ImVec4 yellow(1.0f, 0.82f, 0.19f, 1.0f);
+    if (!t.sampleMarks.comparing()) {
+        ImGui::TextColored(yellow, "At most %.3f off the curve", static_cast<double>(t.sampleMarks.rails().deviation.distance));
+        return;
+    }
+    const auto deviation = [](const char* name, const SampleMarks::Rails& rails, const ImVec4& color) {
+        ImGui::TextColored(color, "%-9s %d samples, at most %.3f off", name, static_cast<int>(rails.samples.frames.size()),
+                           static_cast<double>(rails.deviation.distance));
+    };
+    ImGui::SliderInt("Samples", &t.view.fewerSamples, 1, 10, "1 of %d");
+    tip("With all samples the difference is too small to see, so both pairs of rails get only a part of them here.");
+    deviation("Adaptive:", t.sampleMarks.rails(), yellow);
+    deviation("Even:", t.sampleMarks.even(), {0.16f, 0.88f, 0.96f, 1.0f});
+    const float factor = t.sampleMarks.even().deviation.distance / std::max(t.sampleMarks.rails().deviation.distance, 1e-6f);
+    ImGui::Text("Adaptive is %.1f times closer to the curve", static_cast<double>(factor));
+    if (ImGui::Button("Look at the largest gap"))
+        t.lookAtDeviation = true;
 }
 
 void EditorPanel::drawFiles(Targets& t)

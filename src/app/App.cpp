@@ -49,6 +49,7 @@ constexpr float kFixedDt = 1.0f / 60.0f;
 // After a stall, drop time instead of running a long burst of catch-up steps.
 constexpr double kMaxFrameTime = 0.1;
 constexpr float kMinPointPixels = 9.0f; // radius of a control point in the world view, however far away
+constexpr float kTanHalfFov = 0.466f; // of the world view
 
 void onGlfwError(int code, const char* message)
 {
@@ -578,17 +579,45 @@ void App::frameTrack()
     m_camera.frameTop(lo, hi, size.x / size.y, panelShare());
 }
 
+void App::lookAt(const glm::vec3& target, float yaw, float pitch, float distance)
+{
+    const glm::vec2 size = windowSize();
+    const glm::vec3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
+    m_camera.setOrbit(target - panelShare() * kTanHalfFov * size.x / size.y * distance * right, yaw, pitch, distance);
+    m_camera.mode = CameraMode::Orbit;
+}
+
 void App::lookAtShowcase()
 {
-    constexpr float kYaw = 0.12f;
-    constexpr float kTanHalfFov = 0.466f;
     const glm::vec2 size = windowSize();
-    const float halfWidth = kTanHalfFov * size.x / size.y; // at distance 1
-    const float covered = panelShare();
-    const float distance = std::max(1.2f * m_scene->showcase.halfWidth() / (halfWidth * (1.0f - covered)), 38.0f);
-    const glm::vec3 right(std::cos(kYaw), 0.0f, -std::sin(kYaw));
-    m_camera.setOrbit(Showcase::kCenter + glm::vec3(0.0f, 8.0f, 0.0f) - covered * halfWidth * distance * right, kYaw, 0.14f, distance);
-    m_camera.mode = CameraMode::Orbit;
+    const float visible = kTanHalfFov * size.x / size.y * (1.0f - panelShare()); // half the width at distance 1
+    lookAt(Showcase::kCenter + glm::vec3(0.0f, 8.0f, 0.0f), 0.12f, 0.14f, std::max(1.2f * m_scene->showcase.halfWidth() / visible, 38.0f));
+}
+
+void App::lookAtDeviation()
+{
+    const Track& track = m_scene->world.track;
+    const SampleMarks& marks = m_scene->worldRenderer.sampleMarks();
+    if (!marks.comparing())
+        return;
+    const float spacing = track.length() / static_cast<float>(marks.even().samples.frames.size());
+    const float place = marks.even().deviation.place;
+    const Frame here = track.frameAt(place);
+    if (m_camera.mode == CameraMode::TopDown) {
+        const glm::vec2 middle(here.position.x, here.position.z);
+        const glm::vec2 size = windowSize();
+        m_camera.frameTop(middle - 1.5f * spacing, middle + 1.5f * spacing, size.x / size.y, panelShare());
+        return;
+    }
+    // From outside the bend and square to its plane: from above when it is level, from the side of a hill or a loop.
+    const glm::vec3 inwards = track.frameAt(place + 3.0f).tangent - track.frameAt(place - 3.0f).tangent;
+    glm::vec3 square = glm::cross(here.tangent, inwards);
+    if (std::abs(square.y) > 0.5f * glm::length(square) ? square.y < 0.0f : glm::dot(square, here.position) < 0.0f)
+        square = -square;
+    glm::vec3 towardsEye = glm::length(square) > 1e-3f ? glm::normalize(square) - 0.7f * glm::normalize(inwards) : here.up;
+    towardsEye.y = std::max(towardsEye.y, 0.3f);
+    towardsEye = glm::normalize(towardsEye);
+    lookAt(here.position, std::atan2(towardsEye.x, towardsEye.z), std::asin(towardsEye.y), std::clamp(3.0f * spacing, 35.0f, 90.0f));
 }
 
 // Runs inside an ImGui frame, whose input state it uses.
@@ -639,6 +668,7 @@ WorldViewSettings App::editView(const PassView& camera, float height) const
     view.eye = camera.eye;
     view.minPointSize = 2.0f * kMinPointPixels / (camera.projection[1][1] * height);
     view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride;
+    view.samplePoints = m_view.samplePoints && !m_playing;
     return view;
 }
 
@@ -849,6 +879,7 @@ void App::render()
     WorldViewSettings view = editView(frame.camera, static_cast<float>(frame.height));
     view.hideTrain = m_camera.mode == CameraMode::Ride && !(m_playing && m_chaseView);
     view.controlPoints = view.controlPoints && m_camera.mode == CameraMode::Orbit; // the overlay draws those of the top view
+    view.flatMarks = m_camera.mode == CameraMode::TopDown;
     renderScene(frame, view);
 
     s.game.setView(frame.camera);
@@ -945,7 +976,8 @@ void App::drawUi()
     drawOverlay();
     if (m_showUi) {
         EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history, s.sketch, m_settings,
-                                     s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railFrames(), s.particles.count()};
+                                     s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railSamples(), s.worldRenderer.sampleMarks(),
+                                     s.particles.count()};
         s.editor.draw(targets);
         if (targets.settingsChanged)
             applySettings();
@@ -960,6 +992,8 @@ void App::drawUi()
             frameTrack();
         if (targets.lookAtShowcase)
             lookAtShowcase();
+        if (targets.lookAtDeviation)
+            lookAtDeviation();
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);
@@ -973,11 +1007,12 @@ void App::drawOverlay()
     const PassView camera = m_camera.view(size.x / size.y);
     const WorldViewSettings view = editView(camera, size.y);
     if (m_camera.mode == CameraMode::TopDown) {
-        s.overlay.drawTop(s.world, camera, size, view);
+        s.overlay.drawTop(s.world, camera, size, view, s.worldRenderer.sampleMarks());
         if (s.sketch.active())
             s.sketch.draw(camera, size);
     } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
+    TrackOverlay::drawDeviations(s.world.track, camera, size, s.worldRenderer.sampleMarks());
     for (const Showcase::Tag& tag : s.showcase.tags(m_view.creatureDetail))
         TrackOverlay::drawTag(tag.text.c_str(), tag.position, camera, size);
 }

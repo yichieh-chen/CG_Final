@@ -52,9 +52,7 @@ public:
     // Whether something of this size can stand on the ground there without reaching into the track.
     bool leavesRoom(const glm::vec2& p, float size, float top) const;
     bool leavesLighthouse(float towerHeight) const { return leavesRoom(glm::vec2(0.0f), 0.13f * towerHeight, 1.2f * towerHeight); }
-    // Height of the ground on either side of the plane of a portal, above its rails.
-    float groundBefore(const Portal& portal, float x) const;
-    float groundBehind(const Portal& portal, float x) const;
+    float groundAround(const Portal& portal, float x, float z) const; // see models::GroundAround
 
     const std::vector<Line>& faces() const override { return m_faces; }
     std::uint32_t zone(const glm::vec2& p) const override; // a bit for every portal that it is behind

@@ -285,11 +285,13 @@ void WorldRenderer::rebuildGround(const World& world, const TrackSamples& track,
 
     std::vector<TunnelMeshes>& tunnels = m_tunnels[site];
     tunnels.clear();
+    unsigned seed = 11u; // no two portals look the same
     for (const Earthworks::Tunnel& tunnel : works.tunnels()) {
         MeshData rock;
         for (const Earthworks::Portal& portal : tunnel.portals) {
-            const auto ground = [&](float x) { return works.groundBefore(portal, x); };
-            rock.append(models::tunnelPortal(works.shape(), portal.roll, ground, 11u), portal.matrix());
+            const auto ground = [&](float x, float z) { return works.groundAround(portal, x, z); };
+            rock.append(models::tunnelPortal(works.shape(), portal.roll, ground, seed), portal.matrix());
+            seed += 17u;
         }
         const std::vector<glm::mat4> sections = works.sections(tunnel);
         TunnelMeshes meshes;
@@ -490,7 +492,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (size_t i = 0; i < m_tunnels.size(); ++i) {
         const glm::mat4 island = glm::translate(identity, world.sites[i].position);
         for (const TunnelMeshes& tunnel : m_tunnels[i]) {
-            add(tunnel.rock, island, Material::Rock);
+            add(tunnel.rock, island, Material::Terrain);
             add(tunnel.bones, island, Material::Plain);
             add(tunnel.lining, island, Material::Cave);
             add(tunnel.floor, island, Material::Plain);

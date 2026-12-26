@@ -77,14 +77,19 @@ int trianglesInRoom(const MeshData& mesh, const glm::vec3& origin, const TrackSa
 {
     int found = 0;
     std::vector<std::pair<glm::vec3, glm::vec3>> bounds;
+    glm::vec3 lowest(1e9f), highest(-1e9f);
     for (size_t t = 0; t < mesh.indices.size() / 3; ++t) {
         const std::vector<glm::vec3> c = corners(mesh, t);
         bounds.push_back({glm::min(c[0], glm::min(c[1], c[2])), glm::max(c[0], glm::max(c[1], c[2]))});
+        lowest = glm::min(lowest, bounds.back().first);
+        highest = glm::max(highest, bounds.back().second);
     }
     for (const size_t i : which) {
         const Frame& f = samples.frames[i];
         const glm::vec3 position = f.position - origin;
         const float reach = glm::length(glm::vec2(half, kRoomTop)) + samples.spacing;
+        if (glm::any(glm::greaterThan(lowest, position + reach)) || glm::any(glm::lessThan(highest, position - reach)))
+            continue;
         for (size_t t = 0; t < bounds.size(); ++t) {
             if (glm::any(glm::greaterThan(bounds[t].first, position + reach)) || glm::any(glm::lessThan(bounds[t].second, position - reach)))
                 continue;
@@ -147,6 +152,7 @@ void checkFaces(const MeshData& mesh)
 
 struct Report {
     int tunnels = 0;
+    int rocksInRoom = 0; // triangles of the portals, on any part of the track
     double milliseconds = 0.0;
 };
 
@@ -191,10 +197,10 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
         // The rock around a portal hides the step in the ground.
         float highest = -100.0f, gap = 0.0f;
         for (const Earthworks::Portal& portal : tunnel.portals) {
-            const auto before = [&](float x) { return works.groundBefore(portal, x); };
+            const auto around = [&](float x, float z) { return works.groundAround(portal, x, z); };
             for (float x = -16.0f; x <= 16.0f; x += 0.25f) {
-                const float front = before(x), back = works.groundBehind(portal, x);
-                const float reach = models::portalReach(shape, before, x < 0.0f ? -1.0f : 1.0f);
+                const float front = around(x, 0.0f), back = around(x, -0.01f);
+                const float reach = models::portalReach(shape, around, x < 0.0f ? -1.0f : 1.0f);
                 if (std::abs(x) < 4.5f)
                     highest = std::max(highest, front);
                 // The rock goes a unit further and higher.
@@ -212,8 +218,11 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
 
         MeshData built = models::whaleBones(shape, works.ribs(tunnel));
         for (const Earthworks::Portal& portal : tunnel.portals) {
-            const auto before = [&](float x) { return works.groundBefore(portal, x); };
-            built.append(models::tunnelPortal(shape, portal.roll, before, 11u), portal.matrix());
+            const auto around = [&](float x, float z) { return works.groundAround(portal, x, z); };
+            MeshData rock;
+            rock.append(models::tunnelPortal(shape, portal.roll, around, 11u), portal.matrix());
+            report.rocksInRoom += trianglesInRoom(rock, site.origin, samples, nearby, kRoomInTunnel);
+            built.append(rock);
         }
         built.append(models::tunnelLining(shape, sections));
         built.append(models::tunnelFloor(shape, sections));
@@ -255,6 +264,7 @@ int main(int, char** argv)
         for (size_t i = 0; i < sites.size(); ++i) {
             const Report r = checkSite(name + " on island " + std::to_string(i), samples, sites[i], allowedGap);
             total.tunnels += r.tunnels;
+            total.rocksInRoom += r.rocksInRoom;
             total.milliseconds += r.milliseconds;
         }
         return total;
@@ -266,6 +276,7 @@ int main(int, char** argv)
             track.setCurveType(type);
             const Report r = checkTrack(name + " " + std::to_string(static_cast<int>(type)), track, type == CurveType::Linear ? 0.5f : 0.0f);
             std::printf("%-14s curve %d: %d tunnels, ground of all islands rebuilt in %.1f ms\n", name.c_str(), static_cast<int>(type), r.tunnels, r.milliseconds);
+            CHECK(r.rocksInRoom == 0);
             if (type == CurveType::BSpline)
                 tunnels[name] = r.tunnels;
         }

@@ -71,11 +71,13 @@ struct TunnelShape {
     float crown() const { return springing + halfWidth; }
     float wallTop(float x) const { return parapet - rake * std::max(std::abs(x) - shoulder, 0.0f); }
 };
+// The ground around a portal, above the rails there: x across, z in front of the portal or, below 0, behind it.
+using GroundAround = std::function<float(float x, float z)>;
 // How far the rock face must reach to one side (-1 or 1) to disappear in the ground in front of it.
-float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side);
-// A rough rock face around the opening. Stands in the plane z = 0, faces +Z and continues
-// into the ground. roll turns the opening, but not the face, for a track that leans.
-MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed);
+float portalReach(const TunnelShape& shape, const GroundAround& ground, float side);
+// A rough rock face around the opening. Stands in the plane z = 0, faces +Z, continues into the ground
+// and grows out of the hill behind it. roll turns the opening, but not the face, for a track that leans.
+MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& ground, unsigned seed);
 // A pair of whale ribs over the track. The section is one of those that tunnelLining() takes.
 struct RibSpot {
     glm::mat4 section{1.0f};

@@ -476,18 +476,11 @@ float Earthworks::height(const glm::vec2& p) const
     return std::min(l.raised, l.cut);
 }
 
-float Earthworks::groundBefore(const Portal& at, float x) const
+float Earthworks::groundAround(const Portal& at, float x, float z) const
 {
-    const glm::vec2 p = planar(at.position) + x * at.right;
-    const Levels l = levelsAt(p, zone(p + 0.01f * at.out));
-    return (std::min(l.raised, l.cut) - at.position.y) / at.stretch;
-}
-
-float Earthworks::groundBehind(const Portal& at, float x) const
-{
-    const glm::vec2 p = planar(at.position) + x * at.right;
-    const Levels l = levelsAt(p, zone(p - 0.01f * at.out));
-    return (std::min(l.raised, l.cut) - at.position.y) / at.stretch;
+    // Not on the line itself, where the ground jumps.
+    const float off = z < 0.0f ? std::min(z, -0.01f) : std::max(z, 0.01f);
+    return (height(planar(at.position) + x * at.right + off * at.out) - at.position.y) / at.stretch;
 }
 
 bool Earthworks::leavesRoom(const glm::vec2& p, float size, float top) const
@@ -501,7 +494,7 @@ bool Earthworks::leavesRoom(const glm::vec2& p, float size, float top) const
     for (size_t i = 0; i < 2 * m_tunnels.size(); ++i) {
         const glm::vec2 d = p - planar(portal(i).position);
         const float out = glm::dot(d, portal(i).out);
-        if (std::abs(glm::dot(d, portal(i).right)) < kFaceHalf && out > -2.5f && out < 8.0f)
+        if (std::abs(glm::dot(d, portal(i).right)) < kFaceHalf && out > -7.0f && out < 8.0f)
             return false;
     }
     for (const Stretch& stretch : cellAt(p)) {

@@ -1,6 +1,7 @@
 #include "core/ModelKit.h"
 #include "core/Models.h"
 #include "core/Noise.h"
+#include "core/Rng.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -58,26 +59,27 @@ MeshData vertebra(float size)
 
 } // namespace
 
-float portalReach(const TunnelShape& shape, const std::function<float(float x)>& ground, float side)
+float portalReach(const TunnelShape& shape, const GroundAround& ground, float side)
 {
     constexpr float kStep = 0.5f;
     float x = shape.halfWidth + shape.ring + 0.4f;
-    while (x < shape.shoulder + (shape.parapet - shape.floor) / shape.rake && shape.wallTop(x) > ground(side * x) - 0.3f)
+    while (x < shape.shoulder + (shape.parapet - shape.floor) / shape.rake && shape.wallTop(x) > ground(side * x, 0.0f) - 0.3f)
         x += kStep;
     return x;
 }
 
-MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<float(float x)>& ground, unsigned seed)
+MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& ground, unsigned seed)
 {
     const glm::vec2 across(std::cos(roll), std::sin(roll)); // axes of the opening
     const glm::vec2 upward(-across.y, across.x);
     const auto leaning = [&](const glm::vec2& p) { return p.x * across + p.y * upward; };
     const float inner = shape.halfWidth - 0.12f; // covers the edge of the lining
     const float left = -portalReach(shape, ground, -1.0f), right = portalReach(shape, ground, 1.0f);
-    float lowest = shape.floor;
-    for (float x = left; x <= right; x += 0.5f)
-        lowest = std::min(lowest, ground(x));
-    lowest -= kBuried;
+    constexpr float kStep = 0.5f;
+    std::vector<float> before; // the ground along the foot of the rock face
+    for (float x = left; x <= right + kStep; x += kStep)
+        before.push_back(ground(x, 0.0f));
+    const float lowest = std::min(shape.floor, *std::min_element(before.begin(), before.end())) - kBuried;
 
     // The rim of the opening from the left foot over the top to the right one, and the way outwards from each point.
     constexpr int kSideSteps = 5, kArcSteps = 18;
@@ -92,22 +94,38 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
     for (int i = kSideSteps - 1; i >= 0; --i)
         rim.push_back({{inner, rim[static_cast<size_t>(i)].first.y}, {1.0f, 0.0f}});
 
-    // Rings of points around it, out to the top and the ends of the rock face.
-    const auto covered = [&](const glm::vec2& p) { return p.y < shape.wallTop(p.x) + 0.55f && p.x > left - 1.0f && p.x < right + 1.0f; };
+    // Rings of points around it, out to the top and the ends of the rock face. Its upper edge is broken: low over
+    // the track, where the view has to stay free, and with crags of all sizes on both sides.
     const auto noise = [&](const glm::vec2& p, float scale, unsigned which) { return valueNoise(glm::vec3(p * scale, 0.0f), seed + which); };
+    const auto crag = [&](float x) {
+        const auto place = static_cast<size_t>(glm::clamp((x - left) / kStep, 0.0f, static_cast<float>(before.size() - 1)));
+        const float aside = glm::smoothstep(3.0f, 8.0f, std::abs(x)) * glm::smoothstep(0.5f, 5.0f, shape.wallTop(x) - before[place]);
+        return std::max((0.35f + 0.65f * aside) * (0.7f + 0.9f * noise({x, 0.0f}, 0.31f, 5) + 0.6f * noise({x, 0.0f}, 0.9f, 6)), 0.0f);
+    };
+    const auto covered = [&](const glm::vec2& p) {
+        return p.y < shape.wallTop(p.x) + 0.55f + crag(p.x) && p.x > left - 1.0f && p.x < right + 1.0f;
+    };
     struct Ring {
         float part;  // of the way from the rim to the border
         float depth; // of the front, before the noise
         bool front;
     };
     constexpr float kBack = -0.9f;
-    const std::array<Ring, 9> rings = {{{0.0f, kBack, false}, {0.0f, 0.75f, true}, {0.10f, 1.35f, true}, {0.27f, 1.25f, true}, {0.46f, 1.0f, true},
-                                        {0.68f, 0.9f, true}, {0.88f, 0.75f, true}, {1.0f, 0.45f, true}, {1.0f, kBack, false}}};
-    std::vector<std::vector<glm::vec3>> grid(rings.size() + 1);
+    const std::array<Ring, 8> rings = {{{0.0f, kBack, false}, {0.0f, 0.75f, true}, {0.10f, 1.35f, true}, {0.27f, 1.25f, true}, {0.46f, 1.0f, true},
+                                        {0.68f, 0.9f, true}, {0.88f, 0.75f, true}, {1.0f, 0.45f, true}}};
+    // From its edge the rock runs back over the hill and sinks into it, here sooner and there later.
+    struct Row {
+        float back; // share of the way
+        float rise; // above the ground, as a share of the height of the edge
+    };
+    const std::array<Row, 3> rows = {{{0.3f, 0.8f}, {0.7f, 0.35f}, {1.0f, 0.0f}}};
+    // Not where another part of the track cuts through the hill.
+    const auto isWhole = [&](float x, float hill) { return hill > shape.wallTop(x) - 1.0f; };
+    std::vector<std::vector<glm::vec3>> grid(rings.size() + rows.size());
     for (const auto& [local, direction] : rim) {
         const glm::vec2 from = leaning(local), way = leaning(direction);
         float near = 0.0f, far = 60.0f;
-        for (int i = 0; i < 24; ++i) {
+        for (int i = 0; i < 16; ++i) {
             const float middle = 0.5f * (near + far);
             (covered(from + middle * way) ? near : far) = middle;
         }
@@ -125,7 +143,17 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
             }
             grid[r].push_back({p, std::max(depth, kBack + 0.2f * (ring.front ? 1.0f : 0.0f))});
         }
-        grid[rings.size()].push_back({from + std::max(near - 2.0f, 0.3f) * way, kBack}); // closes the back of the lip
+        const glm::vec3 edge = grid[rings.size() - 1].back();
+        const float height = std::max(edge.y - ground(edge.x, -0.1f), 0.3f);
+        const float length = std::max(3.8f + 1.8f * noise(edge, 0.3f, 7) + 2.2f * noise(edge, 0.9f, 8), 1.2f);
+        for (size_t r = 0; r < rows.size(); ++r) {
+            const glm::vec2 sample = glm::vec2(edge) + 5.0f * static_cast<float>(r + 1);
+            const float x = edge.x + 0.6f * noise(sample, 0.8f, 9), z = -length * rows[r].back;
+            const float hill = ground(x, z);
+            const float rise = r + 1 < rows.size() && isWhole(x, hill) ? rows[r].rise * height + 0.3f * noise(sample, 0.9f, 10) : -1.0f;
+            // Where the edge is under the ground, all of it is.
+            grid[rings.size() + r].push_back({x, std::min(hill + rise, edge.y - 1.5f * z), z});
+        }
     }
 
     MeshData mesh;
@@ -143,6 +171,20 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const std::function<
     addPolygon(mesh, {{sill[0].x, lowest, 0.6f}, {sill[1].x, lowest, 0.6f}, {sill[1], 0.6f}, {sill[0], 0.6f}}, kDarkStone);
     addPolygon(mesh, {{sill[0], 0.6f}, {sill[1], 0.6f}, {sill[1], kBack}, {sill[0], kBack}}, kDarkStone);
     creaseNormals(mesh, 22.0f);
+
+    // Loose stones, where the hill is flat enough for them. They are made only once, because a portal is built
+    // again for every step in which a control point is dragged.
+    static const std::array<MeshData, 4> stones = {rock({1.0f, 0.35f, 1}), rock({1.0f, 0.35f, 2}), rock({1.0f, 0.35f, 3}), rock({1.0f, 0.35f, 4})};
+    constexpr int kTries = 14;
+    Rng rng(seed);
+    for (int i = 0; i < kTries; ++i) {
+        const float size = rng.range(0.5f, 1.5f), x = rng.range(-13.0f, 13.0f), z = rng.range(-9.0f, -3.0f);
+        const float turn = rng.range(0.0f, 360.0f);
+        const float y = ground(x, z);
+        const glm::vec2 slope(ground(x + 1.0f, z) - y, ground(x, z - 1.0f) - y);
+        if (glm::length(slope) < 0.5f && isWhole(x, y))
+            mesh.append(stones[static_cast<size_t>(i) % stones.size()], glm::scale(place({x, y + 0.2f * size, z}, {0.0f, turn, 0.0f}), glm::vec3(size)));
+    }
     return mesh;
 }
 

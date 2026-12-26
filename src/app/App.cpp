@@ -496,7 +496,7 @@ void App::run()
 }
 
 // The same scene and camera path once with all performance tricks, once without each of them and
-// once without any.
+// once without any. Then with all tricks at each quality level.
 void App::runBenchmark()
 {
     glfwSwapInterval(0);
@@ -506,6 +506,7 @@ void App::runBenchmark()
     const std::vector<PerformanceTrick> tricks = performanceTricks(s.sceneRenderer, s.water.settings, m_view);
     const int trickCount = static_cast<int>(tricks.size());
     const int runCount = trickCount + 3; // the last one repeats the first, to show the noise
+    const std::vector<Quality> others = {Quality::Medium, Quality::Low}; // all runs before are at High
 
     // Draws a run and measures all but its first frames. False when the user closes the window.
     const auto measure = [&](benchmark::Run& run) {
@@ -552,7 +553,7 @@ void App::runBenchmark()
         benchmark::Run trial{"", 30};
         if (!measure(trial))
             return;
-        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount);
+        frames = benchmark::framesPerRun(trial.frameMilliseconds, runCount + static_cast<int>(others.size()));
     }
     std::vector<benchmark::Run> runs;
     for (int i = 0; i < runCount; ++i) {
@@ -573,13 +574,24 @@ void App::runBenchmark()
             return;
         runs.push_back(run);
     }
+    for (const PerformanceTrick& trick : tricks)
+        *trick.on = true;
+    std::vector<benchmark::LevelRun> levels = {{Quality::High, runs.back()}};
+    for (const Quality level : others) {
+        m_quality = level;
+        std::fprintf(stderr, "Quality %s, %d frames\n", qualityName(level), frames);
+        benchmark::Run run{qualityName(level), frames};
+        if (!measure(run))
+            return;
+        levels.push_back({level, run});
+    }
 
     benchmark::Machine machine;
     const auto text = [](GLenum name) { return std::string(reinterpret_cast<const char*>(glGetString(name))); };
     machine.gpu = text(GL_RENDERER);
     machine.driver = text(GL_VERSION);
     glfwGetFramebufferSize(m_window, &machine.width, &machine.height);
-    const std::string report = benchmark::report(machine, runs);
+    const std::string report = benchmark::report(machine, runs) + benchmark::levelReport(machine, levels);
     std::fputs(report.c_str(), stdout);
     std::ofstream file(m_options.benchmarkPath);
     file << report;

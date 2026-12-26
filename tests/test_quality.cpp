@@ -1,4 +1,5 @@
 // The quality levels, the size of the picture on a slow machine, and the choice at the first start.
+#include "app/Benchmark.h"
 #include "check.h"
 #include "render/Quality.h"
 
@@ -201,6 +202,27 @@ void testTrial()
     }
 }
 
+void testLevelReport()
+{
+    const auto runs = [](double high, double medium, double low) {
+        std::vector<benchmark::LevelRun> levels;
+        for (const auto& [level, milliseconds] : {std::make_pair(Quality::High, high), std::make_pair(Quality::Medium, medium), std::make_pair(Quality::Low, low)}) {
+            benchmark::Run run{qualityName(level), 100};
+            run.frameMilliseconds = milliseconds;
+            levels.push_back({level, run});
+        }
+        return levels;
+    };
+    const benchmark::Machine machine{"Some GPU", "4.1", 1920, 1080};
+    const auto says = [&](const std::vector<benchmark::LevelRun>& levels, const char* words) {
+        return benchmark::levelReport(machine, levels).find(words) != std::string::npos;
+    };
+    CHECK(says(runs(8.0, 5.0, 2.0), "machine is High."));
+    CHECK(says(runs(20.0, 16.6, 5.0), "machine is Medium.") && says(runs(20.0, 16.68, 5.0), "machine is Medium."));
+    CHECK(says(runs(40.0, 25.0, 10.0), "machine is Low.") && says(runs(40.0, 25.0, 10.0), "1280 x 720"));
+    CHECK(says(runs(100.0, 50.0, 25.0), "No quality level") && says(runs(100.0, 50.0, 25.0), "is Low with 40.0."));
+}
+
 } // namespace
 
 int main()
@@ -209,5 +231,6 @@ int main()
     testPictureSize();
     testDynamicResolution();
     testTrial();
+    testLevelReport();
     return 0;
 }

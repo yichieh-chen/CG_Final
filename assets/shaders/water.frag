@@ -339,7 +339,7 @@ void main()
         crest = max(crest, swellCrest(swell, travel, pixel));
         // The foam of the big wave replaces the patches around it until it has almost dissolved.
         crest *= 1.0 - smoothstep(0.0, 0.25, uWallShare.y) * smoothstep(0.0, 0.05, wall.level);
-        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat));
+        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat, pixel.away, pixel.along, pixel.across));
         if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
             float sunBehind = smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
             color = wallFront(color, wall, sunBehind);

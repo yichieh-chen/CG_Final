@@ -1297,13 +1297,16 @@ void App::drawOverlay()
     const glm::vec2 size = windowSize();
     const PassView camera = m_camera.view(size.x / size.y);
     const WorldViewSettings view = editView(camera, size.y);
+    const float covered = m_tour->running() ? 0.0f : panelShare() * size.x;
     if (m_camera.mode == CameraMode::TopDown) {
         if (!s.sketch.hidesTrack())
             s.overlay.drawTop(s.world, camera, size, view, s.worldRenderer.sampleMarks(), s.sketch.pointsShown());
         if (s.sketch.active())
-            s.sketch.draw(camera, size, m_tour->running() ? 0.0f : panelShare() * size.x, !m_tour->running());
+            s.sketch.draw(camera, size, covered, !m_tour->running());
     } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
+    if (!m_tour->running())
+        s.sketch.drawMessage(camera, size, covered, s.world.time);
     TrackOverlay::drawDeviations(s.world.track, camera, size, s.worldRenderer.sampleMarks());
     if (m_tour->running() && !s.showcase.settings.compareLevels)
         return; // the tour has words of its own

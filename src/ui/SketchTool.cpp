@@ -173,12 +173,15 @@ void veil(const Canvas& c, float amount)
     }
 }
 
-// A line of words on a plate at the lower edge.
-void plate(const Canvas& c, float middle, float bottom, float size, ImU32 frame, const char* words, float time)
+// A line of words on a plate at the lower edge, beside what is covered.
+void plate(const Canvas& c, float covered, ImU32 frame, const char* words, float time)
 {
-    const float pad = 24.0f * c.u, line = 3.5f * c.u, h = 2.3f * size;
-    const float w = c.keyLineWidth(words, size) + 2.0f * pad;
-    const float x = middle - 0.5f * w, y = bottom - h;
+    const float pad = 24.0f * c.u, line = 3.5f * c.u;
+    const float room = c.width - covered - 2.0f * pad - 32.0f * c.u;
+    const float usual = 30.0f * c.u;
+    const float size = usual * std::min(room / c.keyLineWidth(words, usual), 1.0f);
+    const float w = c.keyLineWidth(words, size) + 2.0f * pad, h = 2.3f * size;
+    const float x = 0.5f * (covered + c.width - w), y = c.height - 30.0f * c.u - h;
     c.slab(x - 5.0f * c.u, y - 5.0f * c.u, w + 10.0f * c.u, h + 10.0f * c.u, kInk);
     c.slab(x, y, w, h, frame);
     c.slab(x + line, y + line, w - 2.0f * line, h - 2.0f * line, IM_COL32(58, 32, 76, 255));
@@ -198,12 +201,17 @@ void SketchTool::start(const World& world)
     if (!m_map)
         m_map = mapOf(world);
     cancel();
-    m_message.clear();
     m_phase = Phase::Waiting;
     m_now = m_since = world.time;
 }
 
 void SketchTool::cancel()
+{
+    stop();
+    m_message.clear();
+}
+
+void SketchTool::stop()
 {
     m_phase = Phase::Off;
     m_finished = false;
@@ -218,7 +226,7 @@ bool SketchTool::update(World& world, const Ray& ray, bool down)
     m_now = world.time;
     if (flowing()) {
         if (age() >= kFlow + kPop) {
-            cancel();
+            stop();
             m_finished = true;
         }
         return false;
@@ -273,7 +281,7 @@ bool SketchTool::finish(World& world)
         line.push_back(p.place);
     const sketch::Result result = sketch::trackAlong(line, *m_map);
     m_message = result.message;
-    m_since = m_now;
+    m_since = m_messageAt = m_now;
     if (result.points.empty()) {
         m_refused = std::move(m_ink);
         m_refusedAt = m_now;
@@ -401,8 +409,12 @@ void SketchTool::draw(const PassView& view, const glm::vec2& size, float covered
         const ImVec2 pen = onScreen(c, m_pen);
         c.list->AddCircleFilled(pen, 1.45f * thick, kInk, 24);
         c.list->AddCircleFilled(pen, 0.75f * thick, near ? kGold : kOrange, 20);
-        if (near && words)
-            c.text(start.x, start.y - ring - 44.0f * c.u, 30.0f * c.u, kGold, "LET GO!", Canvas::Align::Center);
+        if (near && words) {
+            constexpr const char* kLetGo = "LET GO!";
+            const float letters = 30.0f * c.u, half = 0.5f * c.measure(kLetGo, letters).x + 12.0f * c.u;
+            const float above = start.y - ring - 1.5f * letters;
+            c.text(glm::clamp(start.x, covered + half, size.x - half), above > 0.0f ? above : start.y + ring + 0.3f * letters, letters, kGold, kLetGo, Canvas::Align::Center);
+        }
     }
     if (flowing() && age() < kFlow) {
         // The first points leave first. The brush gets thinner until it is the line of the plan.
@@ -419,13 +431,18 @@ void SketchTool::draw(const PassView& view, const glm::vec2& size, float covered
         }
         brush(c, line, radii, true, {kPaper, kInk, 2.6f * c.u * (1.0f - smooth(1.4f * t)), smooth(1.6f * t - 0.6f), std::max(1.0f - 3.0f * t, 0.0f)});
     }
-    if (!words)
-        return;
-    const float middle = 0.5f * (covered + size.x);
-    const bool note = !m_message.empty();
-    if (note || !flowing()) {
-        const std::string line = note ? capitals(m_message) : "[DRAG] DRAW A LOOP   [ESC] CANCEL";
-        const float room = (size.x - covered - 80.0f * c.u) / c.keyLineWidth(line.c_str(), 30.0f * c.u);
-        plate(c, middle, size.y - 30.0f * c.u, 30.0f * c.u * std::min(room, 1.0f), note ? kOrange : kGold, line.c_str(), m_phase == Phase::Waiting ? age() : 0.0f);
-    }
+    if (words && !flowing() && !showsMessage(m_now))
+        plate(c, covered, kGold, "[DRAG] DRAW A LOOP   [ESC] CANCEL", m_phase == Phase::Waiting ? age() : 0.0f);
+}
+
+bool SketchTool::showsMessage(float time) const
+{
+    constexpr float kLong = 5.0f;
+    return !m_message.empty() && time >= m_messageAt && time < m_messageAt + kLong;
+}
+
+void SketchTool::drawMessage(const PassView& view, const glm::vec2& size, float covered, float time) const
+{
+    if (showsMessage(time))
+        plate(Canvas(view, size.x, size.y), covered, kOrange, capitals(m_message).c_str(), 0.0f);
 }

@@ -27,6 +27,8 @@ public:
 
     // Over the top view. covered: so many pixels at the left are hidden by a panel. words: says what to do.
     void draw(const PassView& view, const glm::vec2& size, float covered, bool words) const;
+    // Over every view: the message, for the first seconds. time: of the world.
+    void drawMessage(const PassView& view, const glm::vec2& size, float covered, float time) const;
     // The line on the map stands for the track. Afterwards the control points come up: 0..1.
     bool hidesTrack() const;
     float pointsShown() const;
@@ -41,11 +43,13 @@ private:
     };
     using Ink = std::vector<InkPoint>;
 
+    void stop();
     void addPoint(float time);
     void previewClosing();
     bool finish(World& world);
     void prepareFlow(const Track& track);
     float age() const { return m_now - m_since; } // of the phase
+    bool showsMessage(float time) const;
 
     Phase m_phase = Phase::Off;
     bool m_finished = false;
@@ -62,4 +66,5 @@ private:
     Ink m_refused;            // fades away
     float m_refusedAt = 0.0f;
     std::string m_message;
+    float m_messageAt = 0.0f;
 };

@@ -32,6 +32,8 @@ constexpr float kHardClearance = 1.5f; // kept even before the smooth push has c
 
 void Camera::rotate(const glm::vec2& pixels)
 {
+    if (pixels == glm::vec2(0.0f)) // the button is down, but the mouse rests
+        return;
     m_glide.reset();
     const glm::vec2 angle = pixels * kRadiansPerPixel;
     if (mode == CameraMode::Orbit) {

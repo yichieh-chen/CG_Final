@@ -262,6 +262,17 @@ void testPictures(World world, const std::vector<DrawnShape>& shapes)
         };
         tool.start(world);
         CHECK(picture(true) > picture(false));
+        const auto messageShown = [&](float time) {
+            ImGui::NewFrame();
+            tool.drawMessage(view, size, covered, time);
+            const ImDrawList& list = *ImGui::GetBackgroundDrawList();
+            for (const ImDrawVert& v : list.VtxBuffer)
+                CHECK(v.pos.x > covered && v.pos.x < size.x && v.pos.y > 0.5f * size.y && v.pos.y < size.y);
+            const bool shown = list.VtxBuffer.Size > 0;
+            ImGui::EndFrame();
+            return shown;
+        };
+        CHECK(!messageShown(world.time));
         for (const char* name : {"short line", "dot", "scribble", "circle"}) {
             const sketch::Line& line = lineOf(shapes, name);
             tool.start(world);
@@ -271,6 +282,7 @@ void testPictures(World world, const std::vector<DrawnShape>& shapes)
             }
             picture(true);
             tool.update(world, rayDown(line.back()), false);
+            CHECK(messageShown(world.time) == !tool.message().empty() && !messageShown(world.time + 10.0f));
             for (int i = 0; i < 60 && tool.active(); i += 7) {
                 picture(true);
                 world.time += 7.0f * kDt;

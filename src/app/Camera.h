@@ -4,6 +4,7 @@
 #include "render/RenderTypes.h"
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 enum class CameraMode { Orbit, TopDown, Ride };
@@ -45,15 +46,25 @@ public:
     // Of the current mode.
     CameraPose pose() const;
     void setPose(const CameraPose& pose);
+    // The orbit view moves there by itself. Every other order to the camera ends that.
+    void glideTo(const CameraPose& goal, float seconds);
 
     // Height of the ground at a point (x, z), hills and buildings included. The orbit view stays above it.
     using GroundFn = std::function<float(float, float)>;
     void setGround(GroundFn ground) { m_ground = std::move(ground); }
-    void update(float dt); // moves the orbit view smoothly over obstacles
+    void update(float dt); // moves the orbit view smoothly over obstacles, and glides
 
     PassView view(float aspect) const; // width / height
 
 private:
+    struct Glide {
+        CameraPose from;
+        CameraPose to;
+        float seconds = 0.0f;
+        float time = 0.0f;
+    };
+
+    void place(const CameraPose& pose); // the orbit view
     void constrainOrbit();
     glm::vec3 orbitOffset() const; // unit vector from the target to the eye
     glm::vec3 orbitEye() const;    // before the push
@@ -65,6 +76,7 @@ private:
     float m_yaw = -0.33f; // radians
     float m_pitch = 0.25f;
     float m_distance = 192.0f;
+    std::optional<Glide> m_glide;
     GroundFn m_ground;
     float m_lift = 0.0f; // how far the ground pushes the eye up
 

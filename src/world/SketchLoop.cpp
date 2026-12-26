@@ -429,7 +429,7 @@ Line silhouette(const Line& line)
         }
     }
     // Always along the first free side, seen from where it came from.
-    constexpr std::array<glm::ivec2, 8> kAround{{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}};
+    const std::array<glm::ivec2, 8> kAround{{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}};
     const auto first = static_cast<int>(std::find(cells.begin(), cells.end(), static_cast<char>(Ink)) - cells.begin());
     const glm::ivec2 start(first % size.x, first / size.x);
     Line result;

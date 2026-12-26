@@ -216,6 +216,7 @@ Stop gravity()
 // The hand draws a heart around the main island, seen from above.
 constexpr float kPenDown = 0.6f;
 constexpr float kPenUp = 4.0f;
+constexpr float kTrackDone = 5.1f; // the control points have come up and were seen
 
 glm::vec3 heart(float share)
 {
@@ -225,20 +226,13 @@ glm::vec3 heart(float share)
     return {6.2f * x, 0.0f, -6.2f * y - 24.0f};
 }
 
+// A real hand shakes a little. The tool has to cope with that.
 glm::vec3 penAt(float seconds)
 {
-    return heart(0.985f * smooth(kPenDown, kPenUp, seconds));
-}
-
-std::vector<ControlPoint> heartTrack()
-{
-    constexpr int kPoints = 20;
-    std::vector<ControlPoint> points;
-    for (int i = 0; i < kPoints; ++i) {
-        const float share = static_cast<float>(i) / static_cast<float>(kPoints);
-        points.push_back({heart(share) + glm::vec3(0.0f, 18.0f + 7.0f * std::sin(4.0f * glm::pi<float>() * share), 0.0f)});
-    }
-    return points;
+    const float shaking = smooth(kPenDown, kPenDown + 0.4f, seconds) * (1.0f - smooth(kPenUp - 0.2f, kPenUp, seconds));
+    const glm::vec3 off(1.8f * std::sin(11.0f * seconds) + 0.9f * std::sin(31.0f * seconds), 0.0f,
+                        1.6f * std::sin(13.0f * seconds + 2.0f) + 0.9f * std::sin(37.0f * seconds));
+    return heart(0.985f * smooth(kPenDown, kPenUp, seconds)) + shaking * off;
 }
 
 Stop drawnTrack()
@@ -248,25 +242,22 @@ Stop drawnTrack()
     stop.trainAt = 0.0f;
     stop.shots = {
         {0.0f, View::Top, {{0.0f, {0.0f, 0.0f, 22.0f}, 0.0f, 0.0f, 148.0f}}},
-        {4.9f, View::World, {{4.9f, {0.0f, 0.0f, 10.0f}, 0.0f, 64.0f, 200.0f}, {8.5f, {4.0f, 6.0f, 12.0f}, -14.0f, 38.0f, 158.0f}}},
+        {kTrackDone, View::World, {{kTrackDone, {0.0f, 0.0f, 10.0f}, 0.0f, 64.0f, 200.0f}, {8.5f, {4.0f, 6.0f, 12.0f}, -14.0f, 38.0f, 158.0f}}},
     };
     stop.cues = {
-        {0.0f, "DRAW A LINE", Tone::Plain, [](Targets& t) { t.sketch.start(); }},
-        {kPenUp, "A TRACK!", Tone::On},
+        {0.0f, "DRAW A LINE", Tone::Plain, [](Targets& t) { t.sketch.start(t.world); }},
+        {kPenUp, "A TRACK!", Tone::On, [](Targets& t) { t.view.controlPoints = true; }},
+        {kTrackDone, "", Tone::On, [](Targets& t) { t.view.controlPoints = false; }},
     };
     stop.animate = [](Targets& t, float seconds) {
         if (!t.sketch.active())
             return;
         const glm::vec3 pen = penAt(seconds);
         t.sketch.update(t.world, {{pen.x, 200.0f, pen.z}, {0.0f, -1.0f, 0.0f}}, seconds > kPenDown && seconds < kPenUp);
-        if (t.sketch.active() && seconds > kPenUp + 0.1f) { // it did not take the line: show what should have come out
-            t.sketch.cancel();
-            t.world.track.setPoints(heartTrack());
-        }
     };
     stop.marks = [](const Targets&, float seconds) {
         Marks marks;
-        if (seconds < 4.9f)
+        if (seconds < kTrackDone)
             marks.hand = Hand{penAt(seconds), seconds > kPenDown && seconds < kPenUp};
         return marks;
     };

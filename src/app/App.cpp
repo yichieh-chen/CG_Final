@@ -618,6 +618,7 @@ void App::setPlaying(bool playing)
     m_playing = playing;
     m_pending = {};
     m_dashing = m_dragging = false;
+    m_scene->sketch.cancel();
     m_crosshair.center();
     GameContext context = gameContext();
     if (playing) {
@@ -690,7 +691,9 @@ void App::handleEditKeys()
     if (pressed(ImGuiKey_F))
         frameTrack();
 
-    if (m_dragging) // one edit at a time
+    if (pressed(ImGuiKey_K) || (m_scene->sketch.active() && pressed(ImGuiKey_Escape)))
+        toggleSketch();
+    if (m_dragging || m_scene->sketch.active()) // one edit at a time
         return;
     Track& track = m_scene->world.track;
     TrackHistory& history = m_scene->history;
@@ -731,6 +734,50 @@ void App::frameTrack()
         hi = glm::max(hi, glm::vec2(point.position.x, point.position.z));
     }
     m_camera.frameTop(lo, hi, size.x / size.y, panelShare());
+}
+
+// Without a new track everything looks as before.
+void App::toggleSketch()
+{
+    SketchTool& sketch = m_scene->sketch;
+    if (sketch.active()) {
+        const bool drawn = sketch.flowing();
+        sketch.cancel();
+        if (drawn)
+            lookAtNewTrack();
+        else
+            m_camera = m_beforeSketch;
+        return;
+    }
+    constexpr glm::vec2 kMap(190.0f, 150.0f); // half of what is shown: the islands and room around them
+    const glm::vec2 size = windowSize();
+    m_beforeSketch = m_camera;
+    m_camera.mode = CameraMode::TopDown;
+    m_camera.frameTop(-kMap, kMap, size.x / size.y, panelShare());
+    m_dragging = false;
+    sketch.start(m_scene->world);
+}
+
+// The top view tilts into a view from the side that shows the whole track.
+void App::lookAtNewTrack()
+{
+    constexpr float kYaw = -0.22f, kPitch = 0.62f, kSteep = 1.5f;
+    const CameraPose top = m_camera.pose();
+    const Track& track = m_scene->world.track;
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (float s = 0.0f; s < track.length(); s += 4.0f) {
+        lo = glm::min(lo, track.frameAt(s).position);
+        hi = glm::max(hi, track.frameAt(s).position);
+    }
+    const glm::vec2 size = windowSize();
+    const glm::vec3 half = 0.5f * (hi - lo);
+    const float wide = half.x * std::cos(kYaw) - half.z * std::sin(kYaw), deep = half.z * std::cos(kYaw) - half.x * std::sin(kYaw);
+    const float across = wide / (kTanHalfFov * size.x / size.y * (1.0f - panelShare()));
+    const float upwards = (deep * std::sin(kPitch) + half.y) / kTanHalfFov;
+    lookAt(0.5f * (lo + hi), kYaw, kPitch, 1.05f * std::max(across, upwards) + 0.7f * deep * std::cos(kPitch));
+    const CameraPose goal = m_camera.pose();
+    m_camera.setOrbit(top.target, 0.0f, kSteep, top.distance / kTanHalfFov);
+    m_camera.glideTo(goal, 1.6f);
 }
 
 void App::lookAt(const glm::vec3& target, float yaw, float pitch, float distance)
@@ -783,6 +830,8 @@ void App::handleInput()
     if (!io.WantCaptureMouse && (!touring || m_tour->held())) {
         const glm::vec2 delta(io.MouseDelta.x, io.MouseDelta.y);
         const glm::vec2 size = windowSize();
+        if (!touring && m_scene->sketch.active() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            toggleSketch();
         const bool top = !m_playing && m_camera.mode == CameraMode::TopDown; // cannot turn, so both buttons move it
         if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !top)
             m_camera.rotate(delta);
@@ -861,11 +910,16 @@ void App::updateEditing(const Ray& ray)
     }
     if (!m_dragging && !ImGui::IsAnyItemActive())
         m_scene->history.commit(track);
-    if (m_scene->sketch.active()) {
-        if (m_camera.mode != CameraMode::TopDown)
-            m_scene->sketch.cancel();
-        else if (m_scene->sketch.update(m_scene->world, ray, down && !ImGui::GetIO().WantCaptureMouse))
+    SketchTool& sketch = m_scene->sketch;
+    if (sketch.active()) {
+        if (m_camera.mode != CameraMode::TopDown) {
+            sketch.cancel();
+        } else if (sketch.update(m_scene->world, ray, down && !ImGui::GetIO().WantCaptureMouse)) {
             selected = -1;
+            m_scene->audio.play(Sound::Whistle);
+        }
+        if (sketch.takeFinished())
+            lookAtNewTrack();
         m_view.hoveredPoint = -1;
         return;
     }
@@ -1227,6 +1281,8 @@ void App::drawUi()
             lookAtShowcase();
         if (targets.lookAtDeviation)
             lookAtDeviation();
+        if (targets.toggleSketch)
+            toggleSketch();
         if (targets.startTour)
             m_tourWanted = 0;
     }
@@ -1242,9 +1298,10 @@ void App::drawOverlay()
     const PassView camera = m_camera.view(size.x / size.y);
     const WorldViewSettings view = editView(camera, size.y);
     if (m_camera.mode == CameraMode::TopDown) {
-        s.overlay.drawTop(s.world, camera, size, view, s.worldRenderer.sampleMarks());
+        if (!s.sketch.hidesTrack())
+            s.overlay.drawTop(s.world, camera, size, view, s.worldRenderer.sampleMarks(), s.sketch.pointsShown());
         if (s.sketch.active())
-            s.sketch.draw(camera, size);
+            s.sketch.draw(camera, size, m_tour->running() ? 0.0f : panelShare() * size.x, !m_tour->running());
     } else if (view.controlPoints)
         s.overlay.drawLabels(s.world, camera, size, view);
     TrackOverlay::drawDeviations(s.world.track, camera, size, s.worldRenderer.sampleMarks());

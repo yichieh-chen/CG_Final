@@ -32,6 +32,7 @@ constexpr float kHardClearance = 1.5f; // kept even before the smooth push has c
 
 void Camera::rotate(const glm::vec2& pixels)
 {
+    m_glide.reset();
     const glm::vec2 angle = pixels * kRadiansPerPixel;
     if (mode == CameraMode::Orbit) {
         m_yaw -= angle.x;
@@ -60,6 +61,7 @@ void Camera::pan(const glm::vec2& pixels, float viewportHeight)
 void Camera::zoom(float steps, const glm::vec2& cursor)
 {
     const float factor = std::pow(kZoomPerStep, steps);
+    m_glide.reset();
     if (mode == CameraMode::Orbit) {
         m_distance = std::clamp(m_distance * factor, kMinDistance, kMaxDistance);
         constrainOrbit();
@@ -81,10 +83,22 @@ void Camera::frameTop(const glm::vec2& lo, const glm::vec2& hi, float aspect, fl
 
 void Camera::setOrbit(const glm::vec3& target, float yaw, float pitch, float distance)
 {
-    m_yaw = yaw;
-    m_pitch = pitch;
-    m_distance = std::clamp(distance, kMinDistance, kMaxDistance);
-    setTarget(target);
+    m_glide.reset();
+    place({target, yaw, pitch, distance});
+}
+
+void Camera::place(const CameraPose& pose)
+{
+    m_target = glm::clamp(pose.target, glm::vec3(-kPanLimit, 0.0f, -kPanLimit), glm::vec3(kPanLimit, 120.0f, kPanLimit));
+    m_yaw = pose.yaw;
+    m_pitch = pose.pitch;
+    m_distance = std::clamp(pose.distance, kMinDistance, kMaxDistance);
+    constrainOrbit();
+}
+
+void Camera::glideTo(const CameraPose& goal, float seconds)
+{
+    m_glide = Glide{{m_target, m_yaw, m_pitch, m_distance}, goal, seconds, 0.0f};
 }
 
 void Camera::resetOrbit()
@@ -95,8 +109,8 @@ void Camera::resetOrbit()
 
 void Camera::setTarget(const glm::vec3& target)
 {
-    m_target = glm::clamp(target, glm::vec3(-kPanLimit, 0.0f, -kPanLimit), glm::vec3(kPanLimit, 120.0f, kPanLimit));
-    constrainOrbit();
+    m_glide.reset();
+    place({target, m_yaw, m_pitch, m_distance});
 }
 
 CameraPose Camera::pose() const
@@ -164,6 +178,15 @@ float Camera::neededLift() const
 
 void Camera::update(float dt)
 {
+    if (mode != CameraMode::Orbit)
+        m_glide.reset();
+    if (m_glide) {
+        m_glide->time += dt;
+        const float x = glm::smoothstep(0.0f, m_glide->seconds, m_glide->time);
+        place(m_glide->from + (m_glide->to - m_glide->from) * x);
+        if (x >= 1.0f)
+            m_glide.reset();
+    }
     if (mode == CameraMode::Orbit)
         m_lift += (neededLift() - m_lift) * (1.0f - std::exp(-kLiftRate * dt));
 }

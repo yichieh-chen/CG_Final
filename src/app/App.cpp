@@ -972,7 +972,7 @@ void App::updateBoats(float dt)
 {
     Scene& s = *m_scene;
     s.world.boats.update(s.world, [&s](const glm::vec2& p) { return s.terrain.height(p.x, p.y); },
-                         [&s](const glm::vec2& p) { return sineWaveHeight(s.water.settings, p, s.world.time); }, dt);
+                         [&s](const glm::vec2& p) { return sineWaveHeight(s.water.settings, p, s.world.time) + s.water.bigWaveHeight(p); }, dt);
 }
 
 void App::updatePlayMode(float dt)

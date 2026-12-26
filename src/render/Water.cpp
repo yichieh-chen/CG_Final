@@ -147,6 +147,10 @@ struct Water::Impl {
         float hump = 0.0f; // height that the damping has left in the simulation
         float age = 0.0f;
         float breaks = 0.0f; // at this age
+
+        float risen() const { return glm::smoothstep(0.0f, kWallRise, age); }
+        float stands() const { return risen() * (1.0f - glm::smoothstep(0.0f, kWallFall, age - breaks)); }
+        float drawnHeight() const { return glm::mix(risen() * hump, height, stands()); }
     };
 
     WaterSim ripples;
@@ -201,14 +205,12 @@ void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& setting
 
 void Water::Impl::setWall(const Shader& shader, bool shown) const
 {
-    const float broken = wall.age - wall.breaks;
-    const float risen = shown ? glm::smoothstep(0.0f, kWallRise, wall.age) : 0.0f;
-    const float stands = risen * (1.0f - glm::smoothstep(0.0f, kWallFall, broken));
-    const float foam = risen * (1.0f - glm::smoothstep(0.0f, kWallFoamFade, broken));
+    const float stands = shown ? wall.stands() : 0.0f;
+    const float foam = shown ? wall.risen() * (1.0f - glm::smoothstep(0.0f, kWallFoamFade, wall.age - wall.breaks)) : 0.0f;
     shader.set("uWallCrest", wall.crest);
     shader.set("uWallDirection", wall.direction);
     shader.set("uWallSize", glm::vec2(shown ? wall.width : 0.0f, WaterSim::kCrestHalfLength));
-    shader.set("uWallHeight", glm::vec2(glm::mix(risen * wall.hump, wall.height, stands), wall.hump));
+    shader.set("uWallHeight", glm::vec2(wall.drawnHeight(), wall.hump));
     shader.set("uWallLean", kWallLean * stands);
     shader.set("uWallShare", glm::vec2(stands, foam));
 }
@@ -295,9 +297,24 @@ void Water::addWavefront(const glm::vec2& point, const glm::vec2& direction, flo
         m_impl->wall = {hump, forward, width, kWallHeight * strength, strength, 0.0f, reach / WaterSim::kWaveSpeed};
 }
 
+float Water::bigWaveHeight(const glm::vec2& xz) const
+{
+    const Impl::Wall& wall = m_impl->wall;
+    if (wall.width == 0.0f || !settings.waveEquation)
+        return 0.0f;
+    const glm::vec2 from = xz - wall.crest;
+    const float stands = wall.stands();
+    // The crest has been thrown forwards: before it the water drops at once, and behind it slowly.
+    const float ahead = glm::dot(from, wall.direction) / wall.width - kWallLean * stands;
+    const float across = ahead * glm::mix(1.0f, ahead > 0.0f ? 4.0f : 0.55f, stands);
+    const float along = glm::dot(from, glm::vec2(-wall.direction.y, wall.direction.x)) / WaterSim::kCrestHalfLength;
+    return wall.drawnHeight() * std::exp(-across * across - along * along * along * along);
+}
+
 void Water::calm()
 {
     m_impl->ripples.calm();
+    m_impl->wall = Impl::Wall();
     whirlpool = Whirlpool();
 }
 
@@ -396,8 +413,9 @@ void Water::draw(const FrameContext& frame)
     shader.set("uPixelScale", frame.pixelScale());
     LightBeam::setUniforms(shader, frame);
     static constexpr std::array<const char*, 4> kWakeNames{{"uWakes[0]", "uWakes[1]", "uWakes[2]", "uWakes[3]"}};
-    shader.set("uWakeCount", static_cast<int>(frame.wakes.size()));
-    for (size_t i = 0; i < frame.wakes.size(); ++i)
+    const size_t wakes = std::min(frame.wakes.size(), kWakeNames.size());
+    shader.set("uWakeCount", static_cast<int>(wakes));
+    for (size_t i = 0; i < wakes; ++i)
         shader.set(kWakeNames[i], frame.wakes[i]);
     shader.set("uRefractiveIndex", std::max(settings.refractiveIndex, 1.0f));
     // The images exist only after prepare() has run with the setting on.

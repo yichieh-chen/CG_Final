@@ -43,7 +43,8 @@ float cruise(size_t index)
     return index % 2 == 0 ? kCruise : -kCruise;
 }
 
-// Where something afloat is: on the sea, and tilted like it. half = how far it reaches along Z and X.
+// Where something afloat is: on the sea, and tilted like it, but not like the front of the big wave. half = how
+// far it reaches along Z and X.
 glm::mat4 afloat(const glm::vec2& p, float heading, const glm::vec2& half, const glm::vec2& extraTilt, const Boats::HeightFn& sea)
 {
     const glm::vec2 ahead(std::sin(heading), std::cos(heading)), side(ahead.y, -ahead.x);
@@ -51,8 +52,9 @@ glm::mat4 afloat(const glm::vec2& p, float heading, const glm::vec2& half, const
     const float left = sea(p + half.y * side), right = sea(p - half.y * side);
     glm::mat4 m = glm::translate(glm::mat4(1.0f), {p.x, 0.25f * (bow + stern + left + right), p.y});
     m = glm::rotate(m, heading, glm::vec3(0.0f, 1.0f, 0.0f));
-    m = glm::rotate(m, extraTilt.x - std::atan((bow - stern) / (2.0f * half.x)), glm::vec3(1.0f, 0.0f, 0.0f));
-    return glm::rotate(m, extraTilt.y + std::atan((left - right) / (2.0f * half.y)), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::vec2 slope = glm::clamp(0.5f * glm::vec2(bow - stern, left - right) / half, -0.7f, 0.7f);
+    m = glm::rotate(m, extraTilt.x - std::atan(slope.x), glm::vec3(1.0f, 0.0f, 0.0f));
+    return glm::rotate(m, extraTilt.y + std::atan(slope.y), glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
 } // namespace

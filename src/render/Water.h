@@ -57,8 +57,10 @@ public:
     // WaterSim::kWaveSpeed. Call it once per wave: every call adds another crest.
     // The last one is drawn as a wall of water, which breaks at the end of its reach.
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength, float reach = 90.0f);
+    // How much that wall lifts something afloat: its shape without the small peaks of the crest.
+    float bigWaveHeight(const glm::vec2& xz) const;
 
-    void calm(); // no ripples and no whirlpool
+    void calm(); // no ripples, no wavefront and no whirlpool
 
     void update(float dt); // fixed step; runs the ripple simulation on the GPU
     // Before the main pass: ripple normals, caustics, reflection and refraction views.

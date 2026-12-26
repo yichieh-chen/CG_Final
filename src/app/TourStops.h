@@ -153,6 +153,7 @@ struct Stop {
     int cars = 4;
     bool gravity = false;
     Weather::Mood mood = Weather::Mood::Sunset;
+    bool boats = true; // not where one could sail through the show
     std::optional<SeaTrainRules::Act> act{}; // a round of the computer player instead
     // Skipped, so that steam, waves and birds are there already: at least so long, and then until the
     // moment has come, but no longer than the limit.

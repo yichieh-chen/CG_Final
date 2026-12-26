@@ -38,7 +38,7 @@ void Tour::start(int stop)
     tour::Targets& t = m_targets;
     const World& world = t.world;
     if (!running()) {
-        Saved saved{world.track.points(), world.track.curveType(), world.train, world.flock, world.weather, world.time,
+        Saved saved{world.track.points(), world.track.curveType(), world.train, world.flock, world.boats, world.weather, world.time,
                     t.camera, t.chaseView, t.water, t.post, t.view, t.showcase, t.headlight, t.shadows, t.parallax, t.rockRelief, {}};
         for (const PerformanceTrick& trick : t.tricks)
             saved.tricks.push_back(*trick.on);
@@ -59,6 +59,7 @@ void Tour::end()
     world.track.setPoints(m_saved->points);
     world.train = m_saved->train;
     world.flock = m_saved->flock;
+    world.boats = m_saved->boats;
     world.weather = m_saved->weather;
     world.time = m_saved->time;
     t.stage.setQuality(t.settings.quality);
@@ -178,6 +179,7 @@ void Tour::setScene(const tour::Stop& stop)
     clearStage();
     world.time = kStartTime;
     world.flock = Flock();
+    world.boats = Boats();
     world.weather = Weather();
     world.weather.lightning = m_saved->weather.lightning; // some people cannot stand it
     world.weather.jumpTo(stop.mood);
@@ -194,6 +196,7 @@ void Tour::setScene(const tour::Stop& stop)
     t.post = PostSettings();
     t.view = WorldViewSettings();
     t.view.controlPoints = false;
+    t.view.boats = stop.boats;
     t.showcase = ShowcaseSettings();
     t.headlight = t.shadows = t.parallax = t.rockRelief = true;
     for (const PerformanceTrick& trick : t.tricks)

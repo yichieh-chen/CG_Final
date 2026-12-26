@@ -77,6 +77,7 @@ void LightBeam::draw(const FrameContext& frame, const Texture& sceneDepth)
     m_coneShader.set("uForward", -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
     m_coneShader.set("uOrtho", view.projection[3][3] == 1.0f ? 1 : 0);
     m_coneShader.set("uAim", frame.aim);
+    m_coneShader.set("uGiveWay", frame.fromGun ? 1 : 0);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_FRONT); // the far side of each cone is there even when the eye is inside
     glDrawArraysInstanced(GL_TRIANGLES, 0, 12 * kConeSides, 2 * lamps);

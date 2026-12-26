@@ -24,6 +24,7 @@ struct WorldViewSettings {
     bool levelOfDetail = true;       // simpler palms at a distance from the eye
     glm::vec3 eye{0.0f};
     bool instancing = true;          // off: one draw call per tree, tie and rock, for comparison
+    bool boats = true;               // and buoys
 };
 
 // Radius with which a control point is drawn. Picking uses it as well.
@@ -86,6 +87,7 @@ private:
     void addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing);
     void addTrain(const World& world, const WorldViewSettings& settings);
     void addFlock(const World& world, bool instancing);
+    void addBoats(const World& world, const WorldViewSettings& settings);
 
     RenderList m_list;
     Mesh m_seaFloor;
@@ -120,6 +122,7 @@ private:
     enum TrainPart { kBogie, kWheelset, kDriveWheelset, kDriveFrame, kSideRod, kMainRod, kPistonRod, kRiderBody, kUpperArms, kForearms, kTrainParts };
     std::array<InstanceGroup, kTrainParts> m_trainParts;
     std::array<InstanceGroup, 3> m_gullParts; // body, inner wings, outer wings
+    std::array<InstanceGroup, 4> m_boatParts; // hulls and sails of the boats, buoys and their lamps
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
     std::vector<Mesh> m_dynamic;

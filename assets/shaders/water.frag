@@ -4,6 +4,7 @@
 #include "whirlpool.glsl"
 #include "water_wall.glsl"
 #include "storm_sea.glsl"
+#include "wake.glsl"
 #include "beam.glsl"
 
 in vec3 vWorld;
@@ -327,14 +328,19 @@ void main()
         crest = max(crest, swellCrest(swell, travel, pixel));
         // The foam of the big wave replaces the patches around it until it has almost dissolved.
         crest *= 1.0 - smoothstep(0.0, 0.25, uWallShare.y) * smoothstep(0.0, 0.05, wall.level);
-        float foam = 0.85 * max(shore, crest);
+        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat));
         if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
             float sunBehind = smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
             color = wallFront(color, wall, sunBehind);
             foam = max(foam, wallFoam(wall));
         }
         color += beamLight(vWorld, vec3(0.0, 1.0, 0.0)) * (color + vec3(0.30, 0.12, 0.02));
-        color = mix(color, BEAM_COLOR, 0.8 * beamMirror(vWorld, reflected));
+        // The lamps and their cones appear as on a calmer sea, in level strokes. On single waves they would be
+        // scattered all over it.
+        vec3 calm = wallNormal(0.3 * broad.yz, upright);
+        float lamps = beamMirror(vWorld, reflect(ray, calm), calm);
+        if (lamps > 0.01)
+            color = mix(color, BEAM_COLOR, 0.85 * farStrokes(vFlat - 0.8 * uTime * travel, distanceToEye, 0.75, lamps, pixel).x);
         // The steep front would stretch the rings of the rain.
         foam = max(foam, rainRings(vFlat, distanceToEye) * (1.0 - uWallShare.x * smoothstep(0.0, 0.1, wall.level)));
         color = mix(color, FOAM_COLOR, foam);

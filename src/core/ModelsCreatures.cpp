@@ -565,27 +565,6 @@ MeshData treasure()
     return mesh;
 }
 
-MeshData buoy()
-{
-    const glm::vec3 red = srgb(0xE2432F), white = srgb(0xFFF6E6), iron = srgb(0x3A4250), lamp = srgb(0xFFE066);
-    MeshData mesh;
-    mesh.append(lathe({{0.0f, -1.1f}, {1.0f, -0.95f}, {1.6f, -0.35f}, {1.75f, 0.15f}}, 20, red));
-    mesh.append(lathe({{1.75f, 0.15f}, {1.75f, 0.6f}}, 20, white));
-    mesh.append(lathe({{1.75f, 0.6f}, {1.55f, 0.95f}, {1.1f, 1.1f}, {0.0f, 1.1f}}, 20, red));
-    mesh.append(lathe({{0.85f, 1.05f}, {0.62f, 2.1f}}, 16, red));
-    mesh.append(lathe({{0.64f, 2.1f}, {0.5f, 2.8f}}, 16, white));
-    mesh.append(lathe({{0.5f, 2.8f}, {0.38f, 3.5f}, {0.0f, 3.5f}}, 16, red));
-    mesh.append(cylinder(0.55f, 0.55f, 0.16f, 16, iron), place({0.0f, 3.45f, 0.0f}));
-    mesh.append(lathe({{0.36f, 3.6f}, {0.38f, 3.9f}, {0.26f, 4.2f}, {0.0f, 4.3f}}, 14, lamp));
-    for (int i = 0; i < 4; ++i) {
-        const float a = (static_cast<float>(i) + 0.5f) * glm::half_pi<float>();
-        const glm::vec3 d(std::sin(a), 0.0f, std::cos(a));
-        mesh.append(tube({d * 1.45f + glm::vec3(0, 0.8f, 0), d * 1.35f + glm::vec3(0, 1.6f, 0), d * 0.9f + glm::vec3(0, 1.75f, 0), d * 0.6f + glm::vec3(0, 1.75f, 0)},
-                         {0.1f, 0.1f, 0.1f, 0.1f}, 6, iron));
-    }
-    return mesh;
-}
-
 MeshData bullet()
 {
     MeshData mesh = lathe({{0.0f, -2.2f}, {0.12f, -1.4f}, {0.24f, 0.0f}, {0.26f, 0.8f}, {0.18f, 1.2f}, {0.0f, 1.4f}}, 10, glm::vec3(1.0f));

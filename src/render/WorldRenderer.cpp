@@ -99,10 +99,14 @@ WorldRenderer::WorldRenderer(const World& world)
         m_gullParts[i].castShadow = false; // too small and too high up to be worth a pass of their own
     }
 
+    const std::array<MeshData, 4> afloat{{models::sailboat(), models::sails(), models::buoy(), models::buoyLamp()}};
+    for (size_t i = 0; i < afloat.size(); ++i) {
+        m_boatParts[i].mesh = Mesh(afloat[i]);
+        m_boatParts[i].castShadow = false; // the sea shows none
+    }
+
     const auto model = [this](ModelId id) -> Mesh& { return m_models[static_cast<size_t>(id)]; };
     model(ModelId::Treasure) = Mesh(models::treasure());
-    model(ModelId::Buoy) = Mesh(models::buoy());
-    model(ModelId::Sailboat) = Mesh(models::sailboat());
     model(ModelId::FlyingFish) = Mesh(models::flyingFish());
     model(ModelId::FlyingFishWing) = Mesh(models::flyingFishWing());
     model(ModelId::RepairKit) = Mesh(models::repairKit());
@@ -462,6 +466,34 @@ void WorldRenderer::addFlock(const World& world, bool instancing)
         addMoving(m_gullParts[i], parts[i], instancing);
 }
 
+void WorldRenderer::addBoats(const World& world, const WorldViewSettings& settings)
+{
+    constexpr float kMirrored = 170.0f; // further from the eye the waves tear their mirror images to pieces
+    static const std::array<glm::vec4, 4> kSailColors{{{1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.55f, 0.18f, 1.0f}, {0.30f, 0.85f, 0.80f, 1.0f}, {1.0f, 0.80f, 0.30f, 1.0f}}};
+    std::array<std::vector<Instance>, 4> parts;
+    std::array<float, 4> nearest;
+    nearest.fill(kMirrored);
+    const auto place = [&](size_t part, const glm::mat4& model, const glm::vec4& color) {
+        parts[part].push_back({model, color});
+        nearest[part] = std::min(nearest[part], glm::distance(glm::vec3(model[3]), settings.eye));
+    };
+    const std::array<Boat, Boats::kCount>& boats = world.boats.boats();
+    for (size_t i = 0; i < boats.size(); ++i) {
+        place(0, boats[i].hull, glm::vec4(1.0f));
+        place(1, boats[i].sails, kSailColors[i % kSailColors.size()]);
+    }
+    for (const Buoy& buoy : world.boats.buoys()) {
+        place(2, buoy.pose, glm::vec4(1.0f));
+        place(3, buoy.pose, glm::vec4(glm::vec3(0.35f + 0.65f * buoy.light), 1.0f));
+    }
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const size_t first = m_list.size();
+        addMoving(m_boatParts[i], parts[i], settings.instancing);
+        for (size_t k = first; k < m_list.size(); ++k)
+            m_list[k].reflected = nearest[i] < kMirrored;
+    }
+}
+
 const RenderList& WorldRenderer::build(const World& world, const WorldViewSettings& settings)
 {
     const bool compare = settings.samplePoints && settings.compareSampling && settings.adaptiveRails &&
@@ -530,6 +562,8 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     for (size_t i = firstOfTrain; i < m_list.size(); ++i)
         m_list[i].seeThrough = true;
     addFlock(world, settings.instancing);
+    if (settings.boats)
+        addBoats(world, settings);
 
     for (const Prop& prop : world.props) {
         RenderItem& item = add(m_models[static_cast<size_t>(prop.model)], prop.transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);

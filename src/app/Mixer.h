@@ -66,8 +66,9 @@ public:
     std::atomic<float> trainX{0.0f}, trainY{0.0f}, trainZ{0.0f};
 
     std::atomic<int> audibleVoices{0};
-    std::array<std::atomic<float>, soundtable::kGroupCount> left{}; // what giving way leaves of each group
+    std::array<std::atomic<float>, soundtable::kGroupCount> shares; // what giving way leaves of each group
 
+    Mixer();
     void render(float* stereo, int frames);
 
 private:

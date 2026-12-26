@@ -55,6 +55,12 @@ bool SoundCommandQueue::pop(SoundCommand& command)
     return true;
 }
 
+Mixer::Mixer()
+{
+    for (std::atomic<float>& share : shares)
+        share = 1.0f;
+}
+
 void Mixer::render(float* stereo, int frames)
 {
     while (frames > 0) {
@@ -277,7 +283,7 @@ void Mixer::balance()
         for (std::size_t k = 0; k < m_loud.size(); ++k)
             decibels = std::max(decibels, traits.givesWay[k] * m_loud[k]);
         const float share = fromDecibels(-decibels);
-        left[g].store(share, std::memory_order_relaxed);
+        shares[g].store(share, std::memory_order_relaxed);
         const float gain = master * slider(g) * share * (traits.paused + (1.0f - traits.paused) * m_running);
         Ramp ramp(m_block.data(), m_gains[g], m_gains[g], gain, gain);
         for (std::size_t i = 0; i < m_block.size(); i += 2)

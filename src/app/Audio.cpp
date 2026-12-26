@@ -226,7 +226,7 @@ void Audio::waitUntilLoaded()
 
 int Audio::activeVoices() const { return m_impl->mixer.audibleVoices.load(std::memory_order_relaxed); }
 
-float Audio::groupShare(SoundGroup group) const { return m_impl->mixer.left[static_cast<std::size_t>(group)].load(std::memory_order_relaxed); }
+float Audio::groupShare(SoundGroup group) const { return m_impl->mixer.shares[static_cast<std::size_t>(group)].load(std::memory_order_relaxed); }
 
 void Audio::render(float* stereo, int frames)
 {

@@ -361,6 +361,7 @@ void bank(std::vector<ControlPoint>& points)
 std::vector<ControlPoint> trackOn(const Line& loop, const Map& map)
 {
     constexpr float kTolerance = 1.6f;
+    constexpr float kLowestPoint = 5.0f; // few points have to swing far for a hill, but nobody can grab one under water
     constexpr int kLeast = 6, kMost = 40;
     if (loop.empty() || lengthOf(loop, true) > kLongest)
         return {};
@@ -378,7 +379,7 @@ std::vector<ControlPoint> trackOn(const Line& loop, const Map& map)
         const CurveFit fit = fitClosedBSpline(line, tolerance, kLeast, kMost);
         std::vector<ControlPoint> points;
         for (const glm::vec3& p : fit.controls)
-            points.push_back({Track::clampToEditArea(p)});
+            points.push_back({Track::clampToEditArea({p.x, std::max(p.y, kLowestPoint), p.z})});
         bank(points);
         Track track;
         track.setPoints(points);

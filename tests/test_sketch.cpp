@@ -34,7 +34,7 @@ void checkTrack(const std::string& name, const Track& track)
     constexpr float kTrainHeight = 14.5f, kTrainWidth = 8.3f; // with raised hands, and what lies under the rails
     CHECK(track.points().size() >= 6 && track.points().size() <= 40);
     for (const ControlPoint& point : track.points()) {
-        CHECK(point.position == Track::clampToEditArea(point.position));
+        CHECK(point.position == Track::clampToEditArea(point.position) && point.position.y >= 5.0f); // where it can be dragged
         CHECK(std::abs(glm::length(point.up) - 1.0f) < 1e-3f);
     }
     const auto count = static_cast<size_t>(track.length() / 1.5f);

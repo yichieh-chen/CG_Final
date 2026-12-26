@@ -373,6 +373,6 @@ void main()
     }
 
     fragColor = vec4(color, 1.0);
-    // Without the fine detail, which edge detection would turn into noise.
-    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - lost);
+    // Without the fine detail, which edge detection would turn into noise; far away it would do so with every ripple.
+    fragNormal = vec4(side * wallNormal(broad.yz, upright) * 0.5 + 0.5, 1.0 - max(lost, smoothstep(0.3, 1.2, pixel.along)));
 }

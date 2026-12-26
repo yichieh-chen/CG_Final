@@ -17,7 +17,7 @@ namespace {
 constexpr float kFlow = 0.55f; // seconds until the ink lies where the track is
 constexpr float kPop = 0.35f;  // then until all control points are there
 constexpr float kFade = 0.7f;  // of a line that was refused
-constexpr float kMostInk = 4000.0f; // units; then the pen is empty
+constexpr float kMostInk = 4000.0f; // units; then the pen is empty, which is as good as lifting it
 constexpr float kLeastLoop = 90.0f; // shorter lines are not closed yet
 
 constexpr ImU32 kSheen = IM_COL32(112, 74, 140, 255);
@@ -245,14 +245,14 @@ bool SketchTool::update(World& world, const Ray& ray, bool down)
         m_ink.assign(1, {m_pen, 1.0f});
     }
     addPoint(m_now);
-    return false;
+    return m_length > kMostInk && finish(world);
 }
 
 void SketchTool::addPoint(float time)
 {
     constexpr float kStep = 1.0f; // units, about two pixels
     const float step = glm::distance(m_pen, m_ink.back().place);
-    if (step < kStep || m_length > kMostInk)
+    if (step < kStep)
         return;
     const float speed = step / std::max(time - m_inkTime, 1.0f / 240.0f);
     const float width = glm::mix(1.25f, 0.75f, glm::smoothstep(60.0f, 420.0f, speed));

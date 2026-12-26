@@ -105,7 +105,8 @@ inline bool drawWith(SketchTool& tool, World& world, const sketch::Line& line)
     constexpr float kStep = 1.0f / 60.0f;
     for (const glm::vec2& place : line) {
         world.time += kStep;
-        tool.update(world, rayDown(place), true);
+        if (tool.update(world, rayDown(place), true)) // the pen is empty
+            return true;
     }
     world.time += kStep;
     return tool.update(world, rayDown(line.empty() ? glm::vec2(0.0f) : line.back()), false);

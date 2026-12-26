@@ -217,6 +217,11 @@ void testWildPens(World world)
     tool.start(world);
     CHECK(drawWith(tool, world, drawnBy([](float t) { return 120.0f * glm::vec2(std::cos(300.0f * t), std::sin(300.0f * t)); }, 6000, 0.5f)));
     checkTrack("fifty rounds", world.track);
+    while (tool.active()) { // the button is still down, but that does not begin another line
+        world.time += kDt;
+        CHECK(!tool.update(world, rayDown({world.time, 0.0f}), true));
+    }
+    CHECK(tool.takeFinished());
 
     Rng rng(5);
     for (int i = 0; i < 24; ++i) {

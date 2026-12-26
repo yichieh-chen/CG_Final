@@ -199,7 +199,7 @@ Report checkSite(const std::string& name, const TrackSamples& samples, const Sit
         for (const Earthworks::Portal& portal : tunnel.portals) {
             const auto around = [&](float x, float z) { return works.groundAround(portal, x, z); };
             for (float x = -16.0f; x <= 16.0f; x += 0.25f) {
-                const float front = around(x, 0.0f), back = around(x, -0.01f);
+                const float front = around(x, 0.0f), back = around(x, -1e-4f);
                 const float reach = models::portalReach(shape, around, x < 0.0f ? -1.0f : 1.0f);
                 if (std::abs(x) < 4.5f)
                     highest = std::max(highest, front);
@@ -255,8 +255,15 @@ int main(int, char** argv)
     initAssets(argv[0]);
     const World world;
     std::vector<Site> sites;
-    for (const IslandSite& site : world.sites)
+    for (const IslandSite& site : world.sites) {
         sites.push_back({models::island(site.params), site.position});
+        if (site.lighthouseHeight == 0.0f)
+            continue;
+        const auto& height = sites.back().island.height;
+        const float foot = 1.55f * 0.13f * site.lighthouseHeight; // with the step in front of the door
+        for (float a = 0.0f; a < 6.3f; a += 0.05f)
+            CHECK(std::abs(height(foot * std::sin(a), foot * std::cos(a)) - height(0.0f, 0.0f)) < 0.05f);
+    }
 
     const auto checkTrack = [&](const std::string& name, const Track& track, float allowedGap) {
         const TrackSamples samples(track);

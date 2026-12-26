@@ -252,6 +252,56 @@ void testIsland()
     }
 }
 
+// The weights that wind.glsl moves a palm by.
+void testWindWeights()
+{
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        models::PalmParams params;
+        params.seed = seed;
+        const models::Palm fine = models::palm(params);
+        params.coarse = true;
+        const models::Palm coarse = models::palm(params);
+        CHECK(glm::distance(fine.crown, coarse.crown) < 1e-3f); // or trees would jump when the level of detail changes
+        for (const models::Palm* palm : {&fine, &coarse}) {
+            std::vector<float> longest(static_cast<size_t>(params.fronds) + 1, 0.0f);
+            for (const Vertex& v : palm->mesh.vertices) {
+                CHECK(v.uv.x >= 0.0f && v.uv.x <= 1.0f);
+                if (v.position.y < 0.0f)
+                    CHECK(v.uv.x == 0.0f); // the foot stays in the ground
+                if (v.uv.y < 1.0f)
+                    continue; // of the trunk
+                CHECK(v.uv.x == 1.0f);
+                const auto number = static_cast<size_t>(v.uv.y);
+                CHECK(number <= static_cast<size_t>(params.fronds));
+                const float along = v.uv.y - static_cast<float>(number);
+                longest[number] = std::max(longest[number], along);
+                if (along < 0.01f)
+                    CHECK(glm::distance(v.position, palm->crown) < 0.15f * params.height);
+            }
+            for (size_t i = 1; i < longest.size(); ++i)
+                CHECK(longest[i] > 0.95f);
+        }
+    }
+}
+
+// Room for the foot of a lighthouse on level ground, without a change further away.
+void testPlateau()
+{
+    for (unsigned seed = 1; seed <= 6; ++seed) {
+        models::IslandParams params{40.0f, 16.0f, 18.0f, seed, 96};
+        const models::Island plain = models::island(params);
+        params.plateau = 7.0f;
+        const models::Island island = models::island(params);
+        checkClosed(island.mesh, true);
+        const float level = island.height(0.0f, 0.0f);
+        for (int i = 0; i < 64; ++i) {
+            const glm::vec2 way(std::sin(0.1f * static_cast<float>(i)), std::cos(0.1f * static_cast<float>(i)));
+            CHECK(std::abs(island.height(5.6f * way.x, 5.6f * way.y) - level) < 0.05f);
+            CHECK(std::abs(island.height(16.5f * way.x, 16.5f * way.y) - plain.height(16.5f * way.x, 16.5f * way.y)) < 0.05f);
+        }
+    }
+}
+
 void testAnchors()
 {
     CHECK((LSystem{"A", {{'A', "AB"}, {'B', "A"}}}.expand(4) == "ABAABABA"));
@@ -277,6 +327,8 @@ int main()
     testPrimitives();
     testSubdivision();
     testIsland();
+    testWindWeights();
+    testPlateau();
     testAnchors();
     testAllModels();
     return 0;

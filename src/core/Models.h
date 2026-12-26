@@ -31,7 +31,7 @@ struct IslandParams {
     float baseDepth = 18.0f;
     unsigned seed = 1;
     int resolution = 96;
-    float plateau = 0.0f; // radius of level ground in the middle, for a lighthouse
+    float plateau = 0.0f; // the ground is level this far from the middle, for a lighthouse
 };
 struct Island {
     MeshData mesh;                                 // centred on the origin, waterline at y = 0

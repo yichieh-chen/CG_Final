@@ -105,8 +105,8 @@ void levelMiddle(PolarField& field, const IslandParams& params)
             level = std::max(level, y);
     });
     eachPoint([&](const glm::vec3& p, float& y) {
-        const float outline = params.plateau * (1.0f + 0.3f * fractalNoise(glm::vec3(p.x, 0.0f, p.z) * (1.6f / params.plateau), 2, params.seed + 61u));
-        y = glm::mix(level, y, glm::smoothstep(0.0f, 0.45f * params.plateau, glm::length(glm::vec2(p.x, p.z)) - outline));
+        const float outline = params.plateau * (1.3f + 0.3f * fractalNoise(glm::vec3(p.x, 0.0f, p.z) * (1.3f / params.plateau), 2, params.seed + 61u));
+        y = glm::mix(level, y, glm::smoothstep(0.0f, 0.55f * params.plateau, glm::length(glm::vec2(p.x, p.z)) - outline));
     });
 }
 

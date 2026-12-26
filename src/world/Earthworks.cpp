@@ -505,9 +505,9 @@ float Earthworks::height(const glm::vec2& p) const
 
 float Earthworks::groundAround(const Portal& at, float x, float z) const
 {
-    // Not on the line itself, where the ground jumps.
-    const float off = z < 0.0f ? std::min(z, -0.01f) : std::max(z, 0.01f);
-    return (height(planar(at.position) + x * at.right + off * at.out) - at.position.y) / at.stretch;
+    const glm::vec2 p = planar(at.position) + x * at.right + z * at.out;
+    const Levels l = levelsAt(p, zone(p + (z < 0.0f ? -0.01f : 0.01f) * at.out)); // the ground may jump at z = 0
+    return (std::min(l.raised, l.cut) - at.position.y) / at.stretch;
 }
 
 bool Earthworks::leavesRoom(const glm::vec2& p, float size, float top) const

@@ -1,0 +1,63 @@
+#pragma once
+
+#include "core/MarchingCubes.h"
+#include "core/Models.h"
+#include "world/Boats.h"
+#include "world/Flock.h"
+#include "world/Track.h"
+#include "world/Train.h"
+#include "world/Weather.h"
+
+#include <functional>
+#include <vector>
+
+struct IslandSite {
+    glm::vec3 position{0.0f};
+    models::IslandParams params;
+    float lighthouseHeight = 0.0f; // 0 = none
+    int palms = 0;
+    int rocks = 0;
+};
+
+// Meshes that gameplay may place without knowing about rendering.
+enum class ModelId {
+    SeaMonster, FlyingFish, FlyingFishWing,
+    BossHead, BossJaw, BossEye, BossPupil, BossLid, BossBrow, TargetRing,
+    Treasure, RepairKit, SpreadShot, DoubleScore, BonusRing, Bullet, TurretBase, TurretBarrel, GunBarrels, Marker,
+    VortexHeart, WaterSpout, Barrel, Planks, Lifebuoy,
+    Count
+};
+
+struct Prop {
+    ModelId model = ModelId::Marker;
+    glm::mat4 transform{1.0f};
+    glm::vec4 tint{1.0f};
+    float dissolve = 0.0f; // 0 = intact, 1 = gone
+    bool emissive = false;
+};
+
+// Everything that exists in the scene, without any drawing.
+struct World {
+    World();
+
+    Track track;
+    Train train;
+    Flock flock;
+    Boats boats;
+    Weather weather;
+    std::vector<IslandSite> sites;
+    glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
+    float time = 0.0f;
+
+    // Rebuilt by the active game mode every step.
+    std::vector<Prop> props;
+    std::vector<MeshData> dynamicMeshes; // world space, for example tentacles
+    float bossRage = 0.0f;               // 0..2; colours the skin of the boss
+    std::vector<Metaball> ink;           // drawn as one implicit surface
+
+    // Stretch of track that is broken, as arc lengths; empty when begin == end.
+    float gapBegin = 0.0f;
+    float gapEnd = 0.0f;
+
+    void loadStartTrack(); // the scenic default in assets/tracks/archipelago.txt
+};

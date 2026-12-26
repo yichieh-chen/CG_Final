@@ -35,6 +35,7 @@ constexpr float kSurfaceTime = 2.6f; // after a dive
 constexpr float kSlamTime = 0.5f;
 constexpr float kRageTime = 1.8f;
 constexpr float kShortestStay = 10.0f; // seconds between coming up and diving again
+constexpr float kIdleAfterMove = 0.5f; // of the usual time
 constexpr float kLeastOpen = 6.0f;     // it does not take its weak spots away sooner
 constexpr float kDyingTime = 5.5f;
 
@@ -42,6 +43,7 @@ constexpr float kBodyShare = 0.2f; // of the damage on a weak spot
 
 constexpr float kSunk = -48.0f; // hides the whole head
 constexpr float kEyeHeight = 25.0f;
+constexpr float kMouthHeight = 17.0f; // without its lift
 constexpr float kWaveSpeed = WaterSim::kWaveSpeed;
 constexpr float kMaxWaveTime = 6.5f; // a longer way starts with a wave that is already under way
 constexpr float kWaveStart = 20.0f;  // from the middle of the boss
@@ -143,60 +145,63 @@ std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
     return spots;
 }
 
-BossLogic::Visit BossLogic::visit(int phase, Attack attack, float delay)
+// It stays `idle` seconds before it announces the attack.
+BossLogic::Visit BossLogic::visit(int phase, Attack attack, float up, float idle)
 {
-    constexpr float kFlight = 2.8f; // about; until the last bomb is down or shot
-    constexpr float kUseful = 4.5f; // of the rest; a longer view ahead finds no place that is good all the time
+    constexpr float kFlight = 2.0f; // about; until the last bomb is down or shot
+    constexpr float kUseful = 6.5f; // of the rest; the train has gone on by then
     const Phase& p = kPhases[phase];
     const float strike = attack == Attack::Wave ? p.telegraph + kSlamTime : p.inhale + p.spitPause * static_cast<float>(InkBombs::kSalvo) + kFlight;
-    const float rest = delay + p.idle + strike;
-    return {delay, rest, rest + kUseful};
+    const float open = attack == Attack::Wave ? p.open : p.openAfterBombs;
+    const float rest = up + idle + strike;
+    return {up, rest, rest + std::min(open, kUseful)};
 }
 
 // Where the gun will be during the visit if the train keeps its speed.
 std::vector<BossLogic::Glimpse> BossLogic::lookAhead(const World& world, const Visit& visit)
 {
-    constexpr int kSamples = 9;
+    constexpr int kSamples = 13;
+    constexpr float kMargin = 1.0f; // the rest may begin sooner
     const float interval = (visit.end - visit.up) / static_cast<float>(kSamples - 1);
     const Train& train = world.train;
     const float gun = train.position() - static_cast<float>(train.carCount() - 1) * (Train::kCarLength + Train::kCarGap);
     std::vector<Glimpse> glimpses;
     for (int i = 0; i < kSamples; ++i) {
         const float time = visit.up + interval * static_cast<float>(i);
-        const Frame frame = world.track.frameAt(gun + time * train.speed());
-        const glm::vec2 heading = flat(frame.tangent);
-        const glm::mat4 car = frame.matrix();
-        glimpses.push_back({car, Turret::pivot(car), heading / std::max(glm::length(heading), 0.1f), time >= visit.rest});
+        const glm::mat4 car = world.track.frameAt(gun + time * train.speed()).matrix();
+        glimpses.push_back({car, Turret::pivot(car), time >= visit.rest - kMargin});
     }
     return glimpses;
 }
 
-// How badly the player sees and reaches a boss at the spot: hidden, far away, not in the direction
-// of travel, where the view points by itself, or below what the gun can point at over the roof of
-// its car, for example on the way up. The numbers balance one against the other.
+// The gun cannot point down over the roof of its car, and not back over the cupola.
+float BossLogic::outOfReach(const Glimpse& glimpse, const glm::vec2& spot)
+{
+    constexpr float kMargin = 0.2f; // the train may be faster or slower than now
+    const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight + restingLift(glimpse.gun.y), spot.y) - glimpse.gun);
+    const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
+    const float yaw = std::atan2(local.x, local.z);
+    const float lowest = std::max(lowestPitch(yaw - kMargin), lowestPitch(yaw + kMargin));
+    return glm::smoothstep(-0.05f, 0.15f, lowest - std::asin(glm::clamp(local.y, -1.0f, 1.0f)));
+}
+
+// How badly the player sees and hits a boss at the spot: hidden, far away, too close or out of reach
+// when it rests. The direction does not matter, because the view leads there. The numbers balance
+// one against the other.
 float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot)
 {
-    constexpr float kBossHeight = 24.0f;
-    constexpr float kMouthHeight = 17.0f; // without its lift
-
     float cost = 0.0f;
     for (const Glimpse& glimpse : glimpses) {
         const glm::vec2 eye = flat(glimpse.gun);
         const glm::vec2 line = spot - eye;
         const float distance = std::max(glm::length(line), 1.0f);
-        cost += 0.5f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
-        // Nothing up to 50 degrees to either side, half of it at 90, all from 130 degrees.
-        cost += 90.0f * glm::smoothstep(-0.64f, 0.64f, -glm::dot(glimpse.heading, line / distance));
-        if (glimpse.rest) {
-            const glm::vec3 toMouth = glm::normalize(glm::vec3(spot.x, kMouthHeight + restingLift(glimpse.gun.y), spot.y) - glimpse.gun);
-            const glm::vec3 local = glm::transpose(glm::mat3(glimpse.car)) * toMouth;
-            const float below = lowestPitch(std::atan2(local.x, local.z)) - std::asin(glm::clamp(local.y, -1.0f, 1.0f));
-            cost += 100.0f * glm::smoothstep(-0.05f, 0.15f, below);
-        }
-        for (const IslandSite& site : world.sites) {
+        cost += 0.6f * std::max(distance - 80.0f, 0.0f) + 0.5f * std::max(60.0f - distance, 0.0f);
+        if (glimpse.rest)
+            cost += 200.0f * outOfReach(glimpse, spot);
+        for (const IslandSite& site : world.sites) { // about a cone
             const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);
-            const bool crosses = glm::distance(eye + t * line, flat(site.position)) < 0.8f * site.params.radius;
-            if (crosses && glm::mix(glimpse.gun.y, kBossHeight, t) < site.params.height)
+            const float fromPeak = glm::distance(eye + t * line, flat(site.position)) / site.params.radius;
+            if (glm::mix(glimpse.gun.y, kMouthHeight, t) < 1.2f * (1.0f - fromPeak) * site.params.height)
                 cost += 80.0f;
         }
     }
@@ -220,28 +225,42 @@ BossLogic::Spot BossLogic::bestSpot(const World& world, const std::vector<Spot>&
 
 glm::vec3 BossLogic::findHome(const World& world, float delay)
 {
-    const Spot spot = bestSpot(world, findSpots(world), visit(0, Attack::Wave, delay));
+    const Spot spot = bestSpot(world, findSpots(world), visit(0, Attack::Wave, delay, kPhases[0].idle));
     return {spot.position.x, 0.0f, spot.position.y};
 }
 
-bool BossLogic::wantsToMove(const World& world) const
+float BossLogic::costOfStaying(const World& world, float idle) const
+{
+    return m_spot.cost + viewCost(world, lookAhead(world, visit(m_phase, nextAttack(), 0.0f, idle)), m_spot.position);
+}
+
+// `idle` seconds are left until the next attack from here.
+bool BossLogic::wantsToMove(const World& world, float idle) const
 {
     constexpr float kWorthIt = 15.0f;
-    const Visit next = visit(m_phase, nextAttack(), kDiveTime + kSurfaceTime);
+    const Visit next = visit(m_phase, nextAttack(), kDiveTime + kSurfaceTime, kIdleAfterMove * kPhases[m_phase].idle);
     const Spot best = bestSpot(world, m_spots, next);
     const float there = best.cost + viewCost(world, lookAhead(world, next), best.position);
-    const float here = m_spot.cost + viewCost(world, lookAhead(world, visit(m_phase, nextAttack(), 0.0f)), m_spot.position);
-    return there + kWorthIt < here;
+    return there + kWorthIt < costOfStaying(world, idle);
 }
 
 // It leaves when the train has passed by, but gives the player time to fight it first.
-bool BossLogic::timeToMove(const World& world, float dt)
+bool BossLogic::timeToMove(const World& world, float idle, float dt)
 {
     m_lookIn -= dt;
     if (m_stay < kShortestStay || m_lookIn > 0.0f)
         return false;
     m_lookIn = 0.25f; // comparing all places in every step would be a waste
-    return wantsToMove(world);
+    return wantsToMove(world, idle);
+}
+
+// The train has gone on to where the gun cannot reach the open mouth any more.
+bool BossLogic::leftBehind(const World& world, float dt)
+{
+    const glm::mat4 car = world.train.carPose(world.track, world.train.carCount() - 1).body;
+    m_missedFor = outOfReach({car, Turret::pivot(car), true}, m_spot.position) > 0.5f ? m_missedFor + dt : 0.0f;
+    constexpr float kMissed = 1.2f;
+    return m_missedFor > kMissed;
 }
 
 void BossLogic::dive()
@@ -275,7 +294,7 @@ void BossLogic::start(World& world, float health)
     m_trainPosition = world.train.position();
     world.gapBegin = world.gapEnd = 0.0f;
     m_spots = findSpots(world);
-    surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kRiseTime)), kRiseTime);
+    surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kRiseTime, kPhases[0].idle)), kRiseTime);
 }
 
 void BossLogic::stop(World& world)
@@ -666,6 +685,7 @@ void BossLogic::beginRest(float open)
 {
     ++m_attacks;
     m_moved = false;
+    m_missedFor = 0.0f;
     m_openLeft = open;
     enterState(State::Recover);
 }
@@ -713,9 +733,9 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Idle:
-        if (raging() || m_stateTime < (m_moved ? 0.5f : 1.0f) * kPhases[m_phase].idle)
+        if (raging() || m_stateTime < (m_moved ? kIdleAfterMove : 1.0f) * kPhases[m_phase].idle)
             break;
-        if (timeToMove(world, dt)) {
+        if (timeToMove(world, 0.0f, dt)) {
             dive();
             events.dived = true;
         } else if (!m_break.active && !m_wave.running) {
@@ -725,7 +745,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         break;
     case State::Diving:
         if (m_stateTime >= kDiveTime)
-            surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kSurfaceTime)), kSurfaceTime);
+            surface(world, bestSpot(world, m_spots, visit(m_phase, nextAttack(), kSurfaceTime, kIdleAfterMove * kPhases[m_phase].idle)), kSurfaceTime);
         break;
     case State::Telegraph:
         if (m_stateTime >= telegraphTime()) {
@@ -751,9 +771,10 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Recover:
-        if (m_openLeft <= 0.0f) {
+        if (m_openLeft <= 0.0f || leftBehind(world, dt)) {
+            m_openLeft = 0.0f;
             enterState(State::Idle);
-        } else if (m_stateTime >= kLeastOpen && timeToMove(world, dt)) {
+        } else if (m_stateTime >= kLeastOpen && timeToMove(world, kPhases[m_phase].idle, dt)) {
             dive();
             events.dived = true;
         }

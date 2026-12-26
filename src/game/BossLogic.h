@@ -99,7 +99,7 @@ private:
         float cost = 0.0f; // for the place alone, wherever the train is
     };
 
-    // An attack from a new place, in seconds from now: the boss is up, it opens its weak spots, and
+    // The next attack from a place, in seconds from now: the boss is up, it opens its weak spots, and
     // the player has had time to hit them.
     struct Visit {
         float up = 0.0f;
@@ -110,17 +110,19 @@ private:
     struct Glimpse {
         glm::mat4 car{1.0f};
         glm::vec3 gun{0.0f};
-        glm::vec2 heading{0.0f}; // unit length, or shorter on a steep track
-        bool rest = false;       // the player wants to hit the weak spots now
+        bool rest = false; // the player wants to hit the weak spots now
     };
 
     static std::vector<Spot> findSpots(const World& world);
-    static Visit visit(int phase, Attack attack, float delay);
+    static Visit visit(int phase, Attack attack, float up, float idle);
     static std::vector<Glimpse> lookAhead(const World& world, const Visit& visit);
+    static float outOfReach(const Glimpse& glimpse, const glm::vec2& spot); // 0..1, for the open mouth
     static float viewCost(const World& world, const std::vector<Glimpse>& glimpses, const glm::vec2& spot);
     static Spot bestSpot(const World& world, const std::vector<Spot>& spots, const Visit& visit);
-    bool wantsToMove(const World& world) const;
-    bool timeToMove(const World& world, float dt);
+    float costOfStaying(const World& world, float idle) const;
+    bool wantsToMove(const World& world, float idle) const;
+    bool timeToMove(const World& world, float idle, float dt);
+    bool leftBehind(const World& world, float dt);
     void dive();
     void surface(const World& world, const Spot& spot, float riseTime);
 
@@ -156,6 +158,7 @@ private:
     bool m_moved = false; // since the last attack
     float m_stay = 0.0f;   // seconds since it came up here
     float m_lookIn = 0.0f; // until it compares places again
+    float m_missedFor = 0.0f; // seconds for which the gun has not been able to reach the open mouth
     float m_riseTime = 1.0f;
     float m_diveFrom = 0.0f;
     glm::vec3 m_home{0.0f};

@@ -78,7 +78,10 @@ void ChaseCamera::update(const glm::vec3& gun, const glm::mat4& car, const glm::
                          const std::optional<glm::vec3>& interest)
 {
     if (!frozen) {
+        const float before = m_heading;
         followHeading(car, ease(3.0f, dt));
+        if (interest) // the train may turn below, the view stays on it
+            m_turn = wrapAngle(m_turn - m_lead * wrapAngle(m_heading - before));
         const float yaw = wrapAngle(std::atan2(aim.x, aim.z) - m_heading - m_turn);
         const float beyond = std::max(std::abs(yaw) - kDeadZone, 0.0f);
         m_turn = wrapAngle(m_turn + std::copysign(std::min(beyond, 0.7f), yaw) * kTurnRate * dt);

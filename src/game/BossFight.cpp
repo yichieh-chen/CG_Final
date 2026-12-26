@@ -523,9 +523,11 @@ void BossFight::moveTentacles(GameContext& context, const Terrain& terrain, floa
                 rate = 6.0f;
             } else if (front) {
                 pose = {1.0f, 0.80f, 0.95f, -0.15f, 0.05f};
-                rate = 9.0f;
-                if (state == State::Recover)
+                rate = 6.0f; // it hits the sea when the wave starts
+                if (state == State::Recover) {
                     direction = std::atan2(toTarget.x, toTarget.y) + 0.6f * kTentacleSpread[i];
+                    rate = 9.0f;
+                }
             }
             break;
         case State::Dying:

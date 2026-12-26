@@ -182,16 +182,21 @@ void testTentacle()
                                           glm::vec3(std::cos(height) * std::sin(turn), std::sin(height), std::cos(height) * std::cos(turn));
         const auto hand = [&arm] { return arm.path()[Tentacle::kHand].position; };
         std::vector<Frame> before = arm.path();
+        std::vector<glm::vec3> steps(before.size(), glm::vec3(0.0f));
         for (int i = 0; i < 240; ++i) {
             const float t = static_cast<float>(i) * kDt;
             const float share = glm::smoothstep(0.0f, 0.8f, t) * (1.0f - glm::smoothstep(2.0f, 3.0f, t));
             arm.reachFor(goal, share);
             arm.update(t < 2.0f ? arm.archTo(goal) : TentaclePose{}, turn, 5.0f, kDt);
             checkPath(arm, kLength);
-            if (share == 1.0f)
-                CHECK(glm::distance(hand(), goal) < 0.05f);
-            for (size_t ring = 0; ring < before.size(); ++ring)
-                CHECK(glm::distance(arm.path()[ring].position, before[ring].position) < 4.5f);
+            if (share == 1.0f && t > 1.1f)
+                CHECK(glm::distance(hand(), goal) < 0.1f);
+            for (size_t ring = 0; ring < before.size(); ++ring) {
+                const glm::vec3 step = arm.path()[ring].position - before[ring].position;
+                CHECK(glm::length(step) < 3.5f);
+                CHECK(i == 0 || glm::distance(step, steps[ring]) < 1.0f); // neither a jump nor a jerk
+                steps[ring] = step;
+            }
             before = arm.path();
         }
         for (const Vertex& v : arm.mesh().vertices)

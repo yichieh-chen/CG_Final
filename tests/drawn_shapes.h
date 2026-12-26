@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Rng.h"
+#include "ui/SketchTool.h"
 #include "world/SketchLoop.h"
 
 #include <cmath>
@@ -89,4 +90,23 @@ inline std::vector<DrawnShape> drawnShapes()
     add("dot", sketch::Line(20, glm::vec2(30.0f, 40.0f)), false);
     add("nothing", {}, false);
     return shapes;
+}
+
+// The ray under a mouse that stands over this place of the map.
+inline Ray rayDown(const glm::vec2& place)
+{
+    return {{place.x, 300.0f, place.y}, {0.0f, -1.0f, 0.0f}};
+}
+
+// Draws the line as the mouse does, one point per step, and lifts the pen at its end.
+// Returns whether it has become the track of the world.
+inline bool drawWith(SketchTool& tool, World& world, const sketch::Line& line)
+{
+    constexpr float kStep = 1.0f / 60.0f;
+    for (const glm::vec2& place : line) {
+        world.time += kStep;
+        tool.update(world, rayDown(place), true);
+    }
+    world.time += kStep;
+    return tool.update(world, rayDown(line.empty() ? glm::vec2(0.0f) : line.back()), false);
 }

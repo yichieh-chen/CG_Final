@@ -25,6 +25,7 @@ constexpr float kClearance = 17.5f;  // from rail to rail: a train with its gun 
 constexpr float kNear = 11.0f;       // on the map: two trains side by side do not have room
 constexpr float kOwnTrack = 60.0f;   // along the track that belongs to one place
 constexpr size_t kSoft = 4;          // points to either side over which corners of the profile are evened out
+constexpr float kLongest = 2600.0f;  // more than 40 control points can follow closely
 
 using Row = std::vector<float>; // a height for every point of a loop
 
@@ -146,6 +147,7 @@ private:
     void readGround(const Map& map);
     Row hills(int count, float phase) const;
     Attempt attempt(const Row& base) const;
+    Attempt withFewestDetours(const Row& base);
 
     const Line& m_loop;
     std::vector<Meeting> m_meetings;
@@ -229,10 +231,12 @@ Profile::Attempt Profile::attempt(const Row& base) const
             for (auto [upper, lower] : meeting.pairs) {
                 if (meeting.secondOnTop)
                     std::swap(upper, lower);
-                needed[upper] = std::max(needed[upper], std::min(highest[lower] + kClearance, 2.0f * kHighest));
+                needed[upper] = std::max(needed[upper], highest[lower] + kClearance);
             }
         }
         needed = widest(needed);
+        if (*std::max_element(needed.begin(), needed.end()) > kHighest)
+            break; // two parts lift each other again and again
         result.solved = true;
         for (size_t i = 0; i < n; ++i) {
             if (needed[i] > result.heights[i] + 0.01f) {
@@ -248,6 +252,32 @@ Profile::Attempt Profile::attempt(const Row& base) const
     return result;
 }
 
+// At every crossing the part that is higher anyway begins on top. Then each one tries the other way.
+Profile::Attempt Profile::withFewestDetours(const Row& base)
+{
+    for (Meeting& meeting : m_meetings) {
+        float above = 0.0f;
+        for (const auto& [a, b] : meeting.pairs)
+            above += base[b] - base[a];
+        meeting.secondOnTop = above > 0.0f;
+    }
+    Attempt best = attempt(base);
+    for (bool better = true; better;) {
+        better = false;
+        for (Meeting& meeting : m_meetings) {
+            meeting.secondOnTop = !meeting.secondOnTop;
+            Attempt other = attempt(base);
+            if (other.cost < best.cost - 0.01f) {
+                best = std::move(other);
+                better = true;
+            } else {
+                meeting.secondOnTop = !meeting.secondOnTop;
+            }
+        }
+    }
+    return best;
+}
+
 std::optional<Row> Profile::best()
 {
     constexpr float kHillLength = 190.0f;
@@ -256,31 +286,11 @@ std::optional<Row> Profile::best()
     const int usual = std::max(static_cast<int>(std::lround(length / kHillLength)), 1);
     Attempt best;
     best.cost = std::numeric_limits<float>::max();
-    for (int count = std::max(usual - 1, 1); count <= usual + 1; ++count) {
-        for (int k = 0; k < kPhases; ++k) {
+    for (const int count : {usual, usual + 1, std::max(usual - 1, 1)}) {
+        for (int k = 0; k < kPhases && !(best.solved && count != usual); ++k) {
             const Row base = hills(count, glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kPhases));
-            // At every crossing the part that is higher anyway begins on top. Then each one tries the other way.
-            for (Meeting& meeting : m_meetings) {
-                float above = 0.0f;
-                for (const auto& [a, b] : meeting.pairs)
-                    above += base[b] - base[a];
-                meeting.secondOnTop = above > 0.0f;
-            }
-            Attempt now = attempt(base);
-            for (bool better = true; better;) {
-                better = false;
-                for (Meeting& meeting : m_meetings) {
-                    meeting.secondOnTop = !meeting.secondOnTop;
-                    Attempt other = attempt(base);
-                    if (other.cost < now.cost - 0.01f) {
-                        now = std::move(other);
-                        better = true;
-                    } else {
-                        meeting.secondOnTop = !meeting.secondOnTop;
-                    }
-                }
-            }
-            now.cost += 0.7f * static_cast<float>(std::abs(count - usual)) + 0.01f * base.front(); // the train starts low
+            Attempt now = withFewestDetours(base);
+            now.cost += 0.01f * base.front(); // the train starts low
             if (now.cost < best.cost)
                 best = std::move(now);
         }
@@ -352,7 +362,7 @@ std::vector<ControlPoint> trackOn(const Line& loop, const Map& map)
 {
     constexpr float kTolerance = 1.6f;
     constexpr int kLeast = 6, kMost = 40;
-    if (loop.empty())
+    if (loop.empty() || lengthOf(loop, true) > kLongest)
         return {};
     std::optional<std::vector<Meeting>> meetings = meetingsOf(loop);
     constexpr size_t kTooMany = 8;
@@ -420,6 +430,7 @@ Result trackAlong(const Line& stroke, const Map& map)
     constexpr float kSmallest = 30.0f;
     constexpr float kKnot = 45.0f; // a curl that is no more than a slip of the hand
     constexpr float kFaithful = 0.6f; // of the line has to be left
+    constexpr size_t kMostCrossings = 12; // some of them vanish with the tightest bends
     const Line line = cleaned(stroke);
     if (lengthOf(line, false) < kShortest || glm::length(extentOf(line)) < kSmallest)
         return {{}, "Too short! Draw a big loop."};
@@ -427,8 +438,11 @@ Result trackAlong(const Line& stroke, const Map& map)
     // Around the lighthouses if that is possible.
     const auto build = [&](const Line& loop) {
         const Line big = bigEnough(loop);
+        const bool atTower = std::any_of(map.towers.begin(), map.towers.end(), [&](const Post& tower) {
+            return std::any_of(big.begin(), big.end(), [&](const glm::vec2& p) { return glm::distance(p, tower.place) < tower.radius + kBend; });
+        });
         const std::vector<ControlPoint> points = trackOn(rounded(big, map.towers), map);
-        return points.empty() && !map.towers.empty() ? trackOn(rounded(big, {}), map) : points;
+        return points.empty() && atTower ? trackOn(rounded(big, {}), map) : points;
     };
     const Closing closing = closed(line);
     Line loop = closing.drawn;
@@ -436,12 +450,15 @@ Result trackAlong(const Line& stroke, const Map& map)
     loop = withoutCurls(std::move(loop), kKnot);
     const float whole = lengthOf(loop, true);
     while (lengthOf(loop, true) > kFaithful * whole) {
-        Result result{build(loop), ""};
-        if (!result.points.empty())
-            return result;
+        const std::vector<Cross> all = crossings(loop);
+        if (all.size() <= kMostCrossings && lengthOf(loop, true) < 1.15f * kLongest) { // rounding makes it shorter
+            Result result{build(loop), ""};
+            if (!result.points.empty())
+                return result;
+        }
         // Without its shortest curl it may be a track.
         size_t shortest = loop.size();
-        for (const Cross& c : crossings(loop))
+        for (const Cross& c : all)
             shortest = std::min(shortest, std::min(c.second - c.first, loop.size() - (c.second - c.first)));
         if (shortest == loop.size())
             break;

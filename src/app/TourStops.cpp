@@ -70,14 +70,10 @@ bool anArmReaches(const Targets& t)
     return std::any_of(arms.begin(), arms.end(), [](const Tentacle& arm) { return arm.reaching() > 0.0f; });
 }
 
-// The arm that reaches for the rails, or else the boss. Z points away from the boss.
-glm::mat4 armAtWork(const Targets& t)
+// Z points to the middle of the world, and there is the track.
+glm::mat4 infrontOfBoss(const Targets& t)
 {
     const glm::vec3& home = t.stage.boss().logic().home();
-    for (const Tentacle& arm : t.stage.boss().tentacles()) {
-        if (arm.reaching() > 0.0f)
-            return facing(arm.root(), arm.root() - home);
-    }
     return facing(home, -home);
 }
 
@@ -94,6 +90,19 @@ glm::mat4 gap(const Targets& t)
 {
     const glm::vec3& place = t.stage.boss().logic().repairTarget();
     return facing(place, -place);
+}
+
+// The arc length of the point that was pulled back.
+float mendedPlace(const Targets& t)
+{
+    const std::vector<ControlPoint>& points = t.world.track.points();
+    const glm::vec3& target = t.stage.boss().logic().repairTarget();
+    size_t nearest = 0;
+    for (size_t i = 1; i < points.size(); ++i) {
+        if (glm::distance(points[i].position, target) < glm::distance(points[nearest].position, target))
+            nearest = i;
+    }
+    return t.world.track.arcLengthAt(static_cast<float>(nearest));
 }
 
 float smooth(float from, float to, float x)
@@ -302,6 +311,24 @@ Stop mirror()
         {4.2f, "REFRACTION OFF", Tone::Off, [](Targets& t) { t.water.sceneRefraction = t.water.caustics = false; }},
         {5.8f, "REFRACTION ON", Tone::On, [](Targets& t) { t.water.sceneRefraction = true; }},
         {7.6f, "+ CAUSTICS", Tone::On, [](Targets& t) { t.water.caustics = true; }},
+    };
+    return stop;
+}
+
+// The attack of the last phase, without a dragon and without a train to hold.
+Stop whirlpool()
+{
+    Stop stop{"A HOLE IN THE SEA", "The sea turns into a funnel. A heart beats in the middle of it.", kWaterSurface, 8.0f, 6.0f};
+    const glm::vec3 hole{88.0f, 0.0f, 72.0f};
+    stop.track = "three_tunnels.txt";
+    stop.boats = false;
+    stop.trainAt = 850.0f;
+    stop.speed = 12.0f;
+    stop.warmUp = 1.8f; // it is about to open
+    stop.shots = {{0.0f, View::World, {{0.0f, hole, 40.0f, 64.0f, 62.0f}, {2.2f, hole, 34.0f, 54.0f, 56.0f}, {5.0f, hole, 20.0f, 20.0f, 41.0f}, {8.0f, hole + glm::vec3(0.0f, 1.0f, 0.0f), 6.0f, 18.0f, 43.0f}}}};
+    stop.cues = {
+        {0.0f, "WHIRLPOOL", Tone::Plain, [hole](Targets& t) { t.stage.openWhirlpool(hole); }},
+        {6.8f, "THE HEART BURSTS", Tone::Off},
     };
     return stop;
 }
@@ -652,15 +679,13 @@ Stop fight()
 Stop arms()
 {
     Stop stop{"ARMS THAT REACH", "The hand goes to its goal, and every joint of the arm follows.", kAnimation, 7.0f, 1.8f};
+    stop.track = "figure8.txt";
     stop.act = SeaTrainRules::Act::Boss;
     stop.mood = Weather::Mood::Storm;
     stop.warmUp = 4.0f;
-    stop.ready = anArmReaches;
-    stop.warmUpLimit = 20.0f;
-    stop.shots = {
-        {0.0f, View::World, {{0.0f, {-10.0f, 16.0f, 8.5f}, -42.0f, 8.0f, 70.0f}, {3.6f, {-10.0f, 16.0f, 8.5f}, -70.0f, 10.0f, 70.0f}}, armAtWork},
-        {2.0f, View::World, {{3.0f, {0.0f, 14.0f, 20.0f}, 40.0f, 6.0f, 90.0f}, {7.0f, {0.0f, 14.0f, 20.0f}, 20.0f, 9.0f, 84.0f}}, armAtWork, [](const Targets& t) { return !anArmReaches(t); }},
-    };
+    stop.ready = [](const Targets& t) { return t.stage.boss().logic().attack() == BossLogic::Attack::Bombs && anArmReaches(t); };
+    stop.warmUpLimit = 200.0f;
+    stop.shots = {{0.0f, View::World, {{0.0f, {5.0f, 10.0f, 23.0f}, -36.0f, 9.0f, 70.0f}, {4.2f, {5.0f, 10.0f, 23.0f}, -31.0f, 8.0f, 66.0f}, {7.0f, {9.0f, 9.0f, 25.0f}, -28.0f, 8.0f, 68.0f}}, infrontOfBoss}};
     stop.cues = {{0.0f, "INVERSE KINEMATICS", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
     stop.marks = [](const Targets& t, float) {
         Marks marks;
@@ -686,18 +711,21 @@ Stop brokenTrack()
     stop.warmUp = 4.0f;
     stop.ready = [](const Targets& t) {
         const BossLogic::Wave& wave = t.stage.boss().logic().wave();
-        return wave.running && wave.reach - wave.travelled < 1.8f * WaterSim::kWaveSpeed;
+        return wave.running && wave.reach - wave.travelled < 1.5f * WaterSim::kWaveSpeed;
     };
     stop.warmUpLimit = 40.0f;
     const auto broken = [](const Targets& t) { return t.stage.boss().logic().trackBroken(); };
     stop.shots = {
         {0.0f, View::World, {{0.0f, {0.0f, 6.0f, 6.0f}, 60.0f, 14.0f, 64.0f}, {3.0f, {0.0f, 6.0f, 6.0f}, 40.0f, 14.0f, 60.0f}}, waveFront},
-        {0.5f, View::World, {{0.5f, {0.0f, 3.0f, 4.0f}, 14.0f, 10.0f, 60.0f}, {7.5f, {0.0f, 3.0f, 4.0f}, -4.0f, 10.0f, 54.0f}}, gap, broken},
+        {0.5f, View::World, {{0.5f, {0.0f, 3.0f, 4.0f}, 10.0f, 10.0f, 60.0f}, {7.0f, {0.0f, 1.0f, 4.0f}, 34.0f, 11.0f, 56.0f}}, gap, broken},
     };
     stop.cues = {
         {0.0f, "A WAVE COMES", Tone::Plain},
         {0.5f, "BROKEN", Tone::Off, nullptr, nullptr, broken},
-        {1.0f, "MENDED", Tone::On, nullptr, nullptr, [broken](const Targets& t) { return !broken(t); }},
+        {1.0f, "MENDED", Tone::On, [](Targets& t) { // the train is far away: it is brought near, to pass while one looks
+             t.world.train.nudge(t.world.track, mendedPlace(t) - 55.0f - t.world.train.position());
+         }, nullptr, [broken](const Targets& t) { return !broken(t); }},
+        {5.4f, "THE TRAIN IS SAFE", Tone::On, nullptr, nullptr, [broken](const Targets& t) { return !broken(t); }},
     };
     stop.marks = [broken](const Targets& t, float) {
         Marks marks;
@@ -763,6 +791,7 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(arcLength(), 7.4f),
             brief(waves(), 7.4f, 1.2f),
             brief(mirror(), 8.2f, 1.15f),
+            brief(whirlpool(), 7.4f),
             brief(comic(), 8.2f, 1.15f),
             brief(rock(), 7.4f, 1.25f),
             brief(pixels(), 5.4f),
@@ -775,7 +804,7 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(ending(), 5.2f),
         };
     }
-    return {opening(), curves(), arcLength(), gravity(), drawnTrack(), waves(), mirror(), comic(), rock(), shaders(),
+    return {opening(), curves(), arcLength(), gravity(), drawnTrack(), waves(), mirror(), whirlpool(), comic(), rock(), shaders(),
             lessWork(tricks), sweep(), fromRules(), subdivision(), animation(), weather(), fight(), arms(), brokenTrack(), ending()};
 }
 

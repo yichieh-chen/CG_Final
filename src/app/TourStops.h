@@ -29,7 +29,7 @@ public:
 
     virtual void simulate(float dt) = 0; // one fixed step of the world
     virtual void mute(bool on) = 0;      // no new sounds, for time that is skipped
-    virtual void tidyUp() = 0;           // no particles, ripples or broken creatures from before
+    virtual void tidyUp() = 0;           // no particles, ripples, whirlpool or broken creatures from before
     virtual void setQuality(Quality quality) = 0;
     virtual int railSamples() const = 0;
     virtual PassView shownView() const = 0;
@@ -39,6 +39,7 @@ public:
     virtual void stopPlaying() = 0;
 
     virtual void throwStone(const glm::vec3& where, float size) = 0; // into the sea
+    virtual void openWhirlpool(const glm::vec3& where) = 0; // it bursts by itself after a while
     virtual void explode(const glm::vec3& where) = 0;
     virtual void shatterCreature() = 0; // of the showcase
 };

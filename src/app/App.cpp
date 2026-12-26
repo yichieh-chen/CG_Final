@@ -166,6 +166,7 @@ public:
         m_scene.particles.splash(where, 1.2f * size);
         m_scene.audio.playAt(Sound::Splash, where);
     }
+    void openWhirlpool(const glm::vec3& where) override { m_app.stirSea(where); }
     void explode(const glm::vec3& where) override
     {
         m_scene.particles.explosion(where, 3.0f);
@@ -1197,9 +1198,10 @@ void App::showBombs()
 
 void App::updateBombShow(float dt)
 {
+    Scene& s = *m_scene;
+    s.world.props.clear();
     if (m_tour->running())
         return; // it has ink of its own
-    Scene& s = *m_scene;
     GameContext context = gameContext();
     s.nextBombIn -= dt;
     if (s.bombsToShow > 0 && s.nextBombIn <= 0.0f) {
@@ -1210,7 +1212,6 @@ void App::updateBombShow(float dt)
     }
     bombview::playEvents(context, s.shownBombs.update(s.world, dt));
     bombview::emitTrails(context, s.shownBombs, dt);
-    s.world.props.clear();
     s.world.ink.clear();
     bombview::addTargetRings(context, s.shownBombs);
     ink::addBombs(s.world.ink, s.shownBombs);
@@ -1220,8 +1221,14 @@ void App::updateBombShow(float dt)
 void App::showWhirlpool()
 {
     m_scene->showcase.settings.visible = false; // it would stand in the middle
-    m_scene->shownVortex.stir({{Showcase::kCenter.x, Showcase::kCenter.z}, 5.0f}, 1);
+    stirSea(Showcase::kCenter);
     lookAt(Showcase::kCenter, 0.12f, 0.45f, 58.0f);
+}
+
+void App::stirSea(const glm::vec3& where)
+{
+    constexpr float kHeartHeight = 5.0f;
+    m_scene->shownVortex.stir({{where.x, where.z}, kHeartHeight}, 1);
 }
 
 void App::stopWhirlpoolShow()

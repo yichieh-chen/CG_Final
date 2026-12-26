@@ -16,6 +16,8 @@ layout(location = 1) out vec4 fragNormal;
 // Waves that are only a few pixels long look like grain. The small ones come from levels of the height map which are
 // this much coarser than the pixels ask for; close to the camera, where a texel covers many pixels, that changes nothing.
 const float CHOP_BIAS = 1.8;
+// The finest chop would tear what is mirrored and the lines of light on the bottom to shreds: bend by less of it.
+const float CALM_CHOP = 0.4;
 
 uniform mat4 uViewProjection;
 uniform vec3 uEye;
@@ -252,7 +254,9 @@ void main()
     reflected.y = side * max(side * reflected.y, 0.02);
     vec3 reflection;
     if (uSceneReflection == 1) {
-        vec2 at = screenUv(vWorld + vec3(reflected.x, -reflected.y, reflected.z) * 15.0, uv);
+        vec3 picture = reflect(ray, side * wallNormal(broad.yz + CALM_CHOP * detail.yz, upright));
+        picture.y = side * max(side * picture.y, 0.02);
+        vec2 at = screenUv(vWorld + vec3(picture.x, -picture.y, picture.z) * 15.0, uv);
         reflection = texture(uReflection, vec2(at.x, 1.0 - at.y)).rgb;
     } else {
         reflection = uUnderwater == 1 ? WATER_DEEP : skyAt(reflected);
@@ -262,8 +266,7 @@ void main()
     if (uUnderwater == 0)
         reflection = mix(reflection, higherSky, smoothstep(2.0, 20.0, pixel.along));
 
-    // Refraction. The finest chop would tear the lines of light on the bottom to shreds: bend by less of it.
-    vec3 bent = refract(ray, side * wallNormal(broad.yz + 0.4 * detail.yz, upright), eta);
+    vec3 bent = refract(ray, side * wallNormal(broad.yz + CALM_CHOP * detail.yz, upright), eta);
     if (dot(bent, bent) < 0.5)
         bent = ray;
     vec3 transmitted;

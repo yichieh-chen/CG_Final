@@ -1,0 +1,310 @@
+#include "app/Tour.h"
+
+#include "app/TourCaption.h"
+#include "core/Assets.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace {
+
+constexpr float kStep = 1.0f / 60.0f;
+constexpr float kStartTime = 60.0f; // of the world, the same at every stop
+
+} // namespace
+
+Tour::Tour(tour::Targets targets) : m_targets(std::move(targets)), m_stops(tour::stops(m_targets.tricks))
+{
+}
+
+float Tour::seconds() const
+{
+    return kStep * static_cast<float>(m_step);
+}
+
+float Tour::length() const
+{
+    float sum = 0.0f;
+    for (const tour::Stop& stop : m_stops)
+        sum += stop.seconds;
+    return sum;
+}
+
+void Tour::start(int stop)
+{
+    tour::Targets& t = m_targets;
+    const World& world = t.world;
+    if (!running()) {
+        Saved saved{world.track.points(), world.track.curveType(), world.train, world.flock, world.weather, world.time,
+                    t.camera, t.chaseView, t.water, t.post, t.view, t.showcase, t.headlight, t.shadows, t.parallax, {}};
+        for (const PerformanceTrick& trick : t.tricks)
+            saved.tricks.push_back(*trick.on);
+        m_saved = std::move(saved);
+    }
+    m_track.clear();
+    begin(std::clamp(stop, 0, static_cast<int>(m_stops.size()) - 1));
+}
+
+void Tour::end()
+{
+    if (!running())
+        return;
+    tour::Targets& t = m_targets;
+    World& world = t.world;
+    t.stage.stopPlaying();
+    t.stage.clearParticles();
+    t.sketch.cancel();
+    world.props.clear();
+    world.dynamicMeshes.clear();
+    world.ink.clear();
+    world.gapBegin = world.gapEnd = 0.0f;
+    world.track.setCurveType(m_saved->curveType);
+    world.track.setPoints(m_saved->points);
+    world.train = m_saved->train;
+    world.flock = m_saved->flock;
+    world.weather = m_saved->weather;
+    world.time = m_saved->time;
+    t.stage.setQuality(t.settings.quality);
+    t.water = m_saved->water;
+    t.post = m_saved->post;
+    t.view = m_saved->view;
+    t.showcase = m_saved->showcase;
+    t.headlight = m_saved->headlight;
+    t.shadows = m_saved->shadows;
+    t.parallax = m_saved->parallax;
+    for (size_t i = 0; i < t.tricks.size(); ++i)
+        *t.tricks[i].on = m_saved->tricks[i];
+    t.camera = m_saved->camera;
+    t.chaseView = m_saved->chaseView;
+    m_saved.reset();
+    m_held = false;
+}
+
+void Tour::update(float dt)
+{
+    obey(std::exchange(m_command, Command::None));
+    if (!running())
+        return;
+    if (!m_held && seconds() >= current().seconds) {
+        if (m_index + 1 == static_cast<int>(m_stops.size())) {
+            end();
+            return;
+        }
+        begin(m_index + 1);
+    }
+    if (!m_held) {
+        doCues();
+        if (current().animate)
+            current().animate(m_targets, seconds());
+        ++m_step;
+    }
+    // A fight waits while it is held, so that one can walk around in it. Everything else goes on.
+    if (m_held && current().act)
+        m_targets.camera.update(dt);
+    else
+        m_targets.stage.simulate(dt);
+    moveCamera(dt);
+    recordGauges();
+}
+
+void Tour::obey(Command command)
+{
+    switch (command) {
+    case Command::None:
+        break;
+    case Command::Next:
+        if (m_index + 1 < static_cast<int>(m_stops.size()))
+            begin(m_index + 1);
+        else
+            end();
+        break;
+    case Command::Back:
+        begin(std::max(m_index - 1, 0));
+        break;
+    case Command::Hold:
+        hold(!m_held);
+        break;
+    case Command::End:
+        end();
+        break;
+    }
+}
+
+void Tour::begin(int index)
+{
+    m_index = index;
+    m_step = 0;
+    m_cue = 0;
+    m_tag.clear();
+    m_tagStep = 0;
+    m_held = false;
+    m_shot = nullptr;
+    m_offset = {};
+    const tour::Stop& stop = current();
+    m_traces.assign(stop.gauges.size(), {});
+
+    // What happens before the stop is skipped, so that nothing begins from rest.
+    tour::Targets& t = m_targets;
+    t.stage.mute(true);
+    setScene(stop);
+    doCues();
+    moveCamera(0.0f);
+    const int least = static_cast<int>(std::lround(stop.warmUp / kStep));
+    const int most = static_cast<int>(std::lround(stop.warmUpLimit / kStep));
+    for (int i = 0; i < least || (stop.ready && i < most && !stop.ready(t)); ++i) {
+        t.stage.simulate(kStep);
+        moveCamera(0.0f);
+    }
+    t.stage.mute(false);
+}
+
+// Everything on and at its beginning, whatever happened before.
+void Tour::setScene(const tour::Stop& stop)
+{
+    tour::Targets& t = m_targets;
+    World& world = t.world;
+    t.stage.stopPlaying();
+    t.stage.clearParticles();
+    t.sketch.cancel();
+    world.props.clear();
+    world.dynamicMeshes.clear();
+    world.ink.clear();
+    world.gapBegin = world.gapEnd = 0.0f;
+    world.time = kStartTime;
+    world.flock = Flock();
+    world.weather = Weather();
+    world.weather.lightning = m_saved->weather.lightning; // some people cannot stand it
+    world.weather.jumpTo(stop.mood);
+    loadTrack(stop.track);
+    world.train = Train();
+    world.train.setCarCount(stop.cars);
+    world.train.cruiseSpeed = stop.speed;
+    world.train.usePhysics = stop.gravity;
+    world.train.running = true;
+    world.train.place(world.track, stop.trainAt);
+
+    t.water = WaterSettings();
+    t.post = PostSettings();
+    t.view = WorldViewSettings();
+    t.view.controlPoints = false;
+    t.showcase = ShowcaseSettings();
+    t.headlight = t.shadows = t.parallax = true;
+    for (const PerformanceTrick& trick : t.tricks)
+        *trick.on = true;
+    t.stage.setQuality(t.settings.quality);
+    if (stop.act) {
+        t.stage.playAct(*stop.act);
+        world.weather.jumpTo(stop.mood);
+    }
+}
+
+// A stop may change its track, but most of them leave it alone.
+void Tour::loadTrack(const char* name)
+{
+    Track& track = m_targets.world.track;
+    if (m_track == name && m_trackRevision == track.revision())
+        return;
+    track.setCurveType(CurveType::BSpline);
+    track.load(assetPath(std::string("tracks/") + name));
+    m_track = name;
+    m_trackRevision = track.revision();
+}
+
+void Tour::doCues()
+{
+    const std::vector<tour::Cue>& cues = current().cues;
+    for (; m_cue < cues.size() && cues[m_cue].at <= seconds() + 0.5f * kStep; ++m_cue) {
+        const tour::Cue& cue = cues[m_cue];
+        if (cue.act)
+            cue.act(m_targets);
+        if (!cue.tag.empty()) {
+            m_tag = cue.tag;
+            m_tone = cue.tone;
+            m_tagStep = m_step;
+        }
+    }
+}
+
+// Along the path, plus what the mouse has done while the tour was held. That goes back to nothing
+// as soon as the tour goes on.
+void Tour::moveCamera(float dt)
+{
+    const tour::Shot& shot = tour::shotAt(current(), seconds());
+    Camera& camera = m_targets.camera;
+    if (&shot != m_shot) { // a cut
+        m_shot = &shot;
+        m_offset = {};
+        m_targets.chaseView = shot.view == tour::View::Gun;
+        camera.mode = shot.view == tour::View::Top ? CameraMode::TopDown : shot.view == tour::View::Train ? CameraMode::Ride : CameraMode::Orbit;
+        camera.resetRideLook();
+    } else if (m_held) {
+        m_offset = m_offset + (camera.pose() - m_shown);
+    } else {
+        constexpr float kReturn = 4.0f; // per second
+        m_offset = m_offset * std::exp(-kReturn * dt);
+    }
+    if (shot.view == tour::View::Gun)
+        return;
+    camera.setPose(tour::poseAt(shot, seconds(), m_targets.world) + m_offset);
+    m_shown = camera.pose();
+}
+
+void Tour::hold(bool on)
+{
+    m_held = on;
+    if (m_shot->view != tour::View::Gun) {
+        m_shown = m_targets.camera.pose();
+        return;
+    }
+    // The view from behind the gun cannot be turned: the free camera takes its place.
+    m_targets.chaseView = !on;
+    if (!on)
+        return;
+    const PassView view = m_targets.stage.shownView();
+    const glm::vec3 back(view.view[0].z, view.view[1].z, view.view[2].z);
+    constexpr float kDistance = 40.0f;
+    m_targets.camera.setOrbit(view.eye - kDistance * back, std::atan2(back.x, back.z), std::asin(glm::clamp(back.y, -1.0f, 1.0f)), kDistance);
+}
+
+void Tour::recordGauges()
+{
+    const std::vector<tour::Gauge>& gauges = current().gauges;
+    for (size_t i = 0; i < gauges.size() && !m_held; ++i)
+        m_traces[i].push_back(gauges[i].value(m_targets));
+}
+
+void Tour::handleKeys()
+{
+    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+    if (pressed(ImGuiKey_RightArrow) || pressed(ImGuiKey_Space))
+        order(Command::Next);
+    if (pressed(ImGuiKey_LeftArrow))
+        order(Command::Back);
+    if (pressed(ImGuiKey_P))
+        order(Command::Hold);
+    if (pressed(ImGuiKey_Escape))
+        order(Command::End);
+}
+
+void Tour::draw(float width, float height) const
+{
+    tour::Caption caption;
+    caption.stop = &current();
+    caption.number = m_index + 1;
+    caption.count = static_cast<int>(m_stops.size());
+    caption.seconds = seconds();
+    caption.tag = m_tag;
+    caption.tone = m_tone;
+    caption.tagAge = kStep * static_cast<float>(m_step - m_tagStep);
+    caption.traces = &m_traces;
+    caption.held = m_held;
+    caption.view = m_targets.stage.shownView();
+    if (current().hand)
+        caption.hand = current().hand(seconds());
+    if (current().labels)
+        caption.labels = current().labels(m_targets, seconds());
+    tour::drawCaption(caption, width, height);
+}

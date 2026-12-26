@@ -99,6 +99,36 @@ void Camera::setTarget(const glm::vec3& target)
     constrainOrbit();
 }
 
+CameraPose Camera::pose() const
+{
+    switch (mode) {
+    case CameraMode::Orbit:
+        return {m_target, m_yaw, m_pitch, m_distance};
+    case CameraMode::TopDown:
+        return {{m_topCenter.x, 0.0f, m_topCenter.y}, 0.0f, 0.0f, m_topHalfHeight};
+    case CameraMode::Ride:
+        return {glm::vec3(0.0f), m_lookYaw, m_lookPitch, 0.0f};
+    }
+    return {};
+}
+
+void Camera::setPose(const CameraPose& pose)
+{
+    switch (mode) {
+    case CameraMode::Orbit:
+        setOrbit(pose.target, pose.yaw, pose.pitch, pose.distance);
+        break;
+    case CameraMode::TopDown:
+        m_topCenter = glm::clamp(glm::vec2(pose.target.x, pose.target.z), glm::vec2(-kPanLimit), glm::vec2(kPanLimit));
+        m_topHalfHeight = std::clamp(pose.distance, kMinTopHalfHeight, kMaxTopHalfHeight);
+        break;
+    case CameraMode::Ride:
+        m_lookYaw = pose.yaw;
+        m_lookPitch = pose.pitch;
+        break;
+    }
+}
+
 void Camera::constrainOrbit()
 {
     const float lowest = std::asin(std::clamp((kMinEyeHeight - m_target.y) / m_distance, -1.0f, 1.0f));

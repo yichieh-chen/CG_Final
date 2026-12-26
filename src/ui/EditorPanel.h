@@ -43,6 +43,7 @@ public:
         bool frameTrack = false;
         bool lookAtShowcase = false;
         bool settingsChanged = false;
+        bool startTour = false;
     };
     void draw(Targets& t);
     // Right edge of the space that the panel covers at its first position.

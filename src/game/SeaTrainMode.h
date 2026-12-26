@@ -20,6 +20,8 @@ public:
 
     void enter(GameContext& context) override; // to the title
     void play(GameContext& context, Difficulty difficulty); // starts a round without it
+    // Starts with a later act: always the same round, whatever has been played before.
+    void playAct(GameContext& context, SeaTrainRules::Act act);
     void leave(GameContext& context) override; // the world is again as it was before enter()
     void update(GameContext& context, const GameInput& input, float dt) override; // after the train has moved
     void drawHud(const GameContext& context, float width, float height) override;
@@ -37,9 +39,11 @@ public:
     bool goBack(); // one step towards the editor: the pause menu, the title; false when it is already there
     bool wantsToLeave() const { return m_wantsToLeave; }
     bool wantsToQuit() const { return m_wantsToQuit; }
+    bool wantsTour() const { return m_wantsTour; }
     bool usesPointer() const { return m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
 
     GameInput autoplay(); // input of the automatic player
+    const BossFight& boss() const { return m_boss; }
 
 private:
     struct Saved {
@@ -91,4 +95,5 @@ private:
     bool m_toTitle = false;
     bool m_wantsToLeave = false;
     bool m_wantsToQuit = false;
+    bool m_wantsTour = false;
 };

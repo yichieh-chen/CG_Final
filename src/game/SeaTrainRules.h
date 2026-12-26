@@ -84,6 +84,7 @@ public:
     explicit SeaTrainRules(const World& world);
 
     void start(World& world, std::uint32_t seed, Difficulty difficulty = Difficulty::Normal);
+    void skipTo(Act act) { beginAct(act); } // right after start(), to show a later part
     void step(World& world, const WaterSettings& water, const GameInput& input, const BossLink& boss, float dt);
 
     // Reported by the owner of the boss.

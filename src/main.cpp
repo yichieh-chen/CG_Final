@@ -85,6 +85,10 @@ int main(int argc, char** argv)
                 return usage(argv[0]);
         } else if (arg == "--play") {
             start = StartScreen::Game;
+        } else if (arg == "--tour") {
+            options.tour = 0;
+            if (left >= 1 && argv[i + 1][0] != '-')
+                options.tour = std::atoi(argv[++i]) - 1;
         } else if (arg == "--no-ui") {
             options.showUi = false;
         } else {

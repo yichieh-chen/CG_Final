@@ -1,0 +1,86 @@
+#pragma once
+
+#include "app/TourStops.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+// The program presents itself: one stop after another for every graded technique, with a camera
+// move, switches that go on and off by themselves and a caption. The table is in TourStops.
+// Time counts in fixed steps and every stop sets up its whole scene, so a tour is always the same,
+// and a stop looks the same from wherever one comes.
+class Tour {
+public:
+    explicit Tour(tour::Targets targets);
+
+    void start(int stop = 0); // remembers how everything is
+    void end();               // and gives it back
+    bool running() const { return m_saved.has_value(); }
+
+    void update(float dt);    // one fixed step, instead of a step of the world
+    void handleKeys();        // inside a frame of Dear ImGui
+    void draw(float width, float height) const; // the same
+
+    bool showsGame() const { return running() && current().act.has_value(); }
+    bool held() const { return m_held; } // the mouse moves the camera
+    int stop() const { return m_index; }
+    float seconds() const;    // since the stop has begun
+    const std::vector<tour::Stop>& stops() const { return m_stops; }
+    float length() const;     // seconds of the whole tour
+
+    enum class Command { None, Next, Back, Hold, End };
+    void order(Command command) { m_command = command; } // carried out by the next step
+
+private:
+    // How everything was before the tour.
+    struct Saved {
+        std::vector<ControlPoint> points;
+        CurveType curveType = CurveType::BSpline;
+        Train train;
+        Flock flock;
+        Weather weather;
+        float time = 0.0f;
+        Camera camera;
+        bool chaseView = false;
+        WaterSettings water;
+        PostSettings post;
+        WorldViewSettings view;
+        ShowcaseSettings showcase;
+        bool headlight = false;
+        bool shadows = false;
+        bool parallax = false;
+        std::vector<bool> tricks;
+    };
+
+    const tour::Stop& current() const { return m_stops[static_cast<size_t>(m_index)]; }
+    void obey(Command command);
+    void begin(int index);
+    void setScene(const tour::Stop& stop);
+    void loadTrack(const char* name);
+    void doCues();
+    void moveCamera(float dt);
+    void hold(bool on);
+    void recordGauges();
+
+    tour::Targets m_targets;
+    std::vector<tour::Stop> m_stops;
+    std::optional<Saved> m_saved;
+    Command m_command = Command::None;
+
+    int m_index = 0;
+    int m_step = 0; // since the stop has begun
+    size_t m_cue = 0; // the next one
+    std::string m_tag;
+    tour::Tone m_tone = tour::Tone::Plain;
+    int m_tagStep = 0;
+    std::vector<std::vector<float>> m_traces; // of the gauges, one value per step
+
+    bool m_held = false;
+    const tour::Shot* m_shot = nullptr;
+    CameraPose m_shown;  // what the camera was told last
+    CameraPose m_offset; // from the path: what the mouse has done while the tour was held
+
+    std::string m_track; // the one that was loaded last
+    unsigned m_trackRevision = 0;
+};

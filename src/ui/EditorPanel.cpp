@@ -48,6 +48,9 @@ void EditorPanel::draw(Targets& t)
         ImGui::SameLine();
         ImGui::RadioButton("Train (3)", &mode, static_cast<int>(CameraMode::Ride));
         t.camera.mode = static_cast<CameraMode>(mode);
+        if (ImGui::Button("Guided tour"))
+            t.startTour = true;
+        tip("Shows every technique by itself, in less than three minutes. Esc ends it.");
 
         if (ImGui::CollapsingHeader("Train", ImGuiTreeNodeFlags_DefaultOpen))
             drawTrain(t);

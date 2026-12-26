@@ -462,7 +462,7 @@ void SeaTrainRules::addRailTreasure(const World& world)
     Treasure treasure;
     treasure.id = m_nextId++;
     treasure.onRails = true;
-    treasure.s = world.track.arcLengthAt(world.track.paramAt(train.position() + std::min(m_rng.range(70.0f, 100.0f), std::max(room, 15.0f))));
+    treasure.param = world.track.paramAt(train.position() + std::min(m_rng.range(70.0f, 100.0f), std::max(room, 15.0f)));
     m_treasures.push_back(treasure);
 }
 
@@ -496,9 +496,9 @@ void SeaTrainRules::updateTreasures(const World& world, const WaterSettings& wat
             treasure.position.y = sineWaveHeight(water, xz, world.time) - 0.4f;
             return treasure.age > 5.0f && glm::distance(treasure.position, gun) > kLoseSight;
         }
-        const Frame frame = world.track.frameAt(treasure.s);
+        const Frame frame = world.track.frameAtParam(treasure.param);
         treasure.position = frame.position + (2.6f + 0.5f * std::sin(3.0f * treasure.age)) * frame.up;
-        const float ahead = arcDelta(world.track, world.train.position() + 3.0f, treasure.s);
+        const float ahead = arcDelta(world.track, world.train.position() + 3.0f, world.track.arcLengthAt(treasure.param));
         if (ahead > 0.0f || ahead < -12.0f)
             return treasure.age > 30.0f;
         if (ending())

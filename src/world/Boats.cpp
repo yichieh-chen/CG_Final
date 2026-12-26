@@ -88,7 +88,8 @@ void Boats::update(const World& world, const HeightFn& ground, const HeightFn& s
         }
     }
     std::array<bool, kCount> jumps{};
-    if (first || world.track.revision() != m_trackRevision) {
+    const bool broken = world.gapBegin != world.gapEnd; // for a while only; then it is as it was
+    if (first || (!broken && world.track.revision() != m_trackRevision)) {
         m_trackRevision = world.track.revision();
         for (Boat& boat : m_boats)
             boat.detour += courseAt(boat.bearing);

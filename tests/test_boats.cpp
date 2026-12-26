@@ -253,6 +253,34 @@ void testEdit(const Terrain& terrain)
     CHECK(other.buoys()[0].position == buoy);
 }
 
+// The boss throws a point of the track out for a while. No buoy jumps to another place and back because of that.
+void testBrokenTrack(const Terrain& terrain)
+{
+    for (const std::string& name : kTracks) {
+        Sea sea(terrain, name);
+        sea.step();
+        const std::vector<Buoy> before = sea.world.boats.buoys();
+        const auto same = [&] {
+            const std::vector<Buoy>& now = sea.world.boats.buoys();
+            return std::equal(now.begin(), now.end(), before.begin(), before.end(), [](const Buoy& a, const Buoy& b) { return a.position == b.position; });
+        };
+        Track& track = sea.world.track;
+        for (int i = 0; i < static_cast<int>(track.points().size()); ++i) {
+            const ControlPoint old = track.points()[static_cast<size_t>(i)];
+            for (const glm::vec3& away : {glm::vec3(16.0f, 15.0f, 0.0f), glm::vec3(-16.0f, 15.0f, 0.0f)}) {
+                track.setPoint(i, {old.position + away, old.up});
+                sea.world.gapEnd = 24.0f;
+                sea.step();
+                CHECK(same());
+                track.setPoint(i, old);
+                sea.world.gapEnd = 0.0f;
+                sea.step();
+                CHECK(same());
+            }
+        }
+    }
+}
+
 void testDeterminism(const Terrain& terrain)
 {
     Sea a(terrain, "spiral"), b(terrain, "spiral");
@@ -276,6 +304,7 @@ int main(int, char** argv)
     testBoats(terrain);
     testBuoys(terrain);
     testEdit(terrain);
+    testBrokenTrack(terrain);
     testDeterminism(terrain);
     return 0;
 }

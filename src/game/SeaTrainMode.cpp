@@ -601,7 +601,7 @@ void SeaTrainMode::addProps(World& world) const
         const float grow = SeaTrainRules::kTreasureScale * std::min(treasure.age / 0.3f, 1.0f);
         glm::mat4 m = glm::translate(identity, treasure.position);
         if (treasure.onRails) {
-            const Frame frame = world.track.frameAt(treasure.s);
+            const Frame frame = world.track.frameAtParam(treasure.param);
             m = frame.matrix();
             m[3] = glm::vec4(treasure.position, 1.0f);
             m = glm::rotate(m, 2.2f * treasure.age, up);

@@ -83,23 +83,31 @@ void addSucker(MeshData& mesh, const glm::vec3& center, const glm::vec3& normal,
 Tentacle::Tentacle(const glm::vec3& root, float direction, float length, float radius, float phase)
     : m_root(root), m_direction(direction), m_length(length), m_radius(radius), m_phase(phase)
 {
-    m_pose.emerge = 0.0f;
-    rebuildCurve();
+    m_pose.emerge = m_nextPose.emerge = 0.0f;
+    m_nextDirection = direction;
+    rebuildCurve(1.0f);
 }
 
+// The pose follows m_nextPose, and that one the target. Two steps instead of one let the arm set off gently.
 void Tentacle::update(const TentaclePose& target, float direction, float rate, float dt)
 {
     m_time += dt;
-    const float blend = 1.0f - std::exp(-rate * dt);
-    const auto approach = [blend](float& value, float goal) { value += (goal - value) * blend; };
-    approach(m_pose.emerge, target.emerge);
-    approach(m_pose.lean, target.lean);
-    approach(m_pose.bend, target.bend);
-    approach(m_pose.curl, target.curl);
-    approach(m_pose.sway, target.sway);
-    const float turn = std::remainder(direction - m_direction, kTwoPi);
-    m_direction += turn * blend;
-    rebuildCurve();
+    constexpr float kTwoSteps = 1.7f; // they need as long together as one step with the plain rate
+    const float blend = 1.0f - std::exp(-kTwoSteps * rate * dt);
+    const auto follow = [blend](TentaclePose& pose, const TentaclePose& goal) {
+        const auto approach = [blend](float& value, float wanted) { value += (wanted - value) * blend; };
+        approach(pose.emerge, goal.emerge);
+        approach(pose.lean, goal.lean);
+        approach(pose.bend, goal.bend);
+        approach(pose.curl, goal.curl);
+        approach(pose.sway, goal.sway);
+    };
+    follow(m_nextPose, target);
+    follow(m_pose, m_nextPose);
+    m_nextDirection += blend * std::remainder(direction - m_nextDirection, kTwoPi);
+    m_direction += blend * std::remainder(m_nextDirection - m_direction, kTwoPi);
+    constexpr float kSwing = 30.0f; // per second
+    rebuildCurve(1.0f - std::exp(-kSwing * dt));
 }
 
 void Tentacle::reachFor(const glm::vec3& goal, float share)
@@ -131,7 +139,7 @@ TentaclePose Tentacle::archTo(const glm::vec3& goal) const
     return {1.0f, angle - half + 0.5f * perRing, perRing * static_cast<float>(kRings - 1), 0.0f, 0.05f};
 }
 
-void Tentacle::rebuildCurve()
+void Tentacle::rebuildCurve(float swing)
 {
     const glm::vec3 outward(std::sin(m_direction), 0.0f, std::cos(m_direction));
     const glm::vec3 side(outward.z, 0.0f, -outward.x);
@@ -139,7 +147,7 @@ void Tentacle::rebuildCurve()
     const float step = m_length / static_cast<float>(kRings - 1);
 
     m_path.resize(kRings);
-    std::vector<glm::vec3> tangents(kRings); // from each ring to the next one
+    std::vector<glm::vec3> tangents(kRings);
     // Sunk, the whole arm hangs below the surface.
     glm::vec3 position = m_root - up * (1.0f - m_pose.emerge) * (m_length + 4.0f);
     for (int i = 0; i < kRings; ++i) {
@@ -155,6 +163,19 @@ void Tentacle::rebuildCurve()
     }
     if (m_share > 0.0f)
         reachWith(tangents, side);
+    // The inverse kinematics can find quite another way for a slightly different goal; the arm swings over to it,
+    // in two steps like the pose.
+    if (swing < 1.0f) {
+        for (size_t i = 0; i < tangents.size(); ++i) {
+            m_nextTangents[i] = glm::normalize(glm::mix(m_nextTangents[i], tangents[i], swing));
+            tangents[i] = glm::normalize(glm::mix(m_tangents[i], m_nextTangents[i], swing));
+            if (i + 1 < tangents.size())
+                m_path[i + 1].position = m_path[i].position + step * tangents[i];
+        }
+    } else {
+        m_nextTangents = tangents;
+    }
+    m_tangents = tangents;
 
     // The suckers start on the outer side and are carried along without any twist.
     for (size_t i = 0; i < m_path.size(); ++i) {

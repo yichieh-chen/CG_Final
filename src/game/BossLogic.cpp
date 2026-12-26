@@ -690,7 +690,7 @@ void BossLogic::slowTrain(World& world, float dt)
     if (m_slowFor > 0.0f) {
         const float left = wrap(world.gapBegin - kNose - m_trainPosition, length);
         const float allowed = left * std::min(dt / m_slowFor, 1.0f);
-        if (m_covered < 0.5f * length && m_covered > allowed) {
+        if (m_covered > allowed) {
             world.train.nudge(world.track, allowed - m_covered);
             m_covered = allowed;
             m_braking = world.train.speed() > 1.0f;
@@ -790,7 +790,8 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
     Events events;
     if (m_state == State::Inactive)
         return events;
-    m_covered = wrap(world.train.position() - m_trainPosition, world.track.length());
+    // It never drives backwards: a train at rest only seems to, by a rounding error, and has not gone round the loop.
+    m_covered = std::max(std::remainder(world.train.position() - m_trainPosition, world.track.length()), 0.0f);
     m_stateTime += dt;
     m_stay += dt;
     m_openLeft = std::max(m_openLeft - dt, 0.0f);

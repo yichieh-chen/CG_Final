@@ -45,7 +45,7 @@ public:
     static constexpr int kHand = 25; // ring
 
 private:
-    void rebuildCurve();
+    void rebuildCurve(float swing); // how far the arm gets from its last shape to the new one, 0..1
     void reachWith(std::vector<glm::vec3>& tangents, const glm::vec3& side); // bends m_path and tangents
 
     glm::vec3 m_root;
@@ -55,7 +55,11 @@ private:
     float m_phase;
     float m_time = 0.0f;
     TentaclePose m_pose;
+    TentaclePose m_nextPose; // on the way to the target
+    float m_nextDirection;
     glm::vec3 m_goal{0.0f};
     float m_share = 0.0f;
     std::vector<Frame> m_path;
+    std::vector<glm::vec3> m_tangents; // from each ring to the next one
+    std::vector<glm::vec3> m_nextTangents; // on the way to what the pose and the goal ask for
 };

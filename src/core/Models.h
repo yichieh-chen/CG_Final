@@ -25,7 +25,14 @@ MeshData lathe(const std::vector<glm::vec2>& profile, int segments, const glm::v
 // Colours and uvs that differ on the two sides of an edge keep their sharp border.
 MeshData loopSubdivide(const MeshData& mesh);
 
-struct IslandParams { float radius = 60.0f; float height = 22.0f; float baseDepth = 18.0f; unsigned seed = 1; int resolution = 96; };
+struct IslandParams {
+    float radius = 60.0f;
+    float height = 22.0f;
+    float baseDepth = 18.0f;
+    unsigned seed = 1;
+    int resolution = 96;
+    float plateau = 0.0f; // radius of level ground in the middle, for a lighthouse
+};
 struct Island {
     MeshData mesh;                                 // centred on the origin, waterline at y = 0
     std::function<float(float x, float z)> height; // local coordinates; -baseDepth outside the mesh

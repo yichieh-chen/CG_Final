@@ -172,14 +172,14 @@ MeshData tunnelPortal(const TunnelShape& shape, float roll, const GroundAround& 
     addPolygon(mesh, {{sill[0], 0.6f}, {sill[1], 0.6f}, {sill[1], kBack}, {sill[0], kBack}}, kDarkStone);
     creaseNormals(mesh, 22.0f);
 
-    // Loose stones, where the hill is flat enough for them. They are made only once, because a portal is built
-    // again for every step in which a control point is dragged.
+    // Loose stones, where the hill is flat enough for them and out of the way of the camera over the track. They are
+    // made only once, because a portal is built again for every step in which a control point is dragged.
     static const std::array<MeshData, 4> stones = {rock({1.0f, 0.35f, 1}), rock({1.0f, 0.35f, 2}), rock({1.0f, 0.35f, 3}), rock({1.0f, 0.35f, 4})};
     constexpr int kTries = 14;
     Rng rng(seed);
     for (int i = 0; i < kTries; ++i) {
-        const float size = rng.range(0.5f, 1.5f), x = rng.range(-13.0f, 13.0f), z = rng.range(-9.0f, -3.0f);
-        const float turn = rng.range(0.0f, 360.0f);
+        const float size = rng.range(0.4f, 1.1f), z = rng.range(-9.0f, -3.0f), turn = rng.range(0.0f, 360.0f);
+        const float x = (i % 2 == 0 ? 1.0f : -1.0f) * rng.range(3.6f, 13.0f);
         const float y = ground(x, z);
         const glm::vec2 slope(ground(x + 1.0f, z) - y, ground(x, z - 1.0f) - y);
         if (glm::length(slope) < 0.5f && isWhole(x, y))

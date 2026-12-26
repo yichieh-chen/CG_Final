@@ -322,8 +322,14 @@ bool Earthworks::ribFits(size_t sample, models::RibSpot& spot) const
     constexpr float kLongestLeg = 9.0f; // below the rails
     constexpr float kBeach = 0.6f;      // above the sea
     const Sample& s = m_samples[sample];
-    if (s.tunnel || !s.nearby || !s.regular)
+    if (s.tunnel || !s.nearby)
         return false;
+    // The roof of the train leans over them where the track goes on steeply.
+    const size_t all = m_samples.size(), near = std::min(static_cast<size_t>(std::lround(m_shape.crown() / m_spacing)), all / 2);
+    for (size_t k = 0; k <= 2 * near; ++k) {
+        if (!m_samples[(sample + all - near + k) % all].regular)
+            return false;
+    }
     const float across = (m_shape.halfWidth + 0.8f) * spot.size - 1.0f;
     for (int side = 0; side < 2; ++side) {
         const float x = side == 0 ? -across : across;
@@ -401,6 +407,37 @@ std::uint32_t Earthworks::zone(const glm::vec2& p) const
     return bits;
 }
 
+glm::vec2 Earthworks::Stretch::nearest(const glm::vec2& p) const
+{
+    const glm::vec2 d = p - from;
+    const float t = std::min(std::max(glm::dot(d, along) * perLength2, 0.0f), 1.0f);
+    const glm::vec2 off = d - t * along;
+    return {t, glm::dot(off, off)};
+}
+
+glm::vec2 Earthworks::Stretch::cutting(const glm::vec2& p) const
+{
+    const glm::vec2 here = nearest(p);
+    const float beyond = std::sqrt(here.y) - glm::mix(half.x, half.y, here.x);
+    return {glm::mix(level.x, level.y, here.x) + cuttingSide(beyond), beyond};
+}
+
+// As high as the rock around the portal. Further out, the cutting in front of it goes on, or the ground would have a step.
+float Earthworks::wallOf(size_t index, float x) const
+{
+    const Portal& at = portal(index);
+    const float rock = at.position.y + at.stretch * (m_shape.wallTop(x) - kBelowCoping);
+    if (std::abs(x) < kBedHalfAtPortal)
+        return rock;
+    const glm::vec2 p = planar(at.position) + x * at.right;
+    float side = kFar;
+    for (const Stretch& s : cellAt(p)) {
+        if (s.hidden & 1u << index)
+            side = std::min(side, s.cutting(p).x);
+    }
+    return std::max(rock, side);
+}
+
 models::GroundEdit::Levels Earthworks::levels(const glm::vec2& p, float natural, std::uint32_t zone) const
 {
     Levels result;
@@ -410,19 +447,12 @@ models::GroundEdit::Levels Earthworks::levels(const glm::vec2& p, float natural,
     if (m_samples.empty())
         return result;
 
-    const auto alongAndAway = [&p](const Stretch& s) { // fraction of the stretch and squared distance from it
-        const glm::vec2 d = p - s.from;
-        const float t = std::min(std::max(glm::dot(d, s.along) * s.perLength2, 0.0f), 1.0f);
-        const glm::vec2 off = d - t * s.along;
-        return glm::vec2(t, glm::dot(off, off));
-    };
-
     // The hill over a tunnel is as high as the wall of its portals and falls away to all sides like it.
     for (const std::vector<Stretch>& vault : m_vaults) {
         float distance2 = kInfluence * kInfluence;
         float top = 0.0f;
         for (const Stretch& s : vault) {
-            const glm::vec2 here = alongAndAway(s);
+            const glm::vec2 here = s.nearest(p);
             if (here.y < distance2) {
                 distance2 = here.y;
                 top = glm::mix(s.level.x, s.level.y, here.x);
@@ -442,22 +472,19 @@ models::GroundEdit::Levels Earthworks::levels(const glm::vec2& p, float natural,
     for (size_t i = 0; i < 2 * m_tunnels.size(); ++i) {
         const Portal& at = portal(i);
         const glm::vec2 d = p - planar(at.position);
-        const float x = std::abs(glm::dot(d, at.right)), out = glm::dot(d, at.out);
-        result.changed = result.changed || (x < kFaceHalf + 3.0f && std::abs(out) < 3.0f);
-        if (!(zone & 1u << i))
-            continue;
-        const float wall = std::max(m_shape.wallTop(x) - kBelowCoping, m_shape.floor + cuttingSide(x - kBedHalfAtPortal));
-        result.cut = std::min(result.cut, at.position.y + at.stretch * wall - 1.5f * std::min(out, 0.0f));
+        const float x = glm::dot(d, at.right), out = glm::dot(d, at.out);
+        result.changed = result.changed || (std::abs(x) < kFaceHalf + 3.0f && std::abs(out) < 3.0f);
+        if (zone & 1u << i)
+            result.cut = std::min(result.cut, wallOf(i, x) - 1.5f * std::min(out, 0.0f));
     }
 
     for (const Stretch& s : cellAt(p)) {
         if (zone & s.hidden)
             continue;
-        const glm::vec2 here = alongAndAway(s);
-        const float beyond = std::sqrt(here.y) - glm::mix(s.half.x, s.half.y, here.x);
-        result.cut = std::min(result.cut, glm::mix(s.level.x, s.level.y, here.x) + cuttingSide(beyond));
+        const glm::vec2 cutting = s.cutting(p);
+        result.cut = std::min(result.cut, cutting.x);
         if (s.buried)
-            result.bed = std::min(result.bed, beyond);
+            result.bed = std::min(result.bed, cutting.y);
     }
     if (std::abs(result.raised - natural) < 1e-3f) // exactly, or the new part would not join the old one
         result.raised = natural;

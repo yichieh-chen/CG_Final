@@ -83,6 +83,9 @@ private:
         glm::vec2 half{0.0f};  // width of the bed at both ends
         std::uint32_t hidden = 0; // in this zone: it lies in front of that portal
         bool buried = false;
+
+        glm::vec2 nearest(const glm::vec2& p) const; // fraction of the stretch and squared distance from it
+        glm::vec2 cutting(const glm::vec2& p) const; // height of its cutting and distance from the edge of the bed
     };
 
     void readTrack(const TrackSamples& track, const glm::vec3& origin);
@@ -93,6 +96,7 @@ private:
     bool isBehind(size_t portal, const glm::vec2& p) const;
     bool ribFits(size_t sample, models::RibSpot& spot) const; // on open track; fills in its feet
     Levels levelsAt(const glm::vec2& p, std::uint32_t zone) const;
+    float wallOf(size_t portal, float x) const; // height of the ground just behind it, at most
     const Portal& portal(size_t index) const { return m_tunnels[index / 2].portals[index % 2]; }
     const std::vector<Stretch>& cellAt(const glm::vec2& p) const;
     size_t next(size_t i) const { return i + 1 < m_samples.size() ? i + 1 : 0; }

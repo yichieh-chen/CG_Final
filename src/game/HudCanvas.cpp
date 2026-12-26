@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace hud {
 
@@ -124,34 +126,114 @@ void Canvas::arrow(const ImVec2& p, const glm::vec2& d, float size, ImU32 color)
     shape(size, color, glm::vec2(0.0f));
 }
 
-float Canvas::key(float x, float y, float h, const char* label, bool down) const
+namespace {
+
+constexpr float kKeyHeight = 1.7f; // times the size of the lettering beside it
+
+struct Part {
+    std::string text;
+    bool picture;
+};
+
+// "[W] FASTER" is a picture and a word.
+std::vector<Part> partsOf(const std::string& line)
 {
-    const float size = 0.5f * h;
-    const float w = std::max(measure(label, size).x + 0.5f * h, h);
-    const float b = 3.0f * u;
-    const float face = 0.8f * h;
-    const float top = y + (down ? 0.13f * h : 0.0f);
-    slab(x - b, y - b, w + 2.0f * b, h + 2.0f * b, kInk);
-    slab(x, y + h - face, w, face, IM_COL32(150, 128, 160, 255));
-    slab(x + 0.5f * kSlant * (h - face), top, w, face, down ? kGold : kPaper);
-    text(x + 0.5f * w, top + 0.5f * (face - size), size, kInk, label, Align::Center);
-    return w;
+    std::vector<Part> parts;
+    size_t at = 0;
+    while (at < line.size()) {
+        const size_t bracket = line[at] == '[' ? 1 : 0;
+        const size_t end = std::min(line.find(bracket ? ']' : '[', at), line.size());
+        parts.push_back({line.substr(at + bracket, end - at - bracket), bracket == 1});
+        at = end + bracket;
+    }
+    return parts;
 }
 
-void Canvas::mouse(float x, float y, float h, bool down) const
+bool showsMouse(const std::string& name)
 {
-    const float b = 3.0f * u;
-    const ImVec2 lo(x, y);
-    const ImVec2 hi(x + 0.7f * h, y + h);
+    return name == "MOUSE" || name == "DRAG";
+}
+
+float pictureWidth(const Canvas& c, const std::string& name, float h)
+{
+    return showsMouse(name) ? 1.4f * h : std::max(c.measure(name.c_str(), 0.55f * h).x + 0.45f * h, h);
+}
+
+void drawKey(const Canvas& c, float x, float y, float h, const char* label, bool down)
+{
+    const float w = pictureWidth(c, label, h);
+    const float size = 0.55f * h;
+    const float b = std::max(0.05f * h, 1.5f);
+    const float face = 0.82f * h;
+    const float top = y + (down ? 0.12f * h : 0.0f);
+    c.slab(x - b, y - b, w + 2.0f * b, h + 2.0f * b, kInk);
+    c.slab(x, y + h - face, w, face, IM_COL32(150, 128, 160, 255));
+    c.slab(x + 0.5f * kSlant * (h - face), top, w, face, down ? kGold : kPaper);
+    c.text(x + 0.5f * w, top + 0.5f * (face - size), size, kInk, label, Canvas::Align::Center);
+}
+
+// With small arrows on both sides, because it is there to be moved.
+void drawMouse(const Canvas& c, float x, float y, float h, float shift, bool down)
+{
+    const float b = std::max(0.05f * h, 1.5f);
+    const float w = 0.68f * h;
+    const ImVec2 lo(x + 0.36f * h + shift, y);
+    const ImVec2 hi(lo.x + w, y + h);
     const float middle = 0.5f * (lo.x + hi.x);
-    const float buttons = y + 0.45f * h; // their lower edge
-    const float round = 0.34f * h;
-    list->AddRectFilled(ImVec2(lo.x - b, lo.y - b), ImVec2(hi.x + b, hi.y + b), kInk, round + b);
-    list->AddRectFilled(lo, hi, kPaper, round);
-    list->AddRectFilled(lo, ImVec2(middle, buttons), down ? kOrange : IM_COL32(255, 196, 150, 255), round, ImDrawFlags_RoundCornersTopLeft);
-    list->AddRectFilled(ImVec2(lo.x, buttons), ImVec2(hi.x, buttons + 0.8f * b), kInk);
-    list->AddRectFilled(ImVec2(middle - 0.4f * b, lo.y), ImVec2(middle + 0.4f * b, buttons), kInk);
-    list->AddRectFilled(ImVec2(middle - 1.3f * b, lo.y + 0.12f * h), ImVec2(middle + 1.3f * b, lo.y + 0.34f * h), kInk, 1.3f * b);
+    const float buttons = y + 0.46f * h; // their lower edge
+    const float round = 0.33f * h;
+    c.arrow(ImVec2(x + 0.12f * h, y + 0.5f * h), {-1.0f, 0.0f}, 0.13f * h, kGold);
+    c.arrow(ImVec2(x + 1.28f * h, y + 0.5f * h), {1.0f, 0.0f}, 0.13f * h, kGold);
+    c.list->AddRectFilled(ImVec2(lo.x - b, lo.y - b), ImVec2(hi.x + b, hi.y + b), kInk, round + b);
+    c.list->AddRectFilled(lo, hi, kPaper, round);
+    c.list->AddRectFilled(lo, ImVec2(middle, buttons), down ? kOrange : IM_COL32(255, 206, 166, 255), round, ImDrawFlags_RoundCornersTopLeft);
+    c.list->AddRectFilled(ImVec2(lo.x, buttons), ImVec2(hi.x, buttons + 0.9f * b), kInk);
+    c.list->AddRectFilled(ImVec2(middle - 0.45f * b, lo.y), ImVec2(middle + 0.45f * b, buttons), kInk);
+    c.list->AddRectFilled(ImVec2(middle - 1.4f * b, lo.y + 0.12f * h), ImVec2(middle + 1.4f * b, lo.y + 0.34f * h), kInk, 1.4f * b); // the wheel
+}
+
+} // namespace
+
+float Canvas::keyLineWidth(const char* line, float size) const
+{
+    float width = 0.0f;
+    for (const Part& part : partsOf(line))
+        width += part.picture ? pictureWidth(*this, part.text, kKeyHeight * size) : measure(part.text.c_str(), size).x;
+    return width;
+}
+
+float Canvas::keyLine(float x, float y, float size, ImU32 color, const char* line, float time) const
+{
+    constexpr float kPeriod = 1.2f; // seconds; several keys take turns
+    const float start = x;
+    const float h = kKeyHeight * size;
+    float turn = 0.0f;
+    for (const Part& part : partsOf(line)) {
+        if (!part.picture) {
+            x += text(x, y - 0.5f * size, size, color, part.text.c_str());
+            continue;
+        }
+        const bool moving = time > 0.0f;
+        const bool pressed = moving && std::fmod(time / kPeriod + turn, 1.0f) >= 0.5f;
+        turn += 0.5f;
+        if (part.text == "DRAG")
+            drawMouse(*this, x, y - 0.5f * h, h, moving ? 0.1f * h * std::sin(3.0f * time) : 0.0f, true);
+        else if (part.text == "MOUSE")
+            drawMouse(*this, x, y - 0.5f * h, h, 0.0f, pressed || !moving);
+        else
+            drawKey(*this, x, y - 0.5f * h, h, part.text.c_str(), pressed);
+        x += pictureWidth(*this, part.text, h);
+    }
+    return x - start;
+}
+
+void Canvas::transform(int firstVertex, const ImVec2& from, const ImVec2& to, float scale, float alpha) const
+{
+    for (int i = firstVertex; i < list->VtxBuffer.Size; ++i) {
+        ImDrawVert& vertex = list->VtxBuffer[i];
+        vertex.pos = ImVec2(to.x + scale * (vertex.pos.x - from.x), to.y + scale * (vertex.pos.y - from.y));
+        vertex.col = withAlpha(vertex.col, alpha);
+    }
 }
 
 bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color)

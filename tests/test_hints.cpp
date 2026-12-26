@@ -3,6 +3,7 @@
 #include "game/Hints.h"
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace {
@@ -12,10 +13,20 @@ using Type = SeaTrainRules::Event::Type;
 
 constexpr float kDt = 1.0f / 60.0f;
 
-void wait(Hints& hints, const Hints::Situation& now, float seconds)
+// A round that has just begun, without the boss.
+Hints newRound()
+{
+    Hints hints;
+    hints.startRound();
+    for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})
+        hints.offer(firstStep, true);
+    return hints;
+}
+
+void wait(Hints& hints, float seconds, const GameInput& input = {})
 {
     for (float t = 0.0f; t < seconds; t += kDt)
-        hints.update(now, kDt);
+        hints.update(input, kDt);
 }
 
 bool shows(const Hints& hints, Kind kind)
@@ -23,56 +34,57 @@ bool shows(const Hints& hints, Kind kind)
     return hints.shown() && hints.shown()->kind == kind;
 }
 
-Hints::Situation firing()
+GameInput firing()
 {
-    Hints::Situation now;
-    now.firing = true;
-    return now;
+    GameInput input;
+    input.fire = true;
+    return input;
 }
 
 void testFirstSteps()
 {
-    Hints hints;
-    hints.startRound();
-    wait(hints, {}, 1.0f);
+    Hints hints = newRound();
+    wait(hints, 1.5f);
     CHECK(!hints.shown());
-    wait(hints, {}, 1.0f);
+    wait(hints, 1.0f);
     CHECK(shows(hints, Kind::Shoot) && hints.shown()->progress == 0.0f);
 
     for (int i = 0; i < 5; ++i)
         hints.notice(Type::TreasureTaken); // driven through: teaches nothing about the gun
-    wait(hints, firing(), 5.0f);
+    wait(hints, 5.0f, firing());
     CHECK(shows(hints, Kind::Shoot) && hints.shown()->progress == 0.0f);
     hints.notice(Type::TreasureTaken);
     hints.notice(Type::Shot);
     hints.notice(Type::ShellSplash);
-    wait(hints, firing(), 0.1f);
+    wait(hints, 0.1f, firing());
     CHECK(std::abs(hints.shown()->progress - 1.0f / 3.0f) < 1e-3f);
     hints.notice(Type::TreasureTaken);
     hints.notice(Type::TreasureTaken);
-    wait(hints, {}, 0.5f * Hints::kTickTime);
+    wait(hints, 0.5f * Hints::kTickTime);
     CHECK(shows(hints, Kind::Shoot) && hints.shown()->progress == 1.0f && hints.shown()->doneFor > 0.0f);
-    wait(hints, {}, 0.6f * Hints::kTickTime);
+    wait(hints, 0.6f * Hints::kTickTime);
     CHECK(!hints.shown());
 
-    wait(hints, {}, 1.0f);
+    wait(hints, 1.0f);
     CHECK(shows(hints, Kind::Speed));
-    Hints::Situation faster;
-    faster.changingSpeed = true;
-    wait(hints, faster, 0.3f);
+    GameInput faster;
+    faster.accelerate = true;
+    wait(hints, 0.3f, faster);
     CHECK(hints.shown()->progress > 0.3f && hints.shown()->progress < 0.7f);
-    wait(hints, faster, 0.4f);
+    wait(hints, 0.4f, faster);
     CHECK(hints.shown()->progress == 1.0f);
-    wait(hints, {}, 2.0f);
+    wait(hints, 2.0f);
     CHECK(shows(hints, Kind::Dash));
     hints.notice(Type::Dash);
-    wait(hints, {}, 2.0f);
+    wait(hints, 2.0f);
     CHECK(!hints.shown());
-    wait(hints, {}, 60.0f);
+    wait(hints, 60.0f);
     CHECK(!hints.shown());
 
     hints.startRound(); // all this is known now
-    wait(hints, {}, 60.0f);
+    for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})
+        hints.offer(firstStep, true);
+    wait(hints, 60.0f);
     CHECK(!hints.shown());
 }
 
@@ -85,6 +97,8 @@ void testPatience()
         std::vector<Kind> order;
         float busy = 0.0f;
         for (float t = 0.0f; t < 90.0f; t += kDt) {
+            for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})
+                hints.offer(firstStep, true);
             hints.update({}, kDt);
             if (hints.shown() && (order.empty() || order.back() != hints.shown()->kind))
                 order.push_back(hints.shown()->kind);
@@ -97,24 +111,24 @@ void testPatience()
 
 void testUrgent()
 {
-    Hints hints;
-    hints.startRound();
-    wait(hints, {}, 5.0f);
+    Hints hints = newRound();
+    wait(hints, 5.0f);
     CHECK(shows(hints, Kind::Shoot));
-    Hints::Situation ink;
-    ink.inkComing = true;
-    hints.update(ink, kDt);
+    hints.offer(Kind::Ink, true);
+    hints.update({}, kDt);
     CHECK(shows(hints, Kind::Ink)); // at once
-    wait(hints, {}, 1.0f);
+    hints.offer(Kind::Ink, false);
+    wait(hints, 1.0f);
     CHECK(shows(hints, Kind::Ink)); // long enough to read it, although the ink has landed
-    wait(hints, {}, 3.0f);
+    wait(hints, 3.0f);
     CHECK(shows(hints, Kind::Shoot)); // back to the lesson
-    hints.update(ink, kDt);
+    hints.offer(Kind::Ink, true);
+    hints.update({}, kDt);
     CHECK(shows(hints, Kind::Ink));
     hints.notice(Type::InkShot);
-    wait(hints, ink, 0.5f);
+    wait(hints, 0.5f);
     CHECK(shows(hints, Kind::Ink) && hints.shown()->progress == 1.0f);
-    wait(hints, ink, 10.0f);
+    wait(hints, 10.0f);
     CHECK(shows(hints, Kind::Shoot)); // the ink is known
 }
 
@@ -122,33 +136,52 @@ void testBoss()
 {
     Hints hints;
     hints.startRound();
-    hints.notice(Type::Dash); // found out alone
-    Hints::Situation boss = firing();
-    boss.bossThere = true;
-    for (int i = 0; i < 3; ++i) {
-        hints.update(boss, kDt);
-        hints.notice(Type::BossHit);
-    }
-    wait(hints, boss, 20.0f);
-    CHECK(!hints.shown()); // no lesson about the speed in front of the boss
+    hints.notice(Type::BossHit); // its body
+    wait(hints, 20.0f, firing());
+    CHECK(!hints.shown()); // nothing is offered
 
-    Hints::Situation open = boss;
-    open.weakSpotOpen = true;
-    wait(hints, open, 1.0f);
-    CHECK(shows(hints, Kind::WeakSpot));
-    Hints::Situation broken = open;
-    broken.trackBroken = true;
-    hints.update(broken, kDt);
+    hints.offer(Kind::WeakSpot, true);
+    wait(hints, 1.0f, firing());
+    CHECK(shows(hints, Kind::WeakSpot) && hints.shown()->progress == 0.0f);
+    hints.offer(Kind::Mend, true);
+    hints.update({}, kDt);
     CHECK(shows(hints, Kind::Mend)); // before anything else
     hints.notice(Type::TrackRepaired);
-    wait(hints, open, Hints::kTickTime + 0.2f);
+    wait(hints, Hints::kTickTime + 0.2f, firing());
     CHECK(shows(hints, Kind::WeakSpot));
     for (int i = 0; i < 4; ++i)
         hints.notice(Type::BossHit);
-    wait(hints, open, Hints::kTickTime + 0.2f);
+    wait(hints, Hints::kTickTime + 0.2f, firing());
     CHECK(!hints.shown());
-    wait(hints, broken, 20.0f);
+    wait(hints, 20.0f);
     CHECK(!hints.shown());
+
+    // What the game itself has to notice.
+    hints.offer(Kind::Bombs, true);
+    hints.learn(Kind::Bombs, 0.5f);
+    wait(hints, 1.0f);
+    CHECK(shows(hints, Kind::Bombs) && hints.shown()->progress == 0.5f);
+    hints.learn(Kind::Bombs, 0.5f);
+    wait(hints, Hints::kTickTime + 0.2f);
+    CHECK(!hints.shown());
+
+    // A dash takes the train out of the whirlpool.
+    hints.offer(Kind::Whirlpool, true);
+    wait(hints, 1.0f);
+    CHECK(shows(hints, Kind::Whirlpool));
+    hints.notice(Type::Dash);
+    wait(hints, 0.1f);
+    CHECK(hints.shown() && hints.shown()->progress == 1.0f);
+}
+
+void testWords()
+{
+    for (int i = 0; i < Hints::kKinds; ++i) {
+        const Hints::Lesson& lesson = Hints::lesson(static_cast<Kind>(i));
+        const std::string words = lesson.words;
+        CHECK(words.size() < 45 && words[0] == '[' && words.find(']') != std::string::npos); // short, with a picture first
+        CHECK(lesson.patience >= 5.0f && lesson.patience <= 60.0f);
+    }
 }
 
 } // namespace
@@ -159,5 +192,6 @@ int main()
     testPatience();
     testUrgent();
     testBoss();
+    testWords();
     return 0;
 }

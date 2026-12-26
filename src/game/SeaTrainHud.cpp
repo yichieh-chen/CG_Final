@@ -22,20 +22,25 @@ const char* actName(SeaTrainRules::Act act)
     return "";
 }
 
-std::string actAdvice(const SeaTrainRules& rules)
+const char* actGoal(SeaTrainRules::Act act)
 {
-    switch (rules.act()) {
-    case SeaTrainRules::Act::Treasure: return "Shoot floating chests. Drive through the ones on the rails!";
-    case SeaTrainRules::Act::Monsters:
-        return std::to_string(rules.settings().monsterHealth) + " bullets each. Shoot their ink out of the air!";
-    case SeaTrainRules::Act::Boss: return "Shoot its mouth after each wave. Drag the glowing point to mend the track!";
+    switch (act) {
+    case SeaTrainRules::Act::Treasure: return "SHOOT THE CHESTS!";
+    case SeaTrainRules::Act::Monsters: return "SHOOT THEM DOWN!";
+    case SeaTrainRules::Act::Boss: return "SHOOT WHILE ITS EYES GLOW!";
     case SeaTrainRules::Act::Results: break;
     }
     return "";
 }
 
+ImU32 actColor(SeaTrainRules::Act act)
+{
+    return act == SeaTrainRules::Act::Treasure ? kOrange : act == SeaTrainRules::Act::Monsters ? kViolet : kRed;
+}
+
+// For Canvas::keyLine().
 constexpr const char* kControls[] = {
-    "MOUSE  aim, hold to fire", "W / S  faster, slower", "SHIFT  dash", "SPACE  pause", "1 2 3  views", "F11  full screen",
+    "[MOUSE] aim and fire", "[W] [S] faster, slower", "[SHIFT] dash", "[SPACE] pause", "[1] [2] [3] views", "[F11] full screen",
 };
 
 } // namespace
@@ -213,15 +218,6 @@ void SeaTrainHud::drawStatus(const Canvas& c, const State& state) const
             std::snprintf(buffer, sizeof(buffer), "MONSTERS BEATEN  %d", rules.monstersBeaten());
         c.text(middle, 18.0f * u, 28.0f * u, kPaper, buffer, Canvas::Align::Center);
     }
-
-    if (state.paused) {
-        const float x = c.width - 30.0f * u;
-        float y = c.height - 28.0f * u - 24.0f * u * static_cast<float>(std::size(kControls));
-        for (const char* line : kControls) {
-            c.text(x, y, 19.0f * u, kPaper, line, Canvas::Align::Right);
-            y += 24.0f * u;
-        }
-    }
 }
 
 void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
@@ -235,31 +231,60 @@ void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
         c.text(middle, 0.3f * c.height, 96.0f * u, lost ? kRed : kGold, word, Canvas::Align::Center);
         return;
     }
-    constexpr float kShown = 4.0f;
+    // The name of the act comes in as a wide strip. Soon it folds up into a label in the corner.
+    constexpr float kComes = 0.3f; // seconds
+    constexpr float kFolds = 1.3f;
+    constexpr float kFoldTime = 0.35f;
+    constexpr float kGoalTime = 7.0f;
+    constexpr float kTitleSize = 60.0f;
+    constexpr float kLabelSize = 21.0f;
+    constexpr float kGoalSize = 32.0f;
+    constexpr float kSmallGoalSize = 20.0f;
     const float t = rules.actTime();
-    if (t > kShown)
-        return;
-    const float slide = easeOutBack(t / 0.35f);
-    const float alpha = std::min((kShown - t) / 0.4f, 1.0f);
-    const float h = 104.0f * u;
-    const float y = 0.2f * c.height;
-    const float offset = (1.0f - slide) * c.width;
-    c.slab(-offset - 40.0f * u, y - 6.0f * u, c.width + 80.0f * u, h + 12.0f * u, withAlpha(kInk, alpha));
-    c.slab(-offset - 40.0f * u, y, c.width + 80.0f * u, h, withAlpha(rules.act() == SeaTrainRules::Act::Treasure ? kOrange : rules.act() == SeaTrainRules::Act::Monsters ? kViolet : kRed, 0.92f * alpha));
-    // Halftone at both ends of the strip.
-    for (int column = 0; column < 22; ++column) {
-        const float fade = 1.0f - static_cast<float>(column) / 22.0f;
+    const float folded = glm::smoothstep(kFolds, kFolds + kFoldTime, t);
+    const auto change = [folded](float strip, float label) { return strip + folded * (label - strip); };
+    char title[64];
+    std::snprintf(title, sizeof(title), "ACT %d  %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
+
+    const float labelWidth = c.measure(title, kLabelSize * u).x + 28.0f * u;
+    const float labelRight = c.width - 26.0f * u;
+    const float slide = (easeOutBack(t / kComes) - 1.0f) * c.width; // from the left
+    const float left = change(-40.0f * u, labelRight - labelWidth) + slide;
+    const float right = change(c.width + 40.0f * u, labelRight) + slide;
+    const float y = change(0.2f * c.height, 18.0f * u);
+    const float h = change(118.0f * u, 36.0f * u);
+    const float b = change(6.0f * u, 3.5f * u);
+    c.slab(left - b, y - b, right - left + 2.0f * b, h + 2.0f * b, kInk);
+    c.slab(left, y, right - left, h, withAlpha(actColor(rules.act()), change(0.94f, 1.0f)));
+    // Halftone at both ends.
+    const float cell = h / 8.0f;
+    const int columns = static_cast<int>(change(22.0f, 7.0f));
+    for (int column = 0; column < columns; ++column) {
+        const float size = 0.46f * cell * (1.0f - static_cast<float>(column) / static_cast<float>(columns));
         for (int row = 0; row < 8; ++row) {
-            const float dx = (static_cast<float>(column) + (row % 2 ? 0.5f : 0.0f)) * 13.0f * u;
-            const float dy = y + (static_cast<float>(row) + 0.5f) * h / 8.0f;
-            for (const float x : {dx, c.width - dx})
-                c.list->AddCircleFilled(ImVec2(x - offset, dy), 6.0f * u * fade, withAlpha(IM_COL32(28, 16, 36, 110), alpha), 10);
+            const float down = (static_cast<float>(row) + 0.5f) * cell;
+            const float in = (static_cast<float>(column) + (row % 2 ? 1.0f : 0.5f)) * cell;
+            const float lean = kSlant * (0.5f * h - down);
+            for (const float x : {left + in, right - in})
+                c.list->AddCircleFilled(ImVec2(x + lean, y + down), size, IM_COL32(28, 16, 36, 110), 10);
         }
     }
-    char title[64];
-    std::snprintf(title, sizeof(title), "ACT %d   %s", static_cast<int>(rules.act()) + 1, actName(rules.act()));
-    c.text(middle + offset, y + 10.0f * u, 54.0f * u, kPaper, title, Canvas::Align::Center, alpha);
-    c.text(middle + offset, y + 69.0f * u, 24.0f * u, kPaper, actAdvice(rules).c_str(), Canvas::Align::Center, alpha);
+    // The lettering keeps its size while it moves and is scaled as a picture.
+    const auto lettering = [&](const char* text, float size, float smallSize, const ImVec2& at, const ImVec2& corner, float alpha) {
+        const int first = c.list->VtxBuffer.Size;
+        const bool settled = folded >= 1.0f;
+        const ImVec2 draft(middle, 0.5f * c.height); // letters outside of the window would be left out
+        c.text(draft.x, draft.y, (settled ? smallSize : size) * u, kPaper, text, Canvas::Align::Center);
+        c.transform(first, draft, ImVec2(change(at.x, corner.x), change(at.y, corner.y)), settled ? 1.0f : change(1.0f, smallSize / size), alpha);
+    };
+    const float labelMiddle = labelRight - 0.5f * labelWidth;
+    lettering(title, kTitleSize, kLabelSize, ImVec2(middle - slide, y + 9.0f * u), ImVec2(labelMiddle, y + 7.0f * u), 1.0f);
+    const float goalAlpha = std::min((kGoalTime - t) / 0.4f, 1.0f);
+    if (goalAlpha > 0.0f) {
+        const char* goal = actGoal(rules.act());
+        const float goalRight = labelRight - 0.5f * c.measure(goal, kSmallGoalSize * u).x - 8.0f * u;
+        lettering(goal, kGoalSize, kSmallGoalSize, ImVec2(middle - slide, y + 75.0f * u), ImVec2(goalRight, y + 46.0f * u), goalAlpha);
+    }
 }
 
 void SeaTrainHud::drawCrosshair(const Canvas& c, const State& state) const
@@ -323,13 +348,13 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
             chosen = i;
         const int best = state.best ? state.best->of(static_cast<Difficulty>(i)) : 0;
         const std::string label = best > 0 ? "BEST " + std::to_string(best) : "NO SCORE YET";
-        c.text(x + 0.5f * size.x, top + size.y + 8.0f * u, 18.0f * u, active ? kGold : kPaper, label.c_str(), Canvas::Align::Center);
+        c.text(x + 0.5f * size.x, top + size.y + 7.0f * u, 19.0f * u, active ? kGold : kPaper, label.c_str(), Canvas::Align::Center);
     }
     difficulty = static_cast<Difficulty>(chosen);
     const DifficultySettings& settings = settingsOf(difficulty);
-    std::snprintf(buffer, sizeof(buffer), "%d bullets per monster, ink speed %.0f %%, armour %.0f %%", settings.monsterHealth,
+    std::snprintf(buffer, sizeof(buffer), "%d bullets per monster, ink %.0f %%, armour %.0f %%", settings.monsterHealth,
                   static_cast<double>(100.0f * settings.inkSpeed), static_cast<double>(100.0f * settings.trainHealth));
-    c.text(left + 2.0f * u, top + 88.0f * u, 18.0f * u, kPaper, buffer);
+    c.text(left + 2.0f * u, top + 87.0f * u, 19.0f * u, kPaper, buffer);
 
     // Every button is drawn, whichever is pressed.
     Action action = Action::None;
@@ -354,9 +379,8 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
         second = !whole && !second;
     }
 
-    y += 14.0f * u;
     for (size_t i = 0; i < std::size(kControls); ++i)
-        c.text(left + (i % 2 ? 330.0f * u : 0.0f), y + static_cast<float>(i / 2) * 27.0f * u, 20.0f * u, kPaper, kControls[i]);
+        c.keyLine(left + (i % 2 ? half + 14.0f * u : 0.0f), y + (24.0f + 44.0f * static_cast<float>(i / 2)) * u, 20.0f * u, kPaper, kControls[i]);
     return action;
 }
 
@@ -462,5 +486,9 @@ SeaTrainHud::Action SeaTrainHud::drawPause(const Canvas& c) const
         action = Action::Title;
     if (button("EDIT TRACK (Tab)", kTeal))
         action = Action::Leave;
+
+    // Beside the buttons what the keys do.
+    for (size_t i = 0; i < std::size(kControls); ++i)
+        c.keyLine(middle + 0.5f * size.x + 60.0f * u, 0.42f * c.height + (28.0f + 58.0f * static_cast<float>(i)) * u, 22.0f * u, kPaper, kControls[i]);
     return action;
 }

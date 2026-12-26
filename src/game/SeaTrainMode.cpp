@@ -394,17 +394,18 @@ void SeaTrainMode::updateHints(const Settings& settings, const GameInput& input,
         m_hints = {}; // turned on again, they start from the beginning
         return;
     }
+    using Kind = Hints::Kind;
+    const bool boss = m_boss.active();
     const std::vector<SeaTrainRules::Monster>& monsters = m_rules.monsters();
-    Hints::Situation now;
-    now.firing = input.fire && !input.mouseOverUi;
-    now.changingSpeed = input.accelerate || input.brake;
-    now.inkComing = !m_rules.ink().empty() || std::any_of(monsters.begin(), monsters.end(), [](const SeaTrainRules::Monster& monster) {
+    const bool threatened = std::any_of(monsters.begin(), monsters.end(), [](const SeaTrainRules::Monster& monster) {
         return monster.state == SeaTrainRules::Monster::State::Telegraph;
     });
-    now.bossThere = m_boss.active();
-    now.trackBroken = now.bossThere && m_boss.trackBroken();
-    now.weakSpotOpen = now.bossThere && !now.trackBroken && m_boss.hint();
-    m_hints.update(now, dt);
+    m_hints.offer(Kind::Mend, boss && m_boss.trackBroken());
+    m_hints.offer(Kind::WeakSpot, boss && !m_boss.trackBroken() && m_boss.hint());
+    m_hints.offer(Kind::Ink, threatened || !m_rules.ink().empty());
+    for (const Kind firstStep : {Kind::Shoot, Kind::Speed, Kind::Dash})
+        m_hints.offer(firstStep, !boss); // it leaves no time for them
+    m_hints.update(input, dt);
 }
 
 void SeaTrainMode::emitTrails(GameContext& context)

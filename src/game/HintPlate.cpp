@@ -10,60 +10,33 @@ using namespace hud;
 
 namespace {
 
-constexpr float kHeight = 78.0f; // sizes in units of the canvas
-constexpr float kTextSize = 30.0f;
-constexpr float kPicture = 50.0f;
-constexpr float kSpace = 18.0f;
-constexpr float kFromBottom = 36.0f;
-constexpr float kFromLeft = 352.0f; // room for the bars of the train
+constexpr float kHeight = 92.0f; // sizes in units of the canvas
+constexpr float kTextSize = 36.0f;
+constexpr float kSpace = 26.0f;
+constexpr float kRing = 16.0f; // radius
+constexpr float kFromBottom = 30.0f;
+constexpr float kFromLeft = 356.0f; // room for the bars of the train
+constexpr float kFromRight = 52.0f; // room for the tick, which stands out
 
-struct Look {
-    const char* words;
-    float picture; // width of what to press
-    ImU32 ring;    // the colour of the one that marks the target in the scene; 0 = none
-};
-
-const Look& lookOf(Hints::Kind kind)
+ImU32 colorOf(Hints::Ring ring)
 {
-    static constexpr Look kLooks[Hints::kKinds] = {
-        {"DRAG THE GLOWING POINT BACK", 75.0f, kTeal}, // Mend
-        {"SHOOT THE WEAK SPOT", 75.0f, kGold},
-        {"SHOOT THE INK IN THE AIR", 75.0f, kRed},
-        {"AIM AND HOLD TO FIRE", 75.0f, 0},
-        {"FASTER, SLOWER", 110.0f, 0},
-        {"HOLD TO DASH", 96.0f, 0},
-    };
-    return kLooks[static_cast<size_t>(kind)];
-}
-
-// What to press, in motion.
-void drawPicture(const Canvas& c, float x, float y, Hints::Kind kind, float age)
-{
-    const float u = c.u;
-    const float h = kPicture * u;
-    const bool down = std::fmod(age, 1.2f) > 0.6f;
-    if (kind == Hints::Kind::Dash) {
-        c.key(x, y, h, "SHIFT", down);
-    } else if (kind == Hints::Kind::Speed) {
-        const float w = c.key(x, y, h, "W", down);
-        c.key(x + w + 10.0f * u, y, h, "S", !down);
-    } else {
-        const bool drag = kind == Hints::Kind::Mend;
-        const float side = 20.0f * u;
-        const float w = 0.7f * h;
-        c.arrow(ImVec2(x + 0.3f * side, y + 0.5f * h), {-1.0f, 0.0f}, 7.0f * u, kGold);
-        c.mouse(x + side + (drag ? 5.0f * u * std::sin(3.0f * age) : 0.0f), y, h, drag || down);
-        c.arrow(ImVec2(x + 1.7f * side + w, y + 0.5f * h), {1.0f, 0.0f}, 7.0f * u, kGold);
+    switch (ring) {
+    case Hints::Ring::Danger: return kRed;
+    case Hints::Ring::WeakSpot: return kGold;
+    case Hints::Ring::Point: return kTeal;
+    case Hints::Ring::None: break;
     }
+    return 0;
 }
 
-void drawTick(const Canvas& c, const ImVec2& p, float t)
+// Lands on the plate like a stamp.
+void drawTick(const Canvas& c, const ImVec2& p, float radius, float t)
 {
-    const float r = 24.0f * c.u * easeOutBack(t / 0.25f);
-    c.list->AddCircleFilled(p, r + 3.0f * c.u, kInk, 32);
-    c.list->AddCircleFilled(p, r, kTeal, 32);
-    const ImVec2 line[] = {{p.x - 0.45f * r, p.y}, {p.x - 0.1f * r, p.y + 0.38f * r}, {p.x + 0.5f * r, p.y - 0.38f * r}};
-    c.list->AddPolyline(line, 3, kInk, ImDrawFlags_None, 6.0f * c.u);
+    const float r = radius * (1.0f + 0.9f * std::max(1.0f - t / 0.15f, 0.0f));
+    c.list->AddCircleFilled(p, 1.12f * r, kInk, 40);
+    c.list->AddCircleFilled(p, r, kTeal, 40);
+    const ImVec2 line[] = {{p.x - 0.48f * r, p.y + 0.02f * r}, {p.x - 0.12f * r, p.y + 0.38f * r}, {p.x + 0.52f * r, p.y - 0.4f * r}};
+    c.list->AddPolyline(line, 3, kInk, ImDrawFlags_None, 0.24f * r);
 }
 
 // What the player looks at, in the picture.
@@ -98,47 +71,43 @@ float distanceToBox(const ImVec2& p, const ImVec2& corner, const ImVec2& size)
 
 void drawHint(const Canvas& c, const Hints::Shown& hint, const SeaTrainHud::State& state)
 {
-    const float u = c.u;
-    const Look& look = lookOf(hint.kind);
+    const Hints::Lesson& lesson = Hints::lesson(hint.kind);
+    const ImU32 ring = colorOf(lesson.ring);
     const bool done = hint.doneFor > 0.0f;
-    const float space = kSpace * u;
-    const float picture = look.picture * u;
-    const float lettering = c.measure(look.words, kTextSize * u).x;
-    const float w = picture + lettering + 3.0f * space + (look.ring ? space + 22.0f * u : 0.0f);
+    float u = c.u;
+    const float room = c.width - (kFromLeft + kFromRight) * u;
+    const auto widthNow = [&] { return c.keyLineWidth(lesson.words, kTextSize * u) + (2.0f * kSpace + (ring ? kSpace + 2.0f * kRing : 0.0f)) * u; };
+    u *= std::min(room / widthNow(), 1.0f); // smaller lettering where a line does not fit
+    const float w = widthNow();
     const float h = kHeight * u;
-    const float x = std::max(0.5f * (c.width - w), kFromLeft * u);
-    const float y = c.height - (kFromBottom + kHeight) * u;
+    const float x = std::max(0.5f * (c.width - w), kFromLeft * c.u);
+    const float y = c.height - kFromBottom * u - h;
     const float middle = y + 0.5f * h;
-    const float line = 3.0f * u;
+    const float line = 3.5f * u;
+    const ImU32 frame = done ? kTeal : kGold;
     const int first = c.list->VtxBuffer.Size;
 
     c.slab(x - 5.0f * u, y - 5.0f * u, w + 10.0f * u, h + 10.0f * u, kInk);
-    c.slab(x, y, w, h, done ? kTeal : kGold);
+    c.slab(x, y, w, h, frame);
     c.slab(x + line, y + line, w - 2.0f * line, h - 2.0f * line, IM_COL32(58, 32, 76, 255));
     if (hint.progress > 0.0f) // along the lower edge, which lies further to the left
-        c.slab(x + line - kSlant * (0.5f * h - 2.0f * line), y + h - 3.0f * line, hint.progress * (w - 2.0f * line), 2.0f * line, done ? kTeal : kGold);
-    if (done)
-        drawTick(c, ImVec2(x + space + 0.5f * picture, middle), hint.doneFor);
-    else
-        drawPicture(c, x + space, middle - 0.5f * kPicture * u - 2.0f * u, hint.kind, hint.age);
-    c.text(x + 2.0f * space + picture, middle - 0.5f * kTextSize * u - 2.0f * u, kTextSize * u, kPaper, look.words);
-    if (look.ring) {
-        const ImVec2 at(x + w - space - 11.0f * u, middle);
-        c.list->AddCircle(at, 14.0f * u, kInk, 28, 7.0f * u);
-        c.list->AddCircle(at, 14.0f * u, look.ring, 28, 4.0f * u);
+        c.slab(x + line - kSlant * (0.5f * h - 2.0f * line), y + h - 3.0f * line, hint.progress * (w - 2.0f * line), 2.0f * line, frame);
+    const float end = x + kSpace * u + c.keyLine(x + kSpace * u, middle - 2.0f * u, kTextSize * u, kPaper, lesson.words, done ? 0.0f : hint.age);
+    if (ring) {
+        const ImVec2 at(end + (kSpace + kRing) * u, middle);
+        c.list->AddCircle(at, kRing * u, kInk, 32, 8.0f * u);
+        c.list->AddCircle(at, kRing * u, ring, 32, 4.5f * u);
     }
+    if (done)
+        drawTick(c, ImVec2(x + w + 14.0f * u, middle), 30.0f * u, hint.doneFor);
 
-    // Comes up from below and goes back there. Clear of everything that the player looks at.
+    // Comes up from below and goes back there. Lets the player see through it to everything that matters.
     float shift = 1.0f - easeOutBack(hint.age / 0.35f);
     if (done)
         shift = std::max(shift, (hint.doneFor - Hints::kTickTime + 0.2f) / 0.2f);
     float nearest = 1e6f;
     for (const ImVec2& p : importantPoints(c, state))
         nearest = std::min(nearest, distanceToBox(p, ImVec2(x, y), ImVec2(w, h)));
-    const float alpha = 0.25f + 0.75f * glm::smoothstep(20.0f * u, 70.0f * u, nearest);
-    for (int i = first; i < c.list->VtxBuffer.Size; ++i) {
-        ImDrawVert& vertex = c.list->VtxBuffer[i];
-        vertex.pos.y += shift * (kHeight + kFromBottom + 10.0f) * u;
-        vertex.col = withAlpha(vertex.col, alpha);
-    }
+    const float alpha = 0.25f + 0.75f * glm::smoothstep(20.0f * c.u, 70.0f * c.u, nearest);
+    c.transform(first, ImVec2(0.0f, 0.0f), ImVec2(0.0f, shift * (kHeight + kFromBottom + 30.0f) * u), 1.0f, alpha);
 }

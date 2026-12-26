@@ -4,6 +4,7 @@
 #include "check.h"
 #include "core/Assets.h"
 #include "game/Terrain.h"
+#include "game/Vortex.h"
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -45,7 +46,11 @@ public:
     const BossFight& boss() const override { return m_boss; }
     void stopPlaying() override { playing = false; }
     void throwStone(const glm::vec3&, float) override {}
-    void openWhirlpool(const glm::vec3&) override { whirlpool = true; }
+    void openWhirlpool(const glm::vec3& where) override
+    {
+        whirlpool = true;
+        hole = where;
+    }
     void explode(const glm::vec3& where) override { m_world.flock.scare(where, 80.0f); }
     void shatterCreature() override {}
 
@@ -53,6 +58,7 @@ public:
     bool muted = false;
     bool playing = false;
     bool whirlpool = false;
+    glm::vec3 hole{0.0f};
     PassView gunView;
 
 private:
@@ -307,6 +313,39 @@ void testWholeTour(tour::Cut cut)
     CHECK(describe(watched) == before);
 }
 
+// A whirlpool has room beside the rails, and waits while the tour is held: it does not live for long.
+void testWhirlpool()
+{
+    Program p;
+    const auto& stops = p.tour.stops();
+    const auto stop = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& s) { return std::strcmp(s.title, "A HOLE IN THE SEA") == 0; });
+    CHECK(stop != stops.end());
+    p.tour.start(static_cast<int>(stop - stops.begin()));
+    p.run(120);
+    CHECK(p.stage.whirlpool);
+
+    const glm::vec2 middle(p.stage.hole.x, p.stage.hole.z);
+    const Terrain terrain(p.world.sites);
+    for (int i = 0; i < 24; ++i) {
+        const float angle = glm::radians(15.0f * static_cast<float>(i));
+        const glm::vec2 rim = middle + Vortex::kRadius * glm::vec2(std::cos(angle), std::sin(angle));
+        CHECK(terrain.height(rim.x, rim.y) < -2.0f);
+    }
+    float nearest = 1e9f;
+    for (float s = 0.0f; s < p.world.track.length(); s += 2.0f) {
+        const glm::vec3 rail = p.world.track.frameAt(s).position;
+        nearest = std::min(nearest, glm::distance(middle, glm::vec2(rail.x, rail.z)));
+    }
+    CHECK(nearest > Vortex::kRadius && nearest < 2.0f * Vortex::kRadius);
+
+    p.order(Tour::Command::Hold);
+    const float time = p.world.time;
+    p.run(60);
+    CHECK(p.tour.held() && p.world.time == time);
+    p.order(Tour::Command::Hold);
+    CHECK(!p.tour.held() && p.world.time > time);
+}
+
 // The hand really draws the track with the tool of the editor, and it is always the same one.
 void testDrawnTrack()
 {
@@ -416,24 +455,11 @@ void testKeys()
         p.run(1);
     CHECK(p.tour.stop() == 0 && glm::distance(p.eye(), other.eye()) < 0.1f);
 
-    // A whirlpool waits, or it would be over before one has looked at it.
-    const auto& stops = p.tour.stops();
-    const auto hole = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& stop) { return stop.waits; });
-    CHECK(hole != stops.end() && std::string(hole->title) == "A HOLE IN THE SEA");
-    p.tour.start(static_cast<int>(hole - stops.begin()));
-    p.run(120);
-    p.order(Tour::Command::Hold);
-    const float time = p.world.time;
-    p.run(60);
-    CHECK(p.stage.whirlpool && p.world.time == time);
-    p.order(Tour::Command::Hold);
-    p.run(1);
-    CHECK(p.world.time > time);
-
     // In the fight the free camera begins where the one behind the gun is.
     Camera gun;
     gun.setOrbit({30.0f, 20.0f, 60.0f}, 2.0f, 0.3f, 25.0f);
     p.stage.gunView = gun.view(16.0f / 9.0f);
+    const auto& stops = p.tour.stops();
     const auto fight = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& stop) { return stop.shots.front().view == tour::View::Gun; });
     CHECK(fight != stops.end());
     p.tour.start(static_cast<int>(fight - stops.begin()));
@@ -473,6 +499,7 @@ int main(int, char** argv)
     }
     testKeys();
     testFrameRate();
+    testWhirlpool();
     testDrawnTrack();
     testEscape();
     testWholeTour(tour::Cut::Full);

@@ -160,7 +160,7 @@ private:
 void append(std::string& bytes, std::uint32_t value, int count)
 {
     for (int i = 0; i < count; ++i)
-        bytes += static_cast<char>(value >> (8 * i) & 0xff);
+        bytes += static_cast<char>((value >> (8 * i)) & 0xff);
 }
 
 double secondsSince(std::chrono::steady_clock::time_point begin)

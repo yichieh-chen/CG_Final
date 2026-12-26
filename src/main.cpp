@@ -169,6 +169,10 @@ int main(int argc, char** argv)
     const bool wantsEditor = !options.screenshotPath.empty() || options.camera || !options.showUi || options.benchmark;
     options.start = start.value_or(wantsEditor ? StartScreen::Editor : StartScreen::Title);
 
+    if (!record.movie.empty() && record.folder.empty()) {
+        std::fprintf(stderr, "--mp4 also needs --record FOLDER, where the pictures go.\n");
+        return 2;
+    }
     if (!record.folder.empty() || !record.still.empty()) {
         if (sizeChosen) {
             record.width = options.width;

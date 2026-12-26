@@ -276,12 +276,48 @@ void testCameraLead()
     CHECK(angle(camera) > 0.45f && angle(camera) < 0.6f);
 }
 
+// While the player drags a broken stretch back, the track before a chest changes its length. The chest stays where it is.
+void testChestOnBrokenTrack()
+{
+    World world;
+    world.train.running = true;
+    SeaTrainRules rules(world);
+    rules.start(world, 3);
+    world.train.place(world.track, 0.5f * world.track.length());
+    const auto onRails = [&]() -> const SeaTrainRules::Treasure* {
+        for (const SeaTrainRules::Treasure& treasure : rules.treasures()) {
+            if (treasure.onRails)
+                return &treasure;
+        }
+        return nullptr;
+    };
+    const auto step = [&] {
+        world.time += kDt;
+        rules.step(world, {}, {}, {}, kDt);
+    };
+    for (int i = 0; i < 60 * 10 && !onRails(); ++i)
+        step();
+    CHECK(onRails());
+    const glm::vec3 place = onRails()->position;
+    const ControlPoint old = world.track.points()[1];
+    constexpr int kSteps = 24;
+    for (int i = 1; i <= kSteps; ++i) {
+        const float seat = world.track.paramAt(world.train.position());
+        world.track.setPoint(1, {old.position + static_cast<float>(i) / kSteps * glm::vec3(15.0f, 15.0f, 0.0f), old.up});
+        world.train.relabel(world.track, world.track.arcLengthAt(seat)); // as the boss does it
+        step();
+        CHECK(onRails());
+        CHECK(glm::distance(onRails()->position, place) < 1.1f); // it only bobs
+    }
+}
+
 } // namespace
 
 int main(int, char** argv)
 {
     initAssets(argv[0]);
     testDifficulties();
+    testChestOnBrokenTrack();
     testBestScores();
     testCameraLead();
     testRounds();

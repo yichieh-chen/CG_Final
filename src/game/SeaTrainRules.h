@@ -57,7 +57,7 @@ public:
     struct Treasure {
         int id = 0;
         bool onRails = false;
-        float s = 0.0f; // arc length, on the rails only
+        float param = 0.0f; // of the track, on the rails only; an arc length would change while the track is broken
         glm::vec3 position{0.0f};
         float age = 0.0f;
     };

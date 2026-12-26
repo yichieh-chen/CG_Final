@@ -5,6 +5,7 @@
 #include "render/RenderTypes.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace {
@@ -67,13 +68,16 @@ void WaterSim::step(float dt, float damping)
         return;
     m_steps.push_back({dt, damping, std::move(m_impulses)});
     m_impulses.clear();
-    // When nobody looks for longer than half a minute, the first steps do not matter any more: by then
-    // less than a thousandth is left of a wave.
-    constexpr size_t kMost = 1800;
-    if (m_steps.size() <= kMost)
+}
+
+void WaterSim::forgetOldSteps()
+{
+    constexpr std::ptrdiff_t kKept = 1800;
+    const std::ptrdiff_t old = static_cast<std::ptrdiff_t>(m_steps.size()) - kKept;
+    if (old <= 0)
         return;
     clearStates();
-    m_steps.pop_front();
+    m_steps.erase(m_steps.begin(), m_steps.begin() + old);
 }
 
 void WaterSim::catchUp()

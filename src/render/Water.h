@@ -64,6 +64,10 @@ public:
     // Runs the ripple simulation on the GPU, all steps since the last picture. prepare() does it too;
     // this is for measuring it alone.
     void catchUp();
+    // Of a time that was skipped, only the last half minute matters. Water that is not exact forgets
+    // the rest by itself; a recording has to do it at the same steps every time.
+    void forgetOldRipples();
+    bool exact = false;
     // Before the main pass: ripple normals, caustics, reflection and refraction views.
     void prepare(const FrameContext& frame, const DrawSceneFn& drawScene);
     // During the main pass, after opaque objects, into the bound framebuffer.

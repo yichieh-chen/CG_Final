@@ -122,7 +122,12 @@ public:
     explicit TourStage(App& app) : m_app(app), m_scene(*app.m_scene) {}
 
     void simulate(float dt) override { m_app.simulate(dt); }
-    void mute(bool on) override { m_scene.audio.muted = on; }
+    void mute(bool on) override
+    {
+        m_scene.audio.muted = on;
+        if (!on)
+            m_scene.water.forgetOldRipples();
+    }
     void tidyUp() override
     {
         m_scene.particles.clear();
@@ -260,6 +265,10 @@ void App::initUi()
     m_uiReady = true;
     ImGui::GetIO().IniFilename = nullptr; // same layout on every launch
     ImGui::StyleColorsDark();
+    if (m_options.record) { // room for every letter: one that is thrown out comes back a little different
+        ImGui::GetIO().Fonts->TexMinWidth = 2048;
+        ImGui::GetIO().Fonts->TexMinHeight = 2048;
+    }
     ImGui::GetIO().Fonts->AddFontDefaultVector(); // stays sharp at the sizes of the HUD
     if (!ImGui_ImplGlfw_InitForOpenGL(m_window, true) || !ImGui_ImplOpenGL3_Init("#version 410 core"))
         throw std::runtime_error("cannot initialise Dear ImGui");
@@ -528,6 +537,7 @@ void App::record()
     m_settings.dynamicResolution = false;
     applySettings();
     s.world.train.running = true;
+    s.water.exact = true;
     s.audio.waitUntilLoaded();
     m_tour->showKeys = false;
 

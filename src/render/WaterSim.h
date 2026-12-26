@@ -24,6 +24,8 @@ public:
 
     void step(float dt, float damping); // is only noted down: time that nobody looks at costs nothing
     void catchUp();       // carries out the steps
+    // When nobody has looked for longer than half a minute: by then less than a thousandth is left of a wave.
+    void forgetOldSteps();
     void updateSurface(); // heights and slopes for drawing
 
     const Texture& state() const { return m_states[m_current].color(); }

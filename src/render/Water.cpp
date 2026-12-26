@@ -304,6 +304,8 @@ void Water::calm()
 void Water::update(float dt)
 {
     m_impl->ripples.step(dt, settings.rippleDamping);
+    if (!exact)
+        m_impl->ripples.forgetOldSteps();
     Impl::Wall& wall = m_impl->wall;
     if (wall.width == 0.0f)
         return;
@@ -318,6 +320,11 @@ void Water::update(float dt)
 void Water::catchUp()
 {
     m_impl->ripples.catchUp();
+}
+
+void Water::forgetOldRipples()
+{
+    m_impl->ripples.forgetOldSteps();
 }
 
 void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)

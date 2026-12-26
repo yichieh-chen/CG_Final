@@ -705,8 +705,7 @@ GameInput SeaTrainMode::autoplay()
         return mendTrack(*m_boss.hint());
     m_mendStart = -1.0f;
     const bool weak = m_boss.active() && m_boss.hint();
-    const bool alive = m_boss.active() && m_boss.healthFraction() > 0.0f;
-    return aimBotInput(m_rules, m_camera.eye(), !alive ? std::nullopt : weak ? m_boss.hint() : m_bossHead);
+    return aimBotInput(m_rules, m_camera.eye(), weak ? m_boss.hint() : m_bossHead);
 }
 
 // Drags the glowing point back to where it was, at the pace of a person.

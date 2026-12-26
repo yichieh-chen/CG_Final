@@ -56,7 +56,7 @@ cmake --build --preset release
 | `--edit` | 直接進入編輯模式。 |
 | `--play` | 跳過標題畫面，以 Normal 難度開始遊戲。 |
 | `--tour [站]` | 從導覽的指定站開始。沒有指定時從第 1 站開始。 |
-| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 大約兩分半鐘，`full` 是全部（預設）。 |
+| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 是 160 秒的短版，適合錄影；`full` 是全部（預設）。 |
 | `--size 寬 高` | 設定視窗大小，兩個數字都至少是 64。預設是 1280×720。 |
 | `--view world`、`--view top`、`--view train` | 設定編輯模式的視角。 |
 | `--track 檔案` | 載入 `assets/tracks` 裡的軌道檔。 |
@@ -142,7 +142,7 @@ cmake --build --preset release
 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來。 | |
 | THANK YOU FOR RIDING | Artistic Points | 結尾。 | |
 
-短版（`--cut short`）大約 148 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。WHEELS AND GRAVITY 換成 YOUR SCORE AND YOUR RANK，展示結算畫面和等級。
+短版（`--cut short`）有 22 站，大約 160 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。短版另外有一站 YOUR SCORE AND YOUR RANK，展示海龍被打倒之後的結算畫面和等級。
 
 ## 4. 編輯模式
 
@@ -264,7 +264,7 @@ cmake --build --preset release
 | 打倒海龍 | 1500 |
 | 結算（沒有輸的時候） | 剩下的血量 × 1500 ＋ 命中率 × 1500 |
 
-結算畫面有三條長條：分數、命中率和火車剩下的血量。三項都達到標準才能得到該等級。畫面會寫出離下一個等級還差什麼。
+結算畫面有三條長條：分數、命中率和火車剩下的血量。三項都達到標準才能得到該等級。畫面會寫出離下一個等級還差什麼。海龍被打倒以後開的槍不計入命中率。
 
 | 等級 | 分數（目標的比例） | 命中率 | 剩下的血量 | 其他條件 |
 | --- | --- | --- | --- | --- |

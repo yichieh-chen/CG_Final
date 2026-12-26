@@ -223,6 +223,14 @@ Stop gravity()
     return stop;
 }
 
+// For a faster camera: the train is a second ahead, so that it dives when the camera is there.
+Stop quickRide()
+{
+    Stop stop = gravity();
+    stop.trainAt += 12.0f;
+    return stop;
+}
+
 // The hand draws a heart around the main island, seen from above.
 constexpr float kPenDown = 0.6f;
 constexpr float kPenUp = 4.0f;
@@ -745,16 +753,14 @@ Stop brokenTrack()
     return stop;
 }
 
-// A whole round of the computer player comes before it.
+// A whole round of the computer player comes before it. It begins with the last hit on the boss.
 Stop results()
 {
-    Stop stop{"YOUR SCORE AND YOUR RANK", "The boss is beaten. Now the game counts what you have done.", kGame, 7.0f, 5.5f};
+    Stop stop{"YOUR SCORE AND YOUR RANK", "The boss is beaten. Now the game counts what you have done.", kGame, 10.6f, 9.8f};
+    stop.track = "figure8.txt"; // the train heads for the boss at the end
     stop.act = SeaTrainRules::Act::Treasure;
     stop.warmUp = 60.0f;
-    stop.ready = [](const Targets& t) {
-        const BossLogic& boss = t.stage.boss().logic();
-        return boss.state() == BossLogic::State::Dying && boss.stateProgress() > 0.75f;
-    };
+    stop.ready = [](const Targets& t) { return t.stage.boss().logic().state() == BossLogic::State::Dying; };
     stop.warmUpLimit = 400.0f;
     stop.shots = {{0.0f, View::Gun}};
     stop.cues = {{0.0f, "", Tone::Plain, [](Targets& t) { t.post.dash = false; }}};
@@ -797,6 +803,7 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(drawnTrack(), 7.4f, 1.1f),
             brief(curves(), 8.4f, 1.25f),
             brief(arcLength(), 7.4f),
+            brief(quickRide(), 8.2f, 1.2f),
             brief(waves(), 7.4f, 1.2f),
             brief(mirror(), 8.2f, 1.15f),
             brief(whirlpool(), 7.4f),
@@ -812,7 +819,7 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(fight(), 6.6f),
             brief(arms(), 6.0f),
             brief(brokenTrack(), 6.6f),
-            brief(results(), 6.6f),
+            brief(results(), 10.6f),
             brief(ending(), 5.2f),
         };
     }

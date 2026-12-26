@@ -185,6 +185,7 @@ private:
     void hitMonster(Monster& monster, const glm::vec3& shellVelocity);
     bool shootFish(const glm::vec3& from, const glm::vec3& to);
     void countHit(const Shell& shell);
+    void forgiveShells();
     void throwInk(const World& world, Monster& monster);
     std::optional<glm::vec3> findSeaSpot(const World& world, float nearest, float farthest, float farthestAhead = 140.0f);
     void addRailTreasure(const World& world);
@@ -224,8 +225,9 @@ private:
     int m_score = 0;
     int m_combo = 0;
     float m_comboLeft = 0.0f;
-    std::vector<bool> m_shots; // one for each time the gun has fired: has it hit something?
+    std::vector<bool> m_shots; // one for each time the gun has fired: has it hit something, or is it free?
     int m_shotsHit = 0;
+    int m_shotsFree = 0; // they do not count
     int m_treasuresTaken = 0;
     int m_monstersBeaten = 0;
     int m_fishShot = 0;

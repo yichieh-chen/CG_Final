@@ -22,7 +22,7 @@ namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
 constexpr float kLongestTour = 178.0f; // seconds, so that it fits into the video
-constexpr float kShortTour = 150.0f;   // the same for the short cut
+constexpr float kShortTour = 161.0f;   // the same for the short cut
 constexpr size_t kItems = 14;          // of the grading sheet, those that the program works for
 
 // The world moves, but nothing is drawn or heard and no round is played.
@@ -249,8 +249,8 @@ void testShortCut(const std::vector<tour::Stop>& stops)
     }
     CHECK(total >= 100.0f && total <= kShortTour);
     CHECK(itemsOf(stops).size() == kItems);
-    for (const char* tag : {"DRAW A LINE", "INTERPOLATING", "ARC LENGTH ON", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION",
-                            "INK LINES", "PARALLAX", "PIXEL SHATTER", "ALL TRICKS OFF", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "LIGHTHOUSE", "L-SYSTEM",
+    for (const char* tag : {"DRAW A LINE", "INTERPOLATING", "ARC LENGTH ON", "WHEELS", "GRAVITY", "HANDS UP", "TRAIN VIEW", "SINE WAVES", "HEIGHT MAP",
+                            "WAVE EQUATION", "REFLECTION", "REFRACTION", "INK LINES", "PARALLAX", "METABALL", "PIXEL SHATTER", "ALL TRICKS OFF", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "LIGHTHOUSE", "L-SYSTEM",
                             "LEVELS 0 TO 3", "FLOCK", "STEAM", "SPRAY", "FIRE", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "MENDED"})
         CHECK(tags.find(tag) != std::string::npos);
 }

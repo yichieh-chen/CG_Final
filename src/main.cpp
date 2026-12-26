@@ -19,7 +19,7 @@ What to begin with
   --edit                   the track editor
   --play                   a round on Normal
   --tour [STOP]            the guided tour, from this stop on
-  --cut short|full         the tour in two and a half minutes, or all of it (default)
+  --cut short|full         the tour in 160 seconds, for a video, or all of it (default)
 
 The view
   --size WIDTH HEIGHT      of the window (default 1280 720)

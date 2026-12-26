@@ -195,6 +195,40 @@ void testTurret()
     }
 }
 
+// Who holds the trigger while the beaten boss falls apart loses nothing by it.
+void testBeatenBoss()
+{
+    World world; // the train stands still
+    SeaTrainRules rules(world);
+    rules.start(world, 1);
+    rules.skipTo(Act::Boss);
+    const WaterSettings water;
+    const glm::mat4& car = rules.gunCar();
+    const glm::vec3 eye = Turret::pivot(car) + glm::vec3(0.0f, 4.0f, 0.0f);
+    SeaTrainRules::BossLink link;
+    link.center = eye + 60.0f * glm::vec3(car[2]) + 40.0f * glm::vec3(car[0]);
+    link.radius = 10.0f;
+    bool solid = true;
+    link.hit = [&](const glm::vec3& p, float radius, float) { return solid && glm::distance(p, *link.center) < link.radius + radius ? 10 : 0; };
+    const auto shoot = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += kDt) {
+            GameInput input;
+            input.aim = {eye, glm::normalize(*link.center - eye)};
+            input.fire = true;
+            rules.step(world, water, input, link, kDt);
+        }
+        return rules.accuracy();
+    };
+    const float fought = shoot(4.0f);
+    CHECK(fought > 0.5f && rules.targetLocked());
+    solid = false;
+    link.dying = true;
+    const float watched = shoot(5.0f);
+    CHECK(watched >= fought && !rules.targetLocked());
+    link.dying = false; // misses like these count
+    CHECK(shoot(1.0f) < watched);
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -202,6 +236,7 @@ int main(int, char** argv)
     initAssets(argv[0]);
     testBallistics();
     testTurret();
+    testBeatenBoss();
     testRounds();
     testDeterminism();
     std::puts("game tests passed");

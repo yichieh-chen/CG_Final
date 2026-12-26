@@ -113,7 +113,7 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_health = m_energy = 1.0f;
     m_dashing = false;
     m_reload = 0.0f;
-    m_score = m_combo = m_shotsHit = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
+    m_score = m_combo = m_shotsHit = m_shotsFree = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
     m_bonusesTaken = m_bonusesSeen = 0;
     m_comboLeft = 0.0f;
     m_nextId = m_seaTreasuresAdded = 0;
@@ -155,6 +155,8 @@ void SeaTrainRules::step(World& world, const WaterSettings& water, const GameInp
     m_heldFor = boss.heldFor;
     updateDrive(world, input, dt);
     updateGun(world, input, boss, dt);
+    if (boss.dying)
+        forgiveShells();
     updateShells(boss, dt);
     updateTreasures(world, water, dt);
     updateWaves(world, dt);
@@ -217,7 +219,7 @@ SeaTrainRules::Target SeaTrainRules::findTarget(const Ray& aim, const BossLink& 
         if (monster.alive())
             consider(monster.center(), 1.15f * kMonsterRadius);
     }
-    if (boss.center)
+    if (boss.center && !boss.dying)
         consider(*boss.center, boss.radius);
     if (boss.center && best.motion.position == *boss.center)
         best.motion.position = aim.at(nearest); // it is large: shoot the part the player points at
@@ -376,6 +378,15 @@ void SeaTrainRules::countHit(const Shell& shell)
 {
     m_shotsHit += m_shots[shell.shot] ? 0 : 1;
     m_shots[shell.shot] = true;
+}
+
+// Who goes on shooting while the beaten boss falls apart must not lose the rank by it.
+void SeaTrainRules::forgiveShells()
+{
+    for (const Shell& shell : m_shells) {
+        m_shotsFree += m_shots[shell.shot] ? 0 : 1;
+        m_shots[shell.shot] = true;
+    }
 }
 
 void SeaTrainRules::hitMonster(Monster& monster, const glm::vec3& shellVelocity)
@@ -869,7 +880,8 @@ float SeaTrainRules::comboTime() const
 
 float SeaTrainRules::accuracy() const
 {
-    return m_shots.empty() ? 0.0f : static_cast<float>(m_shotsHit) / static_cast<float>(m_shots.size());
+    const int counted = static_cast<int>(m_shots.size()) - m_shotsFree;
+    return counted > 0 ? static_cast<float>(m_shotsHit) / static_cast<float>(counted) : 0.0f;
 }
 
 int SeaTrainRules::seaTreasuresLeft() const

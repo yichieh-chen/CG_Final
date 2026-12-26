@@ -159,6 +159,7 @@ struct Stop {
     Weather::Mood mood = Weather::Mood::Sunset;
     bool boats = true; // not where one could sail through the show
     std::optional<SeaTrainRules::Act> act{}; // a round of the computer player instead
+    bool waits = false; // the world stands still while the tour is held, as it always does in a round
     // Skipped, so that steam, waves and birds are there already: at least so long, and then until the
     // moment has come, but no longer than the limit.
     float warmUp = 2.0f;

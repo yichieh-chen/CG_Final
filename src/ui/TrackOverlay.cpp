@@ -40,11 +40,18 @@ void centeredText(ImDrawList& list, const glm::vec2& center, float height, ImU32
     list.AddText(ImGui::GetFont(), height, {std::round(center.x - 0.5f * extent.x), std::round(center.y - 0.5f * extent.y)}, color, text);
 }
 
+constexpr float kPlateText = 15.0f;
+
+ImVec2 plateText(const char* text, float scale)
+{
+    return ImGui::GetFont()->CalcTextSizeA(kPlateText * scale, 1000.0f, 0.0f, text);
+}
+
 // Text on a dark plate; align = 0 starts at the anchor, 0.5 centres on it, 1 ends there.
 void plate(ImDrawList& list, const glm::vec2& anchor, float align, float scale, const char* text, ImU32 color = kCream)
 {
-    const float height = 15.0f * scale;
-    const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(height, 1000.0f, 0.0f, text);
+    const float height = kPlateText * scale;
+    const ImVec2 extent = plateText(text, scale);
     const ImVec2 lo(anchor.x - align * (extent.x + 12.0f * scale), anchor.y - 0.5f * extent.y - 3.0f * scale);
     const ImVec2 hi(lo.x + extent.x + 12.0f * scale, lo.y + extent.y + 6.0f * scale);
     list.AddRectFilled(lo, hi, IM_COL32(28, 16, 36, 215), 4.0f * scale);
@@ -321,8 +328,14 @@ void TrackOverlay::drawLabels(const World& world, const PassView& view, const gl
 
 void TrackOverlay::drawTag(const char* text, const glm::vec3& position, const PassView& view, const glm::vec2& size)
 {
-    if (const auto at = toScreen(position, size, view.view, view.projection))
-        plate(*ImGui::GetBackgroundDrawList(), *at, 0.5f, uiScale(size.y), text);
+    const auto at = toScreen(position, size, view.view, view.projection);
+    if (!at || at->x < 0.0f || at->x > size.x)
+        return;
+    // At the edge of the picture its words stay whole.
+    const float scale = uiScale(size.y);
+    const float half = 0.5f * plateText(text, scale).x + 10.0f * scale;
+    const float x = std::max(std::min(at->x, size.x - half), half);
+    plate(*ImGui::GetBackgroundDrawList(), {x, at->y}, 0.5f, scale, text);
 }
 
 void TrackOverlay::drawDeviations(const Track& track, const PassView& view, const glm::vec2& size, const SampleMarks& marks)

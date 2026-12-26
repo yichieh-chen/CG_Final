@@ -123,8 +123,9 @@ Stop opening()
 {
     Stop stop{"GUIDED TOUR", "Every model, picture and sound here is made by code.", kArtistic, 7.0f, 3.0f};
     stop.headline = "SEA TRAIN";
-    stop.trainAt = 350.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, {-40.0f, 31.0f, 0.0f}, 190.0f, 4.5f, 158.0f}, {7.0f, {-34.0f, 30.0f, 0.0f}, 178.0f, 4.0f, 142.0f}}}};
+    stop.trainAt = 362.0f;
+    stop.speed = 18.0f; // it stays in the picture
+    stop.shots = {{0.0f, View::World, {{0.0f, {-40.0f, 33.0f, 0.0f}, 190.0f, 4.5f, 158.0f}, {7.0f, {-34.0f, 32.0f, 0.0f}, 178.0f, 4.0f, 142.0f}}}};
     return stop;
 }
 
@@ -322,6 +323,7 @@ Stop whirlpool()
     const glm::vec3 hole{88.0f, 0.0f, 72.0f};
     stop.track = "three_tunnels.txt";
     stop.boats = false;
+    stop.waits = true; // or the heart would burst before one has looked at it
     stop.trainAt = 850.0f;
     stop.speed = 12.0f;
     stop.warmUp = 1.8f; // it is about to open
@@ -403,7 +405,7 @@ Stop shaders()
     stop.boats = false;
     stop.trainAt = 380.0f;
     stop.shots = {
-        {0.0f, View::World, {{0.0f, stand + glm::vec3(8.0f, 6.0f, 0.0f), -14.0f, 5.0f, 34.0f}, {kLookAtSun, stand + glm::vec3(8.0f, 6.0f, 0.0f), 8.0f, 8.0f, 32.0f}}},
+        {0.0f, View::World, {{0.0f, stand + glm::vec3(8.0f, 6.0f, 0.0f), 0.0f, 5.0f, 34.0f}, {kLookAtSun, stand + glm::vec3(8.0f, 6.0f, 0.0f), 16.0f, 8.0f, 32.0f}}},
         {kLookAtSun, View::World, {{kLookAtSun, {0.0f, 47.0f, 0.0f}, 207.0f, -5.0f, 122.0f}, {9.0f, {0.0f, 47.0f, 0.0f}, 200.0f, -5.0f, 118.0f}}},
     };
     stop.cues = {

@@ -416,11 +416,24 @@ void testKeys()
         p.run(1);
     CHECK(p.tour.stop() == 0 && glm::distance(p.eye(), other.eye()) < 0.1f);
 
+    // A whirlpool waits, or it would be over before one has looked at it.
+    const auto& stops = p.tour.stops();
+    const auto hole = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& stop) { return stop.waits; });
+    CHECK(hole != stops.end() && std::string(hole->title) == "A HOLE IN THE SEA");
+    p.tour.start(static_cast<int>(hole - stops.begin()));
+    p.run(120);
+    p.order(Tour::Command::Hold);
+    const float time = p.world.time;
+    p.run(60);
+    CHECK(p.stage.whirlpool && p.world.time == time);
+    p.order(Tour::Command::Hold);
+    p.run(1);
+    CHECK(p.world.time > time);
+
     // In the fight the free camera begins where the one behind the gun is.
     Camera gun;
     gun.setOrbit({30.0f, 20.0f, 60.0f}, 2.0f, 0.3f, 25.0f);
     p.stage.gunView = gun.view(16.0f / 9.0f);
-    const auto& stops = p.tour.stops();
     const auto fight = std::find_if(stops.begin(), stops.end(), [](const tour::Stop& stop) { return stop.shots.front().view == tour::View::Gun; });
     CHECK(fight != stops.end());
     p.tour.start(static_cast<int>(fight - stops.begin()));

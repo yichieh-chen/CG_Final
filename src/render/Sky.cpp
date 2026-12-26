@@ -61,7 +61,7 @@ void Sky::update(const FrameContext&)
 {
 }
 
-void Sky::draw(const PassView& view, const FrameContext&) const
+void Sky::draw(const PassView& view, const FrameContext& frame) const
 {
     const GlStateScope restore;
     glEnable(GL_DEPTH_TEST);
@@ -73,5 +73,6 @@ void Sky::draw(const PassView& view, const FrameContext&) const
     m_drawShader.use();
     m_drawShader.set("uInvViewProjection", glm::inverse(view.projection * glm::mat4(glm::mat3(view.view))));
     m_drawShader.set("uSunDir", m_sunDirection);
+    m_drawShader.set("uMood", frame.mood());
     drawFullscreenTriangle();
 }

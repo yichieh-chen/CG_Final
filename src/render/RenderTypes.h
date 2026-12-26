@@ -50,6 +50,7 @@ struct FrameContext {
 
     // Dots and ink lines are designed for a height of 720 pixels and grow with the picture.
     float pixelScale() const { return static_cast<float>(height) / 720.0f; }
+    glm::vec4 mood() const { return {dusk, storm, flash, wind}; } // uMood in common.glsl
 };
 
 // Draws the sky and all opaque scene items into the bound framebuffer. The

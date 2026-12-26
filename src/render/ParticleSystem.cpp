@@ -298,6 +298,7 @@ void ParticleSystem::draw(const FrameContext& frame, const Texture& sceneDepth)
     s.set("uOrtho", view.projection[3][3] == 1.0f ? 1 : 0);
     s.set("uDepthToView", depthToViewConstants(view.projection));
     s.set("uSunDirection", frame.sunDirection);
+    s.set("uMood", frame.mood());
     s.set("uPixelScale", frame.pixelScale());
     s.set("uAim", frame.aim);
     s.set("uSceneDepth", 0);

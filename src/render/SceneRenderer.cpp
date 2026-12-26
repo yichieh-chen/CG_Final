@@ -447,6 +447,8 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 2.0f);
     m_shadowShader.use();
+    m_shadowShader.set("uTime", frame.time);
+    m_shadowShader.set("uMood", frame.mood());
 
     glEnable(GL_DEPTH_CLAMP); // casters outside the fitted boxes still cast
     bool stillChanged = false;
@@ -493,6 +495,8 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uViewBack", glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
     s.set("uOrtho", ortho ? 1 : 0);
     s.set("uSunDirection", frame.sunDirection);
+    s.set("uTime", frame.time);
+    s.set("uMood", frame.mood());
     s.set("uPixelScale", frame.pixelScale() * view.resolution);
 
     s.set("uUseShadow", shadows ? 1 : 0);

@@ -1,5 +1,8 @@
 const float PI = 3.14159265358979;
 
+// The weather: dusk, storm, lightning, wind. All 0 in the golden evening light; see FrameContext.
+uniform vec4 uMood;
+
 float hash12(vec2 p)
 {
     vec3 q = fract(vec3(p.xyx) * 0.1031);

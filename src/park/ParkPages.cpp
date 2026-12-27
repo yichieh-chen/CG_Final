@@ -107,8 +107,10 @@ void ParkMode::drawPopups(const Canvas& c) const
         const float grow = hud::easeOutBack(std::min(p.age / 0.14f, 1.0f)) * p.size;
         const float size = 58.0f * grow * c.u;
         const ImVec2 extent = c.measure(p.text.c_str(), size);
-        burst(c, at.position, 0.72f * extent.x + 26.0f * c.u, 0.85f * size, hud::kPaper, p.turn, alpha);
-        c.text(at.position.x, at.position.y - 0.5f * size, size, p.color, p.text.c_str(), Canvas::Align::Center, alpha);
+        const float half = 0.8f * extent.x + 30.0f * c.u; // stays in the picture, below hearts and score
+        const ImVec2 middle(half < 0.5f * c.width ? std::clamp(at.position.x, half, c.width - half) : 0.5f * c.width, std::clamp(at.position.y, 150.0f * c.u, c.height - 80.0f * c.u));
+        burst(c, middle, 0.72f * extent.x + 26.0f * c.u, 0.85f * size, hud::kPaper, p.turn, alpha);
+        c.text(middle.x, middle.y - 0.5f * size, size, p.color, p.text.c_str(), Canvas::Align::Center, alpha);
     }
 }
 
@@ -169,7 +171,7 @@ void ParkMode::drawMap(const Canvas& c)
     }
 
     c.text(34.0f * u, 18.0f * u, 58.0f * u, hud::kGold, "THE LOST PARK");
-    c.text(38.0f * u, 80.0f * u, 21.0f * u, hud::kPaper, "Click up to three rides: the railway builds itself.");
+    c.text(38.0f * u, 80.0f * u, 21.0f * u, hud::kPaper, "Click up to three rides.");
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%d / 6 RIDES    %d POINTS", restoredCount(), m_score);
     c.text(c.width - 34.0f * u, 26.0f * u, 27.0f * u, hud::kPaper, buffer, Canvas::Align::Right);
@@ -250,23 +252,23 @@ void ParkMode::drawRestored(const Canvas& c)
     const float in = hud::easeOutBack(std::min(std::max(m_phaseTime - 0.6f, 0.0f) / 0.35f, 1.0f));
     if (m_phaseTime < 0.6f)
         return;
-    c.text(0.5f * c.width, 46.0f * u, 82.0f * in * u, hud::kGold, "BACK IN COLOUR!", Canvas::Align::Center);
-    c.text(0.5f * c.width, 134.0f * u, 32.0f * u, hud::kPaper, ride.name(), Canvas::Align::Center);
+    c.text(46.0f * u, 40.0f * u, 70.0f * in * u, hud::kGold, "BACK IN COLOUR!");
+    c.text(50.0f * u, 118.0f * u, 32.0f * u, hud::kPaper, ride.name());
     const int stars = m_stars[static_cast<size_t>(m_ride)];
     for (int i = 0; i < 3; ++i) {
         const float t = std::min(std::max(m_phaseTime - 1.0f - 0.35f * static_cast<float>(i), 0.0f) / 0.3f, 1.0f);
         if (t > 0.0f)
-            star(c, ImVec2(0.5f * c.width + 104.0f * static_cast<float>(i - 1) * u, (218.0f + (i == 1 ? -10.0f : 0.0f)) * u), 46.0f * hud::easeOutBack(t) * u, i < stars, 1.2f * (1.0f - t));
+            star(c, ImVec2((98.0f + 104.0f * static_cast<float>(i)) * u, (218.0f + (i == 1 ? -10.0f : 0.0f)) * u), 46.0f * hud::easeOutBack(t) * u, i < stars, 1.2f * (1.0f - t));
     }
     char buffer[48];
     std::snprintf(buffer, sizeof(buffer), "+%d", m_rideScore);
-    c.text(0.5f * c.width, 276.0f * u, 40.0f * u, hud::kPaper, buffer, Canvas::Align::Center);
+    c.text(50.0f * u, 276.0f * u, 44.0f * u, hud::kPaper, buffer);
     if (m_phaseTime < 1.6f)
         return;
     const bool last = m_single || m_nextStop + 1 >= m_route.stops.size();
-    if (hud::hudButton(last ? "TO THE MAP (Space)" : "ON WE GO! (Space)", ImVec2(0.5f * c.width - 180.0f * u, c.height - 92.0f * u), ImVec2(360.0f * u, 58.0f * u), 29.0f * u, hud::kOrange))
+    if (hud::hudButton(last ? "TO THE MAP (Space)" : "ON WE GO! (Space)", ImVec2(46.0f * u, c.height - 92.0f * u), ImVec2(360.0f * u, 58.0f * u), 29.0f * u, hud::kOrange))
         m_onwards = true;
-    if (hud::hudButton("AGAIN (R)", ImVec2(0.5f * c.width + 214.0f * u, c.height - 86.0f * u), ImVec2(150.0f * u, 46.0f * u), 22.0f * u, hud::kTeal) || ImGui::IsKeyPressed(ImGuiKey_R, false))
+    if (hud::hudButton("AGAIN (R)", ImVec2(440.0f * u, c.height - 86.0f * u), ImVec2(150.0f * u, 46.0f * u), 22.0f * u, hud::kTeal) || ImGui::IsKeyPressed(ImGuiKey_R, false))
         m_again = true;
 }
 

@@ -399,6 +399,7 @@ void ParkMode::finishRide(GameContext& context)
     const float quality = m_rides[i]->quality();
     m_rides[i]->end(stage);
     m_stars[i] = std::max(m_stars[i], starsFor(quality));
+    m_rideScore = 10 * static_cast<int>(std::lround(1000.0f * quality)); // every ride counts the same
     m_score += m_rideScore;
     m_fx->flash(glm::vec3(1.0f, 0.93f, 0.75f), 0.5f);
     m_fx->shake(0.7f);
@@ -473,7 +474,8 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
     world.props.clear();
     world.dynamicMeshes.clear();
     world.ink.clear();
-    m_fx->beginStep();
+    if (m_scale > 0.0f) // in a hit stop the picture stays as it is
+        m_fx->beginStep();
     for (Popup& p : m_popups)
         p.age += dt;
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const Popup& p) { return p.age > kPopupLife; }), m_popups.end());
@@ -580,7 +582,7 @@ void ParkMode::updateTravel(GameContext& context, const Input& input, float dt)
         }
     }
     m_lean += (0.42f * static_cast<float>(lane) - m_lean) * std::min(9.0f * dt, 1.0f);
-    train.lean = m_lean;
+    train.lean = -m_lean; // the x axis of a car points to the left of its driver
 
     const int side = m_lean > 0.16f ? 1 : m_lean < -0.16f ? -1 : 0;
     for (Bottle& b : m_bottles) {
@@ -693,8 +695,8 @@ void ParkMode::updateCamera(float dt, const World& world)
     Shot wish;
     switch (m_phase) {
     case Phase::Map:
-        wish.eye = {0.0f, 385.0f, 300.0f};
-        wish.target = {0.0f, 0.0f, 2.0f};
+        wish.eye = {0.0f, 395.0f, 300.0f};
+        wish.target = {0.0f, 0.0f, -8.0f};
         wish.fov = 0.82f;
         wish.follow = 3.0f;
         break;
@@ -710,13 +712,22 @@ void ParkMode::updateCamera(float dt, const World& world)
         break;
     case Phase::Restored: {
         const glm::mat4 pad = padOf(m_ride);
-        const float turn = 0.5f + 0.16f * m_phaseTime;
-        wish.eye = glm::vec3(pad * glm::vec4(84.0f * std::sin(turn), 34.0f, 84.0f * std::cos(turn), 1.0f));
-        wish.target = glm::vec3(pad[3]) + glm::vec3(0.0f, 19.0f, 0.0f);
+        const float turn = 2.25f + 0.13f * m_phaseTime; // from the open sea: the railway is on the other side
+        wish.eye = glm::vec3(pad * glm::vec4(64.0f * std::sin(turn), 23.0f, 64.0f * std::cos(turn), 1.0f));
+        // Off the middle: the stars stand on the left.
+        const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(pad[3]) - wish.eye, glm::vec3(0.0f, 1.0f, 0.0f)));
+        wish.target = glm::vec3(pad[3]) + glm::vec3(0.0f, 19.0f, 0.0f) - 15.0f * right;
         wish.follow = 2.2f;
         break;
     }
     case Phase::Finale: {
+        if (m_phaseTime < 5.0f) { // first what the dragon has given back
+            const glm::mat4 pad = padOf(RideId::Dragon);
+            wish.eye = glm::vec3(pad * glm::vec4(-46.0f + 5.0f * m_phaseTime, 20.0f, -52.0f, 1.0f));
+            wish.target = glm::vec3(pad[3]) + glm::vec3(0.0f, 20.0f, 0.0f);
+            wish.follow = 2.2f;
+            break;
+        }
         const float turn = 0.09f * m_phaseTime;
         wish.eye = {260.0f * std::sin(turn), 120.0f, 260.0f * std::cos(turn)};
         wish.target = {0.0f, 12.0f, 0.0f};

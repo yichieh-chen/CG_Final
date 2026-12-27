@@ -1628,7 +1628,7 @@ void App::drawUi()
     if (s.stickerTool.active()) {
         const glm::vec2 size = windowSize();
         s.stickerTool.draw(s.world, m_camera.view(size.x / size.y), size);
-        const StickerTool::Request request = s.stickerTool.drawPanel(s.world, s.worldRenderer.stickerBook(), EditorPanel::kWidth - 12.0f);
+        const StickerTool::Request request = s.stickerTool.drawPanel(s.world, s.worldRenderer.stickerBook(), EditorPanel::kWidth - 12.0f, m_panelScale);
         if (request.close)
             toggleDecorating();
         else if (request.lookAt || request.otherSide)
@@ -1637,16 +1637,9 @@ void App::drawUi()
         EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history, s.sketch, m_settings,
                                      s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railSamples(), s.worldRenderer.sampleMarks(),
                                      s.particles.count()};
-        s.editor.draw(targets);
+        s.editor.draw(targets, m_panelScale);
         if (targets.settingsChanged)
             changeSettings();
-        if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
-            for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-                if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
-                    ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
-            }
-            m_panelScale = m_uiScale;
-        }
         if (targets.frameTrack)
             frameTrack();
         if (targets.showBombs)
@@ -1663,6 +1656,13 @@ void App::drawUi()
             toggleDecorating();
         if (targets.startTour)
             m_tourWanted = 0;
+    }
+    if (m_panelScale != m_uiScale) { // the size of an open panel is that for the scale before
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+            if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
+                ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
+        }
+        m_panelScale = m_uiScale;
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);

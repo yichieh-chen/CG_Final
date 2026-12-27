@@ -49,10 +49,10 @@ void EditorPanel::refreshFiles()
     m_fileIndex = glm::clamp(m_fileIndex, 0, std::max(0, static_cast<int>(m_files.size()) - 1));
 }
 
-void EditorPanel::draw(Targets& t)
+void EditorPanel::draw(Targets& t, float scale)
 {
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(kWidth - 12.0f, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 820.0f)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2((kWidth - 12.0f) * scale, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 820.0f * scale)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Sea Train editor")) {
         int mode = static_cast<int>(t.camera.mode);
         ImGui::RadioButton("World (1)", &mode, static_cast<int>(CameraMode::Orbit));

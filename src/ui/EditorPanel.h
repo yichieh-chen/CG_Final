@@ -51,7 +51,7 @@ public:
         bool startTour = false;
         bool decorate = false;
     };
-    void draw(Targets& t);
+    void draw(Targets& t, float scale);
     // Right edge of the space that the panel covers at its first position.
     static constexpr float kWidth = 332.0f;
 

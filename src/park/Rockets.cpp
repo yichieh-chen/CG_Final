@@ -1,8 +1,705 @@
+// The rocket range. Round 1: salvos whose weak points are hit in order while time crawls. Round 2: every
+// rocket wants another reaction. Round 3: the big one from the roof is taken apart in stages.
 #include "park/Attraction.h"
+
+#include "core/ModelKit.h"
+
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
 
 namespace park {
 
 namespace {
+
+using glm::vec2;
+using glm::vec3;
+using glm::mat4;
+using namespace models::kit;
+using Mesh = std::shared_ptr<const MeshData>;
+
+constexpr vec3 kEye{0.0f, 11.0f, 23.5f};
+constexpr vec3 kLook{0.0f, 13.0f, -10.0f};
+constexpr float kFov = 0.95f;
+constexpr vec3 kDrum{0.0f, 11.5f, -13.0f};
+constexpr vec3 kMascot{0.0f, 27.0f, -15.5f};
+constexpr float kMascotScale = 1.7f;
+constexpr float kGiantScale = 2.7f;
+constexpr float kReach = 50.0f;     // of the pointer around a weak point, in canvas units
+constexpr float kFlight = 1.35f;    // from the drum to the place where time slows down
+constexpr float kRingTime = 1.45f;  // until the closing ring meets the fixed one
+constexpr float kRingGood = 0.27f;
+constexpr float kRingPerfect = 0.11f;
+constexpr float kRingRadius = 44.0f;
+constexpr float kRingEarly = 0.6f;  // clicks before this cannot be meant for the ring and cost nothing
+constexpr float kHopFlight = 0.12f; // of the spark from one rocket to the next
+constexpr int kPaints = 6;
+constexpr float kBloomLife = 1.25f;
+
+vec3 toLinear(unsigned hex) { return srgb(hex); }
+float smooth(float t)
+{
+    t = glm::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// ---------------------------------------------------------------- models
+
+struct Paint { unsigned main, nose, fin; };
+constexpr std::array<Paint, kPaints> kPaint{{{0xE8303E, 0xFFD23A, 0x2C6BE8}, {0x18B8AE, 0xFF7A30, 0xE8303E}, {0x8E44E0, 0xFFD23A, 0xFF5CA8},
+                                             {0xFF8A1E, 0x2C6BE8, 0x7A2FC8}, {0xFF4F9C, 0x3AD6CC, 0xFFC830}, {0x44BC48, 0xE8303E, 0xFFC830}}};
+vec3 mainColor(int paint) { return toLinear(kPaint[static_cast<size_t>(paint)].main); }
+
+enum class Mood { Angry, Friendly, Dizzy };
+
+// Radius of the body at a place along it, nose at 4.7.
+constexpr std::array<vec2, 10> kHull{{{1.05f, -4.0f}, {1.45f, -3.5f}, {1.8f, -2.4f}, {1.95f, -1.0f}, {1.98f, 0.6f}, {1.85f, 1.8f}, {1.55f, 2.9f}, {1.1f, 3.8f}, {0.55f, 4.45f}, {0.0f, 4.7f}}};
+float hullAt(float z)
+{
+    for (size_t i = 0; i + 1 < kHull.size(); ++i) {
+        if (z <= kHull[i + 1].y)
+            return glm::mix(kHull[i].x, kHull[i + 1].x, glm::clamp((z - kHull[i].y) / (kHull[i + 1].y - kHull[i].y), 0.0f, 1.0f));
+    }
+    return 0.0f;
+}
+MeshData hullPart(float from, float to, float grow, const vec3& color, int segments = 20)
+{
+    std::vector<vec2> profile;
+    const int steps = std::max(static_cast<int>((to - from) / 0.45f), 1);
+    for (int i = 0; i <= steps; ++i) {
+        const float z = glm::mix(from, to, static_cast<float>(i) / static_cast<float>(steps));
+        profile.emplace_back(std::max(hullAt(z), 0.0f) + (hullAt(z) > 0.01f ? grow : 0.0f), z);
+    }
+    return models::lathe(profile, segments, color);
+}
+
+MeshData fin(const vec3& color)
+{
+    MeshData mesh = prism({{1.0f, -1.2f}, {1.3f, -4.3f}, {3.1f, -5.2f}, {3.55f, -4.7f}, {3.1f, -2.7f}, {1.8f, -0.9f}}, 0.42f, color);
+    mesh.append(prism({{2.35f, -3.1f}, {2.5f, -4.4f}, {3.1f, -4.7f}, {2.95f, -3.0f}}, 0.52f, toLinear(0xFFF0D0)));
+    return mesh;
+}
+// A fin model lies in the plane of x and y; this makes y run along the rocket and x outwards at an angle.
+mat4 finPose(float degrees)
+{
+    return glm::rotate(mat4(1.0f), glm::radians(degrees), vec3(0, 0, 1)) * glm::rotate(mat4(1.0f), glm::half_pi<float>(), vec3(1, 0, 0));
+}
+
+void addFace(MeshData& mesh, Mood mood)
+{
+    const vec3 white = toLinear(0xFFFBEE), black = toLinear(0x1C1024), red = toLinear(0x9A1424);
+    for (const float side : {-1.0f, 1.0f}) {
+        const mat4 eye = place({0.8f * side, 1.12f, 2.75f}, {-24.0f, 16.0f * side, 0.0f});
+        mesh.append(ellipsoid({0.66f, 0.8f, 0.5f}, 14, white), eye);
+        if (mood == Mood::Dizzy) { // crosses
+            for (const float turn : {-45.0f, 45.0f})
+                mesh.append(bevelBox({0.13f, 0.52f, 0.1f}, 0.04f, black), eye * place({0.0f, 0.0f, 0.47f}, {0.0f, 0.0f, turn}));
+            continue;
+        }
+        mesh.append(ellipsoid({0.3f, 0.4f, 0.2f}, 10, black), eye * place({-0.12f * side, -0.04f, 0.4f}));
+        mesh.append(ellipsoid({0.1f, 0.13f, 0.08f}, 6, white), eye * place({-0.02f * side, 0.12f, 0.58f}));
+        if (mood == Mood::Angry)
+            mesh.append(bevelBox({0.66f, 0.17f, 0.24f}, 0.07f, black), eye * place({0.0f, 0.6f, 0.26f}, {0.0f, 0.0f, 24.0f * side}));
+    }
+    // The grin runs around the lower half of the nose.
+    std::vector<vec3> lips;
+    std::vector<float> thick;
+    const float wide = mood == Mood::Angry ? 68.0f : 46.0f;
+    for (int i = 0; i <= 10; ++i) {
+        const float t = static_cast<float>(i) / 5.0f - 1.0f;
+        const float a = glm::radians(wide * t);
+        const float z = (mood == Mood::Dizzy ? 2.7f + 0.2f * std::sin(9.0f * t) : 3.25f - 0.95f * t * t);
+        const float r = hullAt(z) + 0.02f;
+        lips.emplace_back(r * std::sin(a), -r * std::cos(a), z);
+        thick.push_back((mood == Mood::Angry ? 0.34f : 0.2f) * std::sqrt(std::max(1.0f - 0.86f * t * t, 0.05f)));
+    }
+    mesh.append(tube(lips, thick, 8, mood == Mood::Angry ? red : black));
+    if (mood != Mood::Angry)
+        return;
+    for (int i = 1; i < 10; ++i) {
+        const vec3 p = lips[static_cast<size_t>(i)];
+        const vec3 out = glm::normalize(vec3(p.x, p.y, 0.6f));
+        const vec3 q = p + 0.24f * out;
+        mesh.append(tube({q + vec3(0.0f, 0.0f, 0.3f), q + vec3(0.0f, 0.0f, 0.02f), q - vec3(0.0f, 0.0f, 0.3f)}, {0.17f, 0.12f, 0.0f}, 5, white));
+    }
+}
+
+MeshData buildRocket(int paint, Mood mood)
+{
+    const Paint& p = kPaint[static_cast<size_t>(paint)];
+    const vec3 cream = toLinear(0xFFF0D0), gold = toLinear(0xFFC22E), dark = toLinear(0x35263F), main = toLinear(p.main);
+    MeshData up; // along +Y
+    up.append(hullPart(-4.0f, -2.9f, 0.0f, dark));
+    up.append(hullPart(-3.0f, 1.75f, 0.0f, main));
+    up.append(hullPart(1.65f, 2.0f, 0.1f, gold));
+    up.append(hullPart(1.9f, 4.7f, 0.0f, toLinear(p.nose)));
+    up.append(hullPart(-1.05f, -0.35f, 0.08f, cream));
+    up.append(hullPart(-2.95f, -2.6f, 0.1f, gold));
+    up.append(models::lathe({{0.0f, -3.9f}, {0.75f, -3.9f}, {1.3f, -5.0f}, {1.08f, -5.0f}, {0.6f, -4.1f}, {0.0f, -4.1f}}, 14, dark));
+    MeshData mesh;
+    mesh.append(up, alongZ());
+    for (int i = 0; i < 4; ++i)
+        mesh.append(fin(toLinear(p.fin)), finPose(45.0f + 90.0f * static_cast<float>(i)));
+    for (int i = 0; i < 12; ++i) { // zigzag of studs around the waist
+        const float a = glm::two_pi<float>() * static_cast<float>(i) / 12.0f;
+        mesh.append(icosphere(1, i % 2 ? gold : main), glm::scale(place({2.05f * std::cos(a), 2.05f * std::sin(a), -0.7f}), vec3(0.19f)));
+    }
+    if (mood != Mood::Dizzy) { // stars on the flanks
+        std::vector<vec2> star;
+        for (int i = 0; i < 10; ++i) {
+            const float a = glm::radians(90.0f + 36.0f * static_cast<float>(i)), r = i % 2 ? 0.36f : 0.82f;
+            star.emplace_back(r * std::cos(a), r * std::sin(a));
+        }
+        for (const float side : {-1.0f, 1.0f})
+            mesh.append(prism(star, 0.2f, cream), place({1.97f * side, 0.0f, 0.75f}, {0.0f, 90.0f * side, 0.0f}));
+    } else { // patches
+        for (const float side : {-1.0f, 1.0f}) {
+            for (const float turn : {-40.0f, 40.0f})
+                mesh.append(bevelBox({0.26f, 0.95f, 0.1f}, 0.05f, cream), place({1.98f * side, 0.15f, 0.6f}, {turn, 0.0f, 0.0f}) * place({}, {0.0f, 90.0f, 0.0f}));
+        }
+    }
+    mesh.append(icosphere(2, toLinear(mood == Mood::Dizzy ? 0x8A7A92 : 0xE8303E)), glm::scale(place({0.0f, 0.0f, 4.65f}), vec3(0.42f)));
+    addFace(mesh, mood);
+    return mesh;
+}
+
+const Mesh& rocketMesh(int paint, Mood mood)
+{
+    static std::array<std::array<Mesh, 3>, kPaints> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(paint)][static_cast<size_t>(mood)];
+    if (!mesh)
+        mesh = std::make_shared<const MeshData>(buildRocket(paint, mood));
+    return mesh;
+}
+const Mesh& noseMesh(int paint)
+{
+    static std::array<Mesh, kPaints> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(paint)];
+    if (!mesh) {
+        MeshData part;
+        part.append(hullPart(1.9f, 4.7f, 0.0f, toLinear(kPaint[static_cast<size_t>(paint)].nose)), alongZ());
+        addFace(part, Mood::Dizzy);
+        mesh = std::make_shared<const MeshData>(std::move(part));
+    }
+    return mesh;
+}
+const Mesh& finMesh(int paint)
+{
+    static std::array<Mesh, kPaints> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(paint)];
+    if (!mesh) {
+        MeshData part;
+        part.append(fin(toLinear(kPaint[static_cast<size_t>(paint)].fin)), place({-2.2f, 3.0f, 0.0f}));
+        mesh = std::make_shared<const MeshData>(std::move(part));
+    }
+    return mesh;
+}
+// Half of the hull along its length, for those that open.
+const Mesh& shellMesh(int paint)
+{
+    static std::array<Mesh, kPaints> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(paint)];
+    if (!mesh) {
+        std::vector<vec2> outline;
+        for (int i = 0; i <= 10; ++i)
+            outline.push_back(1.95f * vec2(std::cos(0.314159f * static_cast<float>(i)), std::sin(0.314159f * static_cast<float>(i))));
+        for (int i = 10; i >= 0; --i)
+            outline.push_back(1.55f * vec2(std::cos(0.314159f * static_cast<float>(i)), std::sin(0.314159f * static_cast<float>(i))));
+        MeshData part = prism(outline, 5.6f, mainColor(paint));
+        for (const float z : {-2.2f, 2.2f})
+            part.append(prism({{2.05f, -0.1f}, {2.05f, 0.3f}, {1.5f, 1.5f}, {0.0f, 2.1f}, {-1.5f, 1.5f}, {-2.05f, 0.3f}, {-2.05f, -0.1f}, {-1.6f, 0.1f}, {-1.2f, 1.2f}, {0.0f, 1.7f}, {1.2f, 1.2f}, {1.6f, 0.1f}}, 0.5f, toLinear(0xFFC22E)), place({0.0f, 0.0f, z}));
+        mesh = std::make_shared<const MeshData>(std::move(part));
+    }
+    return mesh;
+}
+
+Mesh make(MeshData mesh) { return std::make_shared<const MeshData>(std::move(mesh)); }
+
+const Mesh& armourMesh()
+{
+    static const Mesh mesh = [] {
+        const vec3 steel = toLinear(0xB9C6D6), dark = toLinear(0x5B6478);
+        MeshData up;
+        for (const vec2 band : {vec2(-2.3f, -1.2f), vec2(-0.9f, 0.4f), vec2(0.7f, 1.8f)}) {
+            up.append(hullPart(band.x, band.y, 0.34f, steel, 12));
+            up.append(hullPart(band.x - 0.12f, band.x + 0.12f, 0.44f, dark, 12));
+        }
+        MeshData all;
+        all.append(up, alongZ());
+        for (int row = 0; row < 3; ++row) {
+            for (int i = 0; i < 6; ++i) {
+                const float a = glm::radians(60.0f * static_cast<float>(i) + 30.0f * static_cast<float>(row));
+                const vec3 out(std::cos(a), std::sin(a), 0.0f);
+                const vec3 p = 2.15f * out + vec3(0.0f, 0.0f, -1.7f + 1.5f * static_cast<float>(row));
+                all.append(tube({p, p + 0.95f * out}, {0.36f, 0.0f}, 6, toLinear(0xFFC22E)));
+            }
+        }
+        return make(all);
+    }();
+    return mesh;
+}
+
+// A flame that points back from the nozzle, 1 unit long before it is stretched.
+const Mesh& flameMesh(bool inner)
+{
+    static const std::array<Mesh, 2> meshes = [] {
+        const auto flame = [](float r, const vec3& color) { return make(tube({{0, 0, 0}, {0, 0, -0.18f}, {0, 0, -0.45f}, {0, 0, -1.0f}}, {0.6f * r, r, 0.72f * r, 0.0f}, 9, color)); };
+        return std::array<Mesh, 2>{flame(1.0f, {1.5f, 0.35f, 0.03f}), flame(0.6f, {1.9f, 1.4f, 0.35f})};
+    }();
+    return meshes[inner ? 1 : 0];
+}
+
+const Mesh& miniMesh(int paint)
+{
+    static std::array<Mesh, kPaints> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(paint)];
+    if (!mesh) {
+        const Paint& p = kPaint[static_cast<size_t>(paint)];
+        MeshData up = models::lathe({{0.4f, -1.2f}, {0.72f, -0.9f}, {0.8f, 0.2f}, {0.6f, 0.9f}, {0.0f, 1.5f}}, 12, toLinear(p.nose));
+        up.append(models::lathe({{0.86f, -0.45f}, {0.88f, 0.05f}}, 12, toLinear(0xFFF0D0)));
+        MeshData all;
+        all.append(up, alongZ());
+        for (int i = 0; i < 3; ++i)
+            all.append(prism({{0.5f, -0.4f}, {0.5f, -1.2f}, {1.4f, -1.7f}, {1.35f, -1.0f}}, 0.24f, toLinear(p.fin)), finPose(90.0f + 120.0f * static_cast<float>(i)));
+        for (const float side : {-1.0f, 1.0f}) {
+            all.append(ellipsoid({0.27f, 0.34f, 0.2f}, 8, toLinear(0xFFFBEE)), place({0.32f * side, 0.42f, 0.92f}, {-20.0f, 0.0f, 0.0f}));
+            all.append(ellipsoid({0.12f, 0.17f, 0.1f}, 6, toLinear(0x1C1024)), place({0.28f * side, 0.43f, 1.1f}));
+        }
+        mesh = make(all);
+    }
+    return mesh;
+}
+
+const Mesh& penguinMesh()
+{
+    static const Mesh mesh = [] {
+        const vec3 navy = toLinear(0x26304F), cream = toLinear(0xFFF7E6), orange = toLinear(0xFF8A1E), red = toLinear(0xE8303E);
+        MeshData m = ellipsoid({1.15f, 1.5f, 1.05f}, 16, navy);
+        m.append(ellipsoid({0.88f, 1.2f, 0.4f}, 14, cream), place({0.0f, -0.15f, 0.76f}));
+        m.append(ellipsoid({0.92f, 0.85f, 0.86f}, 16, navy), place({0.0f, 1.75f, 0.0f}));
+        for (const float side : {-1.0f, 1.0f}) {
+            m.append(ellipsoid({0.4f, 0.48f, 0.24f}, 12, cream), place({0.34f * side, 1.82f, 0.68f}, {0.0f, 20.0f * side, 0.0f}));
+            m.append(ellipsoid({0.13f, 0.18f, 0.1f}, 8, toLinear(0x1C1024)), place({0.3f * side, 1.86f, 0.91f}));
+            m.append(ellipsoid({0.42f, 0.16f, 0.55f}, 8, orange), place({0.45f * side, -1.45f, 0.5f}));
+        }
+        m.append(tube({{0.0f, 1.55f, 0.7f}, {0.0f, 1.5f, 1.35f}}, {0.26f, 0.0f}, 8, orange));
+        std::vector<vec3> scarf;
+        for (int i = 0; i <= 12; ++i)
+            scarf.emplace_back(0.95f * std::cos(0.5236f * static_cast<float>(i)), 1.0f, 0.88f * std::sin(0.5236f * static_cast<float>(i)));
+        m.append(tube(scarf, std::vector<float>(scarf.size(), 0.26f), 7, red));
+        m.append(tube({{0.6f, 1.0f, -0.7f}, {1.1f, 0.9f, -1.3f}, {1.2f, 1.2f, -2.1f}}, {0.24f, 0.28f, 0.3f}, 6, red));
+        m.append(models::lathe({{0.95f, 2.2f}, {0.9f, 2.45f}, {0.55f, 2.75f}, {0.0f, 2.85f}}, 12, orange)); // cap of a pilot
+        return make(m);
+    }();
+    return mesh;
+}
+const Mesh& flipperMesh() // points up from the shoulder
+{
+    static const Mesh mesh = make([] {
+        MeshData m;
+        m.append(ellipsoid({0.34f, 0.95f, 0.2f}, 10, toLinear(0x26304F)), place({0.0f, 0.8f, 0.0f}));
+        return m;
+    }());
+    return mesh;
+}
+const Mesh& parachuteMesh()
+{
+    static const Mesh mesh = [] {
+        MeshData m;
+        constexpr int kGores = 10;
+        for (int g = 0; g < kGores; ++g) {
+            const float a = glm::two_pi<float>() * static_cast<float>(g) / kGores, b = glm::two_pi<float>() * static_cast<float>(g + 1) / kGores;
+            const vec3 color = toLinear(g % 2 ? 0xFFF0D0 : 0xFF4F9C);
+            const std::array<vec2, 5> arch{{{3.4f, 0.0f}, {3.1f, 1.1f}, {2.2f, 2.1f}, {1.1f, 2.6f}, {0.02f, 2.75f}}};
+            for (size_t i = 0; i + 1 < arch.size(); ++i) {
+                const auto at = [&](const vec2& p, float angle) { return vec3(p.x * std::sin(angle), p.y, p.x * std::cos(angle)); };
+                addPolygon(m, {at(arch[i], a), at(arch[i], b), at(arch[i + 1], b), at(arch[i + 1], a)}, color);
+                addPolygon(m, {at(arch[i + 1], a), at(arch[i + 1], b), at(arch[i], b), at(arch[i], a)}, 0.7f * color);
+            }
+            if (g % 2)
+                m.append(tube({{3.3f * std::sin(a), 0.05f, 3.3f * std::cos(a)}, {0.0f, -4.4f, 0.0f}}, {0.07f, 0.07f}, 4, toLinear(0x35263F)));
+        }
+        return make(m);
+    }();
+    return mesh;
+}
+
+// Armour of the big one: a curved plate around +Y, in the measures of a small rocket.
+const Mesh& plateMesh()
+{
+    static const Mesh mesh = [] {
+        const vec3 steel = toLinear(0xC4D0DE), dark = toLinear(0x4C5468);
+        const auto patch = [](float inner, float outer, float half, float length, const vec3& color) {
+            std::vector<vec2> outline;
+            for (int i = 0; i <= 8; ++i) {
+                const float a = glm::radians(90.0f + half * (static_cast<float>(i) / 4.0f - 1.0f));
+                outline.push_back(outer * vec2(std::cos(a), std::sin(a)));
+            }
+            for (int i = 8; i >= 0; --i) {
+                const float a = glm::radians(90.0f + half * (static_cast<float>(i) / 4.0f - 1.0f));
+                outline.push_back(inner * vec2(std::cos(a), std::sin(a)));
+            }
+            return prism(outline, length, color);
+        };
+        MeshData m = patch(1.98f, 2.2f, 47.0f, 1.62f, dark);
+        m.append(patch(2.1f, 2.34f, 40.0f, 1.34f, steel));
+        for (const float x : {-28.0f, 28.0f}) {
+            for (const float z : {-0.45f, 0.45f}) {
+                const float a = glm::radians(x);
+                m.append(icosphere(1, toLinear(0xFFC22E)), glm::scale(place({2.34f * std::sin(a), 2.34f * std::cos(a), z}), vec3(0.14f)));
+            }
+        }
+        m.append(tube({{-0.4f, 2.25f, 0.0f}, {-0.36f, 2.72f, 0.0f}, {0.36f, 2.72f, 0.0f}, {0.4f, 2.25f, 0.0f}}, {0.1f, 0.12f, 0.12f, 0.1f}, 7, toLinear(0xE8303E)));
+        return make(m);
+    }();
+    return mesh;
+}
+const Mesh& lampMesh() // a weak point of the big one
+{
+    static const Mesh mesh = make(icosphere(2, vec3(1.0f)));
+    return mesh;
+}
+
+// A firework as it is drawn in a comic: fat rays that shoot out of the middle, get thin and droop. One mesh for
+// every moment of its life; radius 1.
+constexpr int kBloomSteps = 14;
+const Mesh& bloomMesh(int step)
+{
+    static std::array<Mesh, kBloomSteps> meshes;
+    Mesh& mesh = meshes[static_cast<size_t>(step)];
+    if (!mesh) {
+        const float t = static_cast<float>(step) / (kBloomSteps - 1);
+        const float outer = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t), inner = glm::mix(0.02f, 0.93f, t * t * (2.0f - t)) * outer;
+        const float thick = 0.055f * std::sqrt(1.0f - t) + 0.006f;
+        MeshData m;
+        constexpr int kRays = 34;
+        for (int i = 0; i < kRays; ++i) {
+            const float z = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / kRays, a = 2.39996f * static_cast<float>(i), wide = std::sqrt(1.0f - z * z);
+            const vec3 way = (i % 3 == 0 ? 0.72f : 1.0f) * vec3(wide * std::cos(a), z, wide * std::sin(a));
+            const auto at = [&](float r) { return r * way - vec3(0.0f, 0.22f * t * t * r * r, 0.0f); };
+            const vec3 color = i % 3 == 0 ? vec3(2.2f, 1.7f, 0.9f) : vec3(1.0f); // gold between the coloured ones
+            m.append(tube({at(inner), at(glm::mix(inner, outer, 0.45f)), at(glm::mix(inner, outer, 0.85f)), at(outer)}, {0.004f, 0.55f * thick, thick, 0.0f}, 6, color));
+        }
+        mesh = make(std::move(m));
+    }
+    return mesh;
+}
+
+// ---------------------------------------------------------------- the building
+
+MeshData bar(const vec2& a, const vec2& b, float half, float depth, const vec3& color)
+{
+    const vec2 d = b - a;
+    MeshData m;
+    m.append(bevelBox({0.5f * glm::length(d) + half, half, depth}, 0.12f, color), place(vec3(0.5f * (a + b), 0.0f), {0.0f, 0.0f, glm::degrees(std::atan2(d.y, d.x))}));
+    return m;
+}
+
+// Lettering from strokes on a field of 2 x 3.
+MeshData lettering(const char* text, const vec3& color, const vec3& back)
+{
+    using Strokes = std::vector<vec2>;
+    const auto strokes = [](char c) -> std::vector<Strokes> {
+        switch (c) {
+        case 'R': return {{{0, 0}, {0, 3}, {1.6f, 3}, {2, 2.3f}, {1.6f, 1.5f}, {0, 1.5f}}, {{1.1f, 1.5f}, {2, 0}}};
+        case 'O': return {{{0, 0.5f}, {0, 2.5f}, {0.6f, 3}, {1.4f, 3}, {2, 2.5f}, {2, 0.5f}, {1.4f, 0}, {0.6f, 0}, {0, 0.5f}}};
+        case 'C': return {{{2, 2.4f}, {1.4f, 3}, {0.6f, 3}, {0, 2.5f}, {0, 0.5f}, {0.6f, 0}, {1.4f, 0}, {2, 0.6f}}};
+        case 'K': return {{{0, 0}, {0, 3}}, {{2, 3}, {0.1f, 1.4f}}, {{0.7f, 1.8f}, {2, 0}}};
+        case 'E': return {{{2, 3}, {0, 3}, {0, 0}, {2, 0}}, {{0, 1.5f}, {1.5f, 1.5f}}};
+        case 'T': return {{{0, 3}, {2, 3}}, {{1, 3}, {1, 0}}};
+        default: return {{{2, 2.5f}, {1.5f, 3}, {0.5f, 3}, {0, 2.3f}, {0.5f, 1.6f}, {1.5f, 1.4f}, {2, 0.7f}, {1.5f, 0}, {0.5f, 0}, {0, 0.5f}}};
+        }
+    };
+    MeshData mesh;
+    const int count = static_cast<int>(std::string(text).size());
+    constexpr float kPitch = 3.05f;
+    for (int i = 0; i < count; ++i) {
+        const float middle = static_cast<float>(i) - 0.5f * static_cast<float>(count - 1);
+        const mat4 at = place({kPitch * middle, -0.075f * middle * middle, 0.0f}, {0.0f, 0.0f, -3.4f * middle}) * place({-1.0f, -1.5f, 0.0f});
+        for (const Strokes& line : strokes(text[i])) {
+            for (size_t k = 0; k + 1 < line.size(); ++k) {
+                mesh.append(glowing(bar(line[k], line[k + 1], 0.3f, 0.45f, color), Glow::Lamp), at);
+                mesh.append(bar(line[k], line[k + 1], 0.52f, 0.3f, back), at * place({0.12f, -0.12f, -0.3f}));
+            }
+        }
+    }
+    return mesh;
+}
+
+vec2 archAt(float t) // the edge of the front, t from 0 at the left foot to 1 at the right one
+{
+    constexpr float kHalf = 9.6f, kWall = 11.0f, kRise = 10.0f;
+    const float side = kWall / (2.0f * kWall + 32.0f);
+    if (t < side)
+        return {-kHalf, 2.0f + kWall * t / side};
+    if (t > 1.0f - side)
+        return {kHalf, 2.0f + kWall * (1.0f - t) / side};
+    const float a = glm::pi<float>() * (t - side) / (1.0f - 2.0f * side);
+    return {-kHalf * std::cos(a), 2.0f + kWall + kRise * std::sin(a)};
+}
+
+const Mesh& deckMesh()
+{
+    static const Mesh mesh = [] {
+        const vec3 wood = toLinear(0xC98A4B), plank = toLinear(0x8E5630), red = toLinear(0xE8303E), cream = toLinear(0xFFF0D0), gold = toLinear(0xFFC22E), navy = toLinear(0x2A3A78);
+        constexpr float kWide = 1.42f;
+        const auto rim = [&](float r, float a) { return vec3(kWide * r * std::sin(a), 0.0f, -8.5f + r * std::cos(a)); };
+        MeshData m;
+        const mat4 oval = glm::scale(place({0.0f, 0.0f, -8.5f}), vec3(kWide, 1.0f, 1.0f));
+        m.append(models::lathe({{12.6f, -1.2f}, {13.4f, -0.4f}, {13.4f, 0.7f}, {0.0f, 0.7f}}, 32, plank), oval);
+        m.append(models::lathe({{13.0f, 0.6f}, {13.0f, 2.0f}, {0.0f, 2.0f}}, 32, wood), oval);
+        for (int i = -5; i <= 5; ++i) { // gaps between the boards
+            const float x = 3.1f * static_cast<float>(i), reach = 12.6f * std::sqrt(std::max(1.0f - (x / 18.4f) * (x / 18.4f), 0.0f));
+            m.append(bevelBox({0.12f, 0.06f, reach}, 0.02f, plank), place({x, 2.02f, -8.5f}));
+        }
+        constexpr int kPanels = 32;
+        for (int i = 0; i < kPanels; ++i) {
+            const float a = glm::two_pi<float>() * (static_cast<float>(i) + 0.5f) / kPanels;
+            const vec3 p = rim(13.3f, a), q = rim(13.3f, a + 0.05f);
+            const float turn = glm::degrees(std::atan2(-(q.z - p.z), q.x - p.x));
+            m.append(bevelBox({1.62f, 0.62f, 0.22f}, 0.1f, i % 2 ? red : cream), place(p + vec3(0.0f, 1.35f, 0.0f), {0.0f, turn, 0.0f}));
+            if (i % 4 == 0)
+                m.append(models::lathe({{0.7f, -2.0f}, {1.25f, -1.6f}, {1.25f, 0.3f}, {0.7f, 0.8f}}, 10, navy), place(rim(13.9f, a)));
+        }
+        // The counter in front, with a trough for the ducks.
+        for (int i = 0; i < 14; ++i)
+            m.append(bevelBox({0.95f, 1.0f, 0.5f}, 0.08f, i % 2 ? cream : red), place({-12.35f + 1.9f * static_cast<float>(i), 3.0f, 2.2f}));
+        m.append(bevelBox({13.7f, 0.2f, 0.85f}, 0.1f, gold), place({0.0f, 4.1f, 2.2f}));
+        for (const float x : {-13.9f, 13.9f}) {
+            m.append(models::lathe({{0.85f, 2.0f}, {0.85f, 2.5f}, {0.5f, 2.9f}, {0.5f, 5.2f}, {0.8f, 5.6f}, {0.0f, 5.7f}}, 12, navy), place({x, 0.0f, 2.2f}));
+            m.append(icosphere(2, gold), glm::scale(place({x, 6.35f, 2.2f}), vec3(0.85f)));
+        }
+        return make(m);
+    }();
+    return mesh;
+}
+
+const Mesh& frontMesh()
+{
+    static const Mesh mesh = [] {
+        const vec3 red = toLinear(0xD62839), cream = toLinear(0xFFF0D0), gold = toLinear(0xFFC22E), navy = toLinear(0x2A3A78), violet = toLinear(0x6A2FB0);
+        MeshData m;
+        // Sunbeams from the middle of the drum to the edge of the arch.
+        const vec2 middle(kDrum.x, kDrum.y);
+        constexpr int kBeams = 22;
+        std::vector<vec2> edge;
+        for (int i = 0; i <= kBeams; ++i)
+            edge.push_back(archAt(1.0f - static_cast<float>(i) / kBeams));
+        for (int i = 0; i < kBeams; ++i)
+            m.append(prism({middle, edge[static_cast<size_t>(i)], edge[static_cast<size_t>(i) + 1]}, i % 2 ? 0.9f : 1.2f, i % 2 ? cream : red));
+        m.append(prism({middle, edge.back(), edge.front()}, 1.0f, navy));
+        std::vector<vec3> frame;
+        for (int i = 0; i <= 30; ++i)
+            frame.emplace_back(archAt(static_cast<float>(i) / 30.0f), 0.0f);
+        m.append(tube(frame, std::vector<float>(frame.size(), 0.85f), 9, navy));
+        for (vec3& p : frame)
+            p = vec3(middle + 1.055f * (vec2(p) - middle), -0.4f);
+        m.append(tube(frame, std::vector<float>(frame.size(), 0.7f), 7, gold));
+        // Ring of the drum.
+        MeshData ring = models::lathe({{6.5f, -0.6f}, {7.5f, -0.6f}, {7.5f, 1.5f}, {6.9f, 1.9f}, {6.5f, 1.5f}, {6.5f, -0.6f}}, 30, gold);
+        m.append(ring, place(vec3(middle, 0.6f)) * alongZ());
+        for (int i = 0; i < 12; ++i) {
+            const float a = glm::radians(30.0f * static_cast<float>(i));
+            m.append(icosphere(1, violet), glm::scale(place({7.2f * std::cos(a), middle.y + 7.2f * std::sin(a), 2.35f}), vec3(0.34f)));
+        }
+        // Towers at both ends with onion tops.
+        for (const float side : {-1.0f, 1.0f}) {
+            MeshData tower;
+            for (int i = 0; i < 6; ++i)
+                tower.append(models::lathe({{1.55f, 2.7f * static_cast<float>(i)}, {1.55f, 2.7f * static_cast<float>(i + 1)}}, 12, i % 2 ? cream : violet));
+            tower.append(models::lathe({{1.5f, 16.0f}, {2.1f, 16.3f}, {2.1f, 16.9f}, {1.5f, 17.1f}}, 12, gold));
+            tower.append(models::lathe({{1.3f, 17.0f}, {2.2f, 18.3f}, {2.1f, 19.3f}, {1.1f, 20.7f}, {0.3f, 21.8f}, {0.0f, 23.0f}}, 14, red));
+            m.append(tower, place({11.4f * side, 2.0f, -0.4f}));
+        }
+        // Stays that carry the rocket on the roof.
+        for (const float side : {-1.0f, 1.0f})
+            m.append(tube({{2.6f * side, 21.6f, 0.0f}, {1.1f * side, 26.6f, 0.4f}}, {0.4f, 0.3f}, 7, navy));
+        return make(m);
+    }();
+    return mesh;
+}
+
+const Mesh& bulbMesh(int odd)
+{
+    static const std::array<Mesh, 2> meshes = [] {
+        std::array<MeshData, 2> m;
+        for (int i = 0; i <= 26; ++i)
+            m[static_cast<size_t>(i % 2)].append(icosphere(1, vec3(1.0f)), glm::scale(place(vec3(archAt(static_cast<float>(i) / 26.0f), 0.95f)), vec3(0.42f)));
+        for (int i = 0; i < 24; ++i)
+            m[static_cast<size_t>(i % 2)].append(icosphere(1, vec3(1.0f)), glm::scale(place({-13.2f + 1.148f * static_cast<float>(i), 3.55f, 20.3f}), vec3(0.24f))); // under the edge of the counter
+        return std::array<Mesh, 2>{make(m[0]), make(m[1])};
+    }();
+    return meshes[static_cast<size_t>(odd)];
+}
+
+const Mesh& drumMesh() // turns around +Z
+{
+    static const Mesh mesh = [] {
+        const vec3 navy = toLinear(0x2F4CB0), gold = toLinear(0xFFC22E), dark = toLinear(0x1E1428), red = toLinear(0xE8303E);
+        MeshData up = models::lathe({{6.3f, -1.4f}, {6.3f, 1.3f}, {5.9f, 1.7f}, {0.0f, 1.7f}}, 30, navy);
+        up.append(models::lathe({{1.7f, 1.6f}, {1.5f, 2.6f}, {0.7f, 3.2f}, {0.0f, 3.3f}}, 16, red));
+        for (int i = 0; i < 6; ++i) {
+            const float a = glm::radians(60.0f * static_cast<float>(i));
+            const mat4 at = place({3.95f * std::sin(a), 0.0f, 3.95f * std::cos(a)});
+            up.append(models::lathe({{1.35f, 1.6f}, {1.75f, 1.6f}, {1.75f, 2.9f}, {1.35f, 2.9f}, {1.35f, 1.6f}}, 16, gold), at);
+            up.append(models::lathe({{1.4f, 1.65f}, {1.4f, 1.8f}}, 16, dark), at);
+            const float b = a + glm::radians(30.0f);
+            up.append(icosphere(1, gold), glm::scale(place({5.2f * std::sin(b), 1.7f, 5.2f * std::cos(b)}), vec3(0.45f)));
+        }
+        MeshData m;
+        m.append(up, alongZ());
+        return make(m);
+    }();
+    return mesh;
+}
+
+const Mesh& signMesh() // origin on the bar that carries the letters
+{
+    static const Mesh mesh = make(lettering("ROCKETS", toLinear(0xFFD23A), toLinear(0xB01E3C)));
+    return mesh;
+}
+
+const Mesh& stallMesh(int kind) // 0 = the counter with shelves, 1 = its canopy
+{
+    static const std::array<Mesh, 2> meshes = [] {
+        const vec3 teal = toLinear(0x18A8A0), cream = toLinear(0xFFF0D0), gold = toLinear(0xFFC22E), navy = toLinear(0x2A3A78), pink = toLinear(0xFF4F9C), wood = toLinear(0x8E5630);
+        MeshData m;
+        for (int i = 0; i < 5; ++i)
+            m.append(bevelBox({0.62f, 1.1f, 2.0f}, 0.08f, i % 2 ? cream : teal), place({-2.48f + 1.24f * static_cast<float>(i), 1.1f, 0.0f}));
+        m.append(bevelBox({3.5f, 0.2f, 2.4f}, 0.1f, gold), place({0.0f, 2.35f, 0.0f}));
+        m.append(bevelBox({3.0f, 2.9f, 0.2f}, 0.08f, navy), place({0.0f, 5.0f, -1.9f}));
+        m.append(bevelBox({2.9f, 0.14f, 0.7f}, 0.05f, wood), place({0.0f, 4.9f, -1.3f}));
+        for (const float x : {-3.0f, 3.0f}) {
+            for (const float z : {-1.8f, 1.9f})
+                m.append(tube({{x, 0.0f, z}, {x, 8.6f, z}}, {0.24f, 0.24f}, 7, cream));
+        }
+        for (int i = 0; i < 6; ++i) { // prizes: balls and little bears
+            const vec3 p(-2.1f + 1.7f * static_cast<float>(i % 3), i < 3 ? 3.2f : 5.7f, i < 3 ? 0.6f : -1.2f);
+            if (i % 2) {
+                m.append(icosphere(2, i == 1 ? pink : gold), glm::scale(place(p), vec3(0.72f)));
+            } else {
+                m.append(ellipsoid({0.62f, 0.7f, 0.55f}, 10, i == 2 ? teal : toLinear(0xC98A4B)), place(p));
+                for (const float side : {-1.0f, 1.0f})
+                    m.append(icosphere(1, i == 2 ? teal : toLinear(0xC98A4B)), glm::scale(place(p + vec3(0.45f * side, 0.62f, 0.0f)), vec3(0.26f)));
+            }
+        }
+        MeshData roof;
+        constexpr int kStrips = 8;
+        for (int i = 0; i < kStrips; ++i) {
+            const float x = -3.5f + (static_cast<float>(i) + 0.5f) * 7.0f / kStrips, half = 3.5f / kStrips;
+            const vec3 color = i % 2 ? cream : pink;
+            // The side view of a strip: a curved roof, extruded across.
+            MeshData strip = prism({{-2.4f, 2.0f}, {-2.4f, 1.7f}, {0.4f, 1.1f}, {2.6f, -0.3f}, {3.0f, -0.2f}, {0.6f, 1.55f}}, 2.0f * half, color);
+            roof.append(strip, place({x, 0.0f, 0.0f}, {0.0f, -90.0f, 0.0f}));
+            roof.append(prism({{-half, 0.0f}, {-half, -0.7f}, {-0.6f * half, -1.15f}, {0.0f, -1.3f}, {0.6f * half, -1.15f}, {half, -0.7f}, {half, 0.0f}}, 0.24f, color), place({x, -0.05f, 2.85f}));
+        }
+        for (const float x : {-3.0f, 3.0f})
+            roof.append(icosphere(1, gold), glm::scale(place({x, 2.4f, -2.2f}), vec3(0.5f)));
+        return std::array<Mesh, 2>{make(m), make(roof)};
+    }();
+    return meshes[static_cast<size_t>(kind)];
+}
+
+const Mesh& targetMesh() // a round target on a stick, turns around its foot
+{
+    static const Mesh mesh = [] {
+        const vec3 red = toLinear(0xE8303E), cream = toLinear(0xFFF0D0), navy = toLinear(0x2A3A78);
+        MeshData up = models::lathe({{2.7f, -0.3f}, {2.7f, 0.25f}, {2.35f, 0.4f}, {0.0f, 0.4f}}, 24, navy);
+        for (int i = 0; i < 4; ++i)
+            up.append(models::lathe({{2.3f - 0.58f * static_cast<float>(i), 0.3f}, {2.25f - 0.58f * static_cast<float>(i), 0.5f + 0.09f * static_cast<float>(i)}, {0.0f, 0.52f + 0.09f * static_cast<float>(i)}}, 24, i % 2 ? red : cream));
+        MeshData m;
+        m.append(up, place({0.0f, 4.6f, 0.0f}) * alongZ());
+        m.append(tube({{0.0f, 0.0f, 0.0f}, {0.0f, 2.2f, 0.0f}}, {0.3f, 0.3f}, 7, navy));
+        return make(m);
+    }();
+    return mesh;
+}
+
+const Mesh& duckMesh() // swims towards +X
+{
+    static const Mesh mesh = [] {
+        const vec3 yellow = toLinear(0xFFCB2E), orange = toLinear(0xFF7A1E), black = toLinear(0x1C1024);
+        MeshData m = ellipsoid({1.15f, 0.72f, 0.5f}, 14, yellow);
+        m.append(tube({{-0.7f, 0.2f, 0.0f}, {-1.55f, 0.75f, 0.0f}}, {0.42f, 0.0f}, 7, yellow));
+        m.append(icosphere(2, yellow), glm::scale(place({0.72f, 0.95f, 0.0f}), vec3(0.58f)));
+        m.append(ellipsoid({0.42f, 0.16f, 0.3f}, 8, orange), place({1.35f, 0.88f, 0.0f}));
+        m.append(ellipsoid({0.62f, 0.38f, 0.16f}, 8, orange), place({-0.1f, 0.05f, 0.46f}, {0.0f, 0.0f, 12.0f}));
+        m.append(icosphere(1, black), glm::scale(place({0.92f, 1.1f, 0.5f}), vec3(0.13f)));
+        return make(m);
+    }();
+    return mesh;
+}
+
+// ---------------------------------------------------------------- frames
+
+mat4 frameOf(const vec3& position, const vec3& forward, float roll, float scale)
+{
+    const vec3 z = glm::normalize(forward);
+    const vec3 x = glm::normalize(glm::cross(std::abs(z.y) > 0.985f ? vec3(0, 0, -1) : vec3(0, 1, 0), z));
+    const mat4 m(glm::vec4(x, 0.0f), glm::vec4(glm::cross(z, x), 0.0f), glm::vec4(z, 0.0f), glm::vec4(position, 1.0f));
+    return glm::scale(glm::rotate(m, roll, vec3(0, 0, 1)), vec3(scale));
+}
+// Towards the player, turned away by some angles.
+vec3 facing(const vec3& from, float yaw, float pitch)
+{
+    const vec3 d = glm::normalize(kEye - from);
+    const float a = std::atan2(d.x, d.z) + yaw, b = std::asin(d.y) + pitch;
+    return {std::cos(b) * std::sin(a), std::sin(b), std::cos(b) * std::cos(a)};
+}
+
+struct Rocket {
+    enum class Kind { Painted, Armoured, Split, Passenger, Dud, Captain };
+    enum class State { Waiting, Fly, Held, Strike, Flung, Leaving, Gone };
+    Kind kind = Kind::Painted;
+    State state = State::Waiting;
+    int paint = 0;
+    float delay = 0.0f;
+    float age = 0.0f;     // in this state, in the time of the world
+    float human = 0.0f;   // the same in the time of the player
+    vec3 from{0.0f}, over{0.0f}, hold{0.0f};
+    float yaw = 0.0f, pitch = 0.0f;
+    float near = 0.0f;    // how much of the way to the player is gone since then
+    float scale = 1.0f;
+    vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f}, velocity{0.0f};
+    float roll = 0.0f;
+    float shudder = 0.0f; // after a hit
+    int hits = 0;
+    // Closing ring
+    float ring = 0.0f;    // since it began; below 0 it waits
+    int tries = 0;
+    // Dragged
+    vec2 pull{0.0f};
+    bool grabbed = false;
+    bool homing = false;
+    vec3 goal{0.0f};
+    int ribbon = -1;
+    float puff = 0.0f;
+
+    bool alive() const { return state != State::Gone; }
+    mat4 frame() const { return frameOf(position, forward, roll, scale); }
+};
+
+struct Ribbon { // smoke behind something that flies
+    std::vector<vec3> points;
+    std::vector<float> ages;
+    float width = 1.0f;
+    bool live = true;
+};
+struct Piece { // of something that burst
+    Mesh mesh;
+    vec3 position, velocity, axis;
+    float angle, spin, scale, age;
+};
+struct Spot { int rocket; float along; bool hit; };
+struct Mini { vec3 goal, position; bool gone; int paint; };
+struct Bloom { vec3 position; float radius; int paint; float age; };
+struct Timed { float at; vec3 where; int what; int paint; }; // explosions of a chain
+
+// ---------------------------------------------------------------- the ride
 
 class Rockets final : public Attraction {
 public:
@@ -10,22 +707,2099 @@ public:
     const char* name() const override { return "ROCKET RANGE"; }
     const char* verb() const override { return "SLOW DOWN, BURST THEM"; }
     ImU32 color() const override { return hud::kRed; }
-    std::array<Round, 3> rounds() const override { return {{{"ONE", "..."}, {"TWO", "..."}, {"THREE", "..."}}}; }
-    void begin(Stage&, int) override { m_age = 0.0f; }
-    void update(Stage&, const Input&, float dt) override { m_age += dt; }
-    bool over() const override { return m_age > 3.0f; }
-    float quality() const override { return 1.0f; }
-    Shot shot(const Stage& stage) const override { return {stage.at({0.0f, 24.0f, 70.0f}), stage.at({0.0f, 12.0f, 0.0f})}; }
-    void addBuilding(World& world, const Stage& stage, float) const override
+    std::array<Round, 3> rounds() const override
     {
-        static const auto mesh = std::make_shared<const MeshData>(models::cylinder(14.0f, 10.0f, 20.0f, 12, {0.8f, 0.3f, 0.2f}));
-        world.props.push_back(meshProp(mesh, stage.pad));
+        return {{{"CHAIN SALVO", "[MOUSE] hit the weak points in order: 1, 2, 3"},
+                 {"WHAT'S INSIDE?", "[MOUSE] time it   [DRAG] sweep or flick   Spare the penguin"},
+                 {"THE BIG ONE", "[DRAG] rip off its armour, then finish it"}}};
     }
-    Input autoplay(const Stage&, const PassView&) override { return {}; }
+
+    void begin(Stage& stage, int round) override;
+    void update(Stage& stage, const Input& input, float dt) override;
+    bool over() const override { return m_over; }
+    float quality() const override { return m_of > 0.0f ? glm::clamp(m_got / m_of, 0.0f, 1.0f) : 0.0f; }
+    void end(Stage&) override
+    {
+        m_life = m_over && m_round == 2 ? 1.0f : 0.0f; // what has been repaired stays so
+        m_active = m_bigAway = false;
+        clearActors();
+    }
+    Shot shot(const Stage& stage) const override
+    {
+        const Shot s = localShot();
+        return {stage.at(s.eye), stage.at(s.target), s.fov, s.roll, false, s.follow};
+    }
+    void addBuilding(World& world, const Stage& stage, float restored) const override;
+    void addActors(World& world, const Stage& stage) const override;
+    void drawHud(const hud::Canvas& c, const Stage& stage) const override;
+    bool hidesPointer() const override { return true; }
+    Input autoplay(const Stage& stage, const PassView& view) override;
 
 private:
-    float m_age = 0.0f;
+    enum class Phase { Launch, Window, Chain, Strike, Rest };                                                 // round 1
+    enum class Big { TakeOff, Orbit, Plates, Points, Nose, Ring, Shoved, Spiral, Fireworks }; // round 3
+    static constexpr int kSalvos = 5;
+    static constexpr int kHop = 2, kMemory = 3, kWheel = 4; // the salvos with rules of their own
+    static constexpr int kHops = 7;
+    static constexpr int kActs = 7;
+
+    void clearActors()
+    {
+        m_rockets.clear();
+        m_spots.clear();
+        m_minis.clear();
+        m_ribbons.clear();
+        m_pieces.clear();
+        m_chain.clear();
+        m_blooms.clear();
+        m_stroke.clear();
+        m_hint = nullptr;
+        m_fuse = -1.0f;
+    }
+
+    Shot localShot() const;
+    // Where a point is as seen from the pointer, in canvas units. The ray of the pointer already holds the smoothing of the camera.
+    vec2 fromPointer(const vec3& point) const;
+    float distanceTo(const vec3& point) const { return glm::length(fromPointer(point)); }
+    float strokeTo(const vec3& point) const; // from the way of the pointer in this step
+    float unitsPerCanvas(const vec3& point) const;
+    void crawl(Stage& stage, float scale) // for one step
+    {
+        stage.fx.slowMotion(scale, 0.045f);
+        m_scaleNext = scale;
+    }
+
+    int launch(Rocket::Kind kind, int paint, const vec3& hold, float yaw, float pitch, float delay);
+    void updateRockets(Stage& stage, float dt);
+    void burst(Stage& stage, const Rocket& r, float size);
+    void burstAt(Stage& stage, const vec3& p, int paint, float size);
+    void scatter(const vec3& p, int paint, float size, Rng& rng);
+    void strike(Stage& stage, Rocket& r);
+    void updateEffects(Stage& stage, float dt);
+    int addRibbon(float width);
+    void result(float got, float of)
+    {
+        m_got += glm::clamp(got, 0.0f, of);
+        m_of += of;
+    }
+
+    void startSalvo(Stage& stage);
+    void updateSalvo(Stage& stage, const Input& input, float dt);
+    float hopLimit() const { return m_next == 0 ? 2.1f : 1.45f - 0.04f * static_cast<float>(m_next); }
+    void chainAll(Stage& stage, const vec3& from);
+    vec3 spotAt(const Spot& s) const;
+
+    void startAct(Stage& stage);
+    void updateActs(Stage& stage, const Input& input, float dt);
+    void updateRing(Stage& stage, Rocket& r, bool& pressed);
+    void openSplit(Stage& stage, Rocket& r);
+    void updateMinis(Stage& stage, const Input& input);
+    void updateDud(Stage& stage, Rocket& r, const Input& input, bool& pressed);
+    void hurtPassenger(Stage& stage, Rocket& r);
+
+    void go(Big state)
+    {
+        m_big = state;
+        m_bigAge = m_bigHuman = 0.0f;
+        m_wasPosition = m_giant;
+        m_wasForward = m_giantForward;
+    }
+    void updateBig(Stage& stage, const Input& input, float dt);
+    void failBig(Stage& stage, Big next);
+    void poseGiant(const vec3& position, const vec3& forward, float t);
+    mat4 giantToPlayer() const; // z along the rocket, y towards the player
+    vec3 onGiant(float along, float height) const; // on the side that the player sees; height from -1 to 1
+    vec3 plateAt(int i) const { return onGiant(kPlateAlong[static_cast<size_t>(i)], 0.05f); }
+    vec3 pointAt(int i) const { return onGiant(kPoints[static_cast<size_t>(i)].x * m_pointFlip, kPoints[static_cast<size_t>(i)].y); }
+
+    static constexpr std::array<float, 3> kPlateAlong{{-1.95f, -0.05f, 1.75f}};
+    static constexpr std::array<vec2, 3> kPlateWay{{{-0.45f, -0.89f}, {0.0f, 1.0f}, {0.75f, -0.66f}}}; // on the canvas, y down
+    static constexpr std::array<vec2, 6> kPoints{{{-2.7f, -0.35f}, {-1.6f, 0.72f}, {-0.6f, -0.72f}, {0.4f, 0.72f}, {1.4f, -0.68f}, {2.5f, 0.3f}}};
+
+    int m_round = 0;
+    bool m_over = false;
+    bool m_active = false;
+    bool m_bigAway = false;
+    float m_life = 0.0f;        // how much of the building works
+    float m_got = 0.0f, m_of = 0.0f;
+    float m_age = 0.0f;         // of the round, in the time of the world
+    float m_human = 0.0f;       // the same of the player
+    float m_step = 0.0f;        // this step in the time of the player
+    float m_scaleNow = 1.0f, m_scaleNext = 1.0f;
+    float m_drumTurn = 0.0f, m_drumSpeed = 0.0f;
+    float m_targetHit = 0.0f;   // the sign that was hit by a dud turns over
+    const char* m_hint = nullptr;
+    float m_fuse = -1.0f;       // what is left of the time, 0..1; below 0 there is no limit
+
+    Ray m_aim;
+    vec2 m_pointer{640.0f, 360.0f}, m_pointerBefore{640.0f, 360.0f};
+    bool m_held = false;
+    float m_clickFlash = 0.0f;
+    std::vector<vec2> m_stroke;
+
+    std::vector<Rocket> m_rockets;
+    std::vector<Ribbon> m_ribbons;
+    std::vector<Piece> m_pieces;
+    std::vector<Timed> m_chain;
+    std::vector<Bloom> m_blooms;
+    std::vector<Spot> m_spots;
+
+    Phase m_phase = Phase::Launch;
+    int m_salvo = 0;
+    int m_next = 0;
+    int m_wrong = 0;
+    float m_phaseAge = 0.0f, m_phaseHuman = 0.0f;
+    float m_hopHuman = 0.0f;    // since the spark left for its present place
+    int m_late = 0;             // sparks that got away
+    vec3 m_hopFrom{0.0f};
+    vec3 m_last{0.0f};
+
+    int m_act = 0;
+    float m_pause = 0.0f;
+    std::vector<Mini> m_minis;
+    float m_miniHuman = 0.0f;
+    int m_strokes = 0;
+    bool m_sweeping = false;
+    int m_sweepPassenger = -1;
+
+    Big m_big = Big::TakeOff;
+    float m_bigAge = 0.0f, m_bigHuman = 0.0f;
+    Big m_after = Big::Plates;
+    vec3 m_giant{0.0f}, m_giantForward{0.0f, 1.0f, 0.0f}, m_wasPosition{0.0f}, m_wasForward{0.0f, 1.0f, 0.0f};
+    float m_giantScale = kMascotScale;
+    float m_giantRoll = 0.0f;
+    float m_giantShudder = 0.0f;
+    float m_orbit = 0.0f;
+    int m_giantRibbon = -1;
+    std::array<bool, 3> m_plateGone{};
+    int m_plate = -1;
+    bool m_rammed = false;
+    vec2 m_platePull{0.0f}, m_grabAt{0.0f};
+    int m_point = 0;
+    float m_pointFlip = 1.0f;
+    int m_resets = 0;
+    std::array<int, 3> m_fails{};
+    float m_push = 0.4f;
+    float m_ring = 0.0f;
+    int m_ringTries = 0;
+    int m_fired = 0;
+    int m_own = 0;              // fireworks of the player
+
+    // The player of the tests and films
+    vec2 m_hand{640.0f, 400.0f};
+    float m_handClock = 0.0f, m_handPause = 0.0f;
+    bool m_handHeld = false;
+    vec2 m_handFrom{0.0f}; // where a drag began
 };
+
+// ---------------------------------------------------------------- shared
+
+Shot Rockets::localShot() const
+{
+    Shot s;
+    s.eye = kEye;
+    s.target = kLook;
+    s.fov = kFov;
+    if (!m_active)
+        return s;
+    s.eye.x = 0.7f * std::sin(0.35f * m_human);
+    s.follow = 5.0f;
+    if (m_round < 2) {
+        if (m_scaleNow < 0.5f)
+            s.fov = 0.9f;
+        return s;
+    }
+    switch (m_big) {
+    case Big::TakeOff:
+        s.target = glm::mix(kLook, m_giant, 0.55f);
+        break;
+    case Big::Orbit:
+    case Big::Shoved:
+        s.target = glm::mix(kLook, m_giant, 0.5f);
+        s.fov = 1.08f;
+        s.roll = 0.05f * std::sin(m_orbit);
+        break;
+    case Big::Spiral:
+        s.eye = {0.0f, 9.0f, 23.5f};
+        s.target = {0.35f * m_giant.x, m_giant.y - 3.0f, m_giant.z};
+        s.fov = 1.12f;
+        break;
+    case Big::Fireworks:
+        s.eye = {0.0f, 9.0f, 23.5f};
+        s.target = {0.0f, 36.0f, -9.0f};
+        s.fov = 1.2f;
+        s.follow = 3.0f;
+        break;
+    default:
+        s.target = {0.0f, 12.5f, -4.0f};
+        s.fov = 0.95f;
+    }
+    return s;
+}
+
+vec2 Rockets::fromPointer(const vec3& point) const
+{
+    const Shot s = localShot();
+    const vec3 forward = glm::normalize(s.target - s.eye), right = glm::normalize(glm::cross(forward, vec3(0, 1, 0))), up = glm::cross(right, forward);
+    const float size = 360.0f / std::tan(0.5f * s.fov);
+    const auto canvas = [&](const vec3& d) {
+        const float depth = glm::dot(d, forward);
+        return depth < 0.1f ? vec2(1e4f) : size * vec2(glm::dot(d, right), -glm::dot(d, up)) / depth;
+    };
+    return canvas(point - m_aim.origin) - canvas(m_aim.direction);
+}
+
+float Rockets::strokeTo(const vec3& point) const
+{
+    const vec2 now = fromPointer(point), way = m_pointer - m_pointerBefore; // before this step it was at now + way
+    const float square = glm::dot(way, way);
+    const float t = square > 0.01f ? glm::clamp(-glm::dot(now, way) / square, 0.0f, 1.0f) : 0.0f;
+    return glm::length(now + t * way);
+}
+
+float Rockets::unitsPerCanvas(const vec3& point) const
+{
+    return glm::distance(point, kEye) * std::tan(0.5f * kFov) / 360.0f;
+}
+
+void Rockets::begin(Stage& stage, int round)
+{
+    if (round == 0) {
+        m_got = m_of = 0.0f;
+        m_drumTurn = 0.0f;
+    }
+    clearActors();
+    m_round = round;
+    m_active = true;
+    m_over = false;
+    m_bigAway = false;
+    m_life = 0.35f + 0.3f * static_cast<float>(round);
+    m_age = m_human = 0.0f;
+    m_scaleNow = m_scaleNext = 1.0f;
+    m_held = false;
+    m_handClock = m_handPause = 0.0f;
+    m_handHeld = false;
+    m_salvo = m_act = 0;
+    m_sweepPassenger = -1;
+    m_targetHit = 0.0f;
+    if (round == 0) {
+        startSalvo(stage);
+    } else if (round == 1) {
+        startAct(stage);
+    } else {
+        m_plateGone = {};
+        m_rammed = false;
+        m_plate = -1;
+        m_point = m_resets = m_ringTries = m_fired = m_own = 0;
+        m_fails = {};
+        m_after = Big::Plates;
+        m_giant = kMascot;
+        m_giantForward = glm::normalize(vec3(0.75f, 0.55f, 0.35f));
+        m_giantScale = kMascotScale;
+        m_orbit = 0.0f;
+        m_giantRoll = m_giantShudder = 0.0f;
+        m_giantRibbon = -1;
+        go(Big::TakeOff);
+    }
+}
+
+void Rockets::update(Stage& stage, const Input& input, float dt)
+{
+    m_scaleNow = std::exchange(m_scaleNext, 1.0f);
+    m_step = std::min(dt / m_scaleNow, 0.05f);
+    m_age += dt;
+    m_human += m_step;
+    const mat4 toLocal = glm::inverse(stage.pad);
+    m_aim = {vec3(toLocal * glm::vec4(input.aim.origin, 1.0f)), glm::mat3(toLocal) * input.aim.direction};
+    m_pointerBefore = m_pointer;
+    m_pointer = input.pointer;
+    m_held = input.held;
+    m_clickFlash = input.pressed ? 1.0f : std::max(m_clickFlash - 6.0f * m_step, 0.0f);
+    if (m_held)
+        m_stroke.push_back(m_pointer);
+    if (m_stroke.size() > (m_held ? 16u : 0u))
+        m_stroke.erase(m_stroke.begin(), m_stroke.begin() + (m_held ? 1 : static_cast<int>(std::min<size_t>(m_stroke.size(), 2))));
+    m_hint = nullptr;
+    m_fuse = -1.0f;
+
+    m_drumSpeed += ((m_life > 0.3f ? 0.35f : 0.0f) - m_drumSpeed) * std::min(1.6f * dt, 1.0f);
+    m_drumTurn += m_drumSpeed * dt;
+    m_targetHit = std::max(m_targetHit - 0.5f * dt, 0.0f);
+    if (m_round == 0)
+        updateSalvo(stage, input, dt);
+    else if (m_round == 1)
+        updateActs(stage, input, dt);
+    else
+        updateBig(stage, input, dt);
+    updateRockets(stage, dt);
+    updateEffects(stage, dt);
+}
+
+int Rockets::addRibbon(float width)
+{
+    m_ribbons.push_back({});
+    m_ribbons.back().width = width;
+    return static_cast<int>(m_ribbons.size()) - 1;
+}
+
+int Rockets::launch(Rocket::Kind kind, int paint, const vec3& hold, float yaw, float pitch, float delay)
+{
+    Rocket r;
+    r.kind = kind;
+    r.paint = paint;
+    r.hold = hold;
+    r.yaw = yaw;
+    r.pitch = pitch;
+    r.delay = delay;
+    const float a = m_drumTurn + 1.0472f * static_cast<float>(m_rockets.size());
+    r.from = kDrum + vec3(3.95f * std::sin(a), 3.95f * std::cos(a), 2.0f);
+    r.over = {hold.x * 2.6f + (hold.x >= 0.0f ? 9.0f : -9.0f), 27.0f + 2.0f * static_cast<float>(m_rockets.size() % 3), 2.0f};
+    r.position = r.from;
+    m_rockets.push_back(r);
+    return static_cast<int>(m_rockets.size()) - 1;
+}
+
+void Rockets::updateRockets(Stage& stage, float dt)
+{
+    Fx& fx = stage.fx;
+    for (Rocket& r : m_rockets) {
+        if (!r.alive())
+            continue;
+        r.age += dt;
+        r.human += m_step;
+        r.shudder = std::max(r.shudder - 3.0f * m_step, 0.0f);
+        const bool dud = r.kind == Rocket::Kind::Dud;
+        switch (r.state) {
+        case Rocket::State::Waiting:
+            if (r.age < r.delay)
+                break;
+            r.state = Rocket::State::Fly;
+            r.age = r.human = 0.0f;
+            r.ribbon = addRibbon(dud ? 0.75f : m_rockets.size() > 4 ? 0.6f : 0.9f);
+            m_drumSpeed = 5.5f;
+            fx.explosion(stage.at(r.from + vec3(0, 0, 1.5f)), 0.8f);
+            fx.soundAt(Sound::InkBomb, stage.at(r.from));
+            fx.shake(0.12f);
+            break;
+        case Rocket::State::Fly: {
+            // Out of the drum, up and around, and from above to its place, with a curl.
+            const auto path = [&](float t) {
+                const float u = 1.0f - t;
+                const vec3 a = r.from, b = r.from + vec3(0.0f, 0.0f, 16.0f), c = r.over, d = r.hold;
+                const vec3 p = u * u * u * a + 3.0f * u * u * t * b + 3.0f * u * t * t * c + t * t * t * d;
+                const float curl = (dud ? 1.2f : 2.4f) * std::sin(glm::pi<float>() * t), turn = 11.0f * t + r.hold.x;
+                return p + curl * vec3(std::cos(turn), std::sin(turn), 0.0f);
+            };
+            const float t = std::min(r.age / kFlight, 1.0f);
+            r.position = path(t);
+            const vec3 way = path(std::min(t + 0.02f, 1.02f)) - path(t - 0.02f);
+            r.forward = glm::normalize(glm::mix(glm::normalize(way), facing(r.hold, r.yaw, r.pitch), smooth((t - 0.6f) / 0.4f)) + vec3(0.0f, 0.0f, 0.001f));
+            r.roll = 6.28318f * smooth(t);
+            r.scale = glm::mix(0.45f, 1.0f, smooth(3.0f * t)) * (r.kind == Rocket::Kind::Captain ? 1.45f : 1.0f);
+            if (t >= 1.0f) {
+                r.state = Rocket::State::Held;
+                r.age = r.human = 0.0f;
+                r.roll = 0.0f;
+            }
+            break;
+        }
+        case Rocket::State::Held: {
+            const vec3 way = kEye - r.hold;
+            r.position = r.hold + 0.4f * r.near * way;
+            const float t = r.human;
+            r.position += vec3(0.12f * std::sin(2.3f * t + r.hold.x), 0.16f * std::sin(3.1f * t + r.hold.x), 0.0f);
+            const float shake = 0.12f * r.shudder;
+            r.forward = facing(r.position, r.yaw + shake * std::sin(47.0f * t) + (dud ? 0.12f * std::sin(5.0f * t) : 0.0f), r.pitch + shake * std::cos(41.0f * t));
+            r.roll = 0.07f * std::sin(2.1f * t + r.hold.x) + (dud ? 0.35f * std::sin(3.7f * t) : 0.0f);
+            if (r.grabbed) {
+                const float unit = unitsPerCanvas(r.position);
+                r.position += unit * vec3(r.pull.x, -r.pull.y, 0.0f);
+            }
+            break;
+        }
+        case Rocket::State::Strike: {
+            const vec3 way = kEye + vec3(0.0f, 0.0f, -5.0f) - r.position;
+            r.forward = glm::normalize(way);
+            r.position += r.forward * std::min(70.0f * dt, glm::length(way));
+            fx.speedLines(0.9f);
+            if (glm::length(way) < 71.0f * dt + 0.6f || r.age > 0.9f) {
+                burst(stage, r, 1.0f);
+                r.state = Rocket::State::Gone;
+                fx.hurt(stage.at(r.position));
+                fx.word("OUCH!", stage.at(kEye + vec3(0.0f, 1.0f, -9.0f)), hud::kRed, 1.2f);
+            }
+            break;
+        }
+        case Rocket::State::Flung: {
+            if (r.homing) {
+                const vec3 way = r.goal - r.position;
+                const float left = std::max(0.55f - r.age, 0.02f);
+                r.velocity = way / left;
+                r.position += way * std::min(dt / left, 1.0f);
+                r.position.y += 9.0f * dt * std::max(0.3f - r.age, 0.0f);
+            } else {
+                r.velocity.y -= 22.0f * dt;
+                r.position += r.velocity * dt;
+            }
+            r.roll += 14.0f * dt;
+            r.forward = glm::normalize(vec3(std::sin(13.0f * r.age), std::cos(13.0f * r.age), 0.35f));
+            const bool arrived = r.homing && r.age >= 0.55f;
+            if (arrived || r.position.y < 0.0f || r.age > 3.0f) {
+                r.state = Rocket::State::Gone;
+                const vec3 p = stage.at(r.position);
+                if (arrived) {
+                    burst(stage, r, 1.0f);
+                    fx.impact(0.1f);
+                    fx.hitStop(0.09f);
+                    fx.shake(0.6f);
+                    m_targetHit = 1.0f;
+                    for (Rocket& other : m_rockets) {
+                        if (other.kind == Rocket::Kind::Captain && other.alive()) { // caught by it
+                            m_chain.push_back({0.18f, other.position, 2, other.paint});
+                            m_chain.push_back({0.32f, other.position + vec3(-3.0f, 2.0f, 0.0f), 1, 0});
+                            m_chain.push_back({0.44f, other.position + vec3(3.5f, -1.0f, 1.0f), 1, 3});
+                            other.state = Rocket::State::Gone;
+                            fx.slowMotion(0.35f, 0.5f);
+                        }
+                    }
+                } else {
+                    fx.splash(p, 2.5f);
+                    fx.soundAt(Sound::Splash, p);
+                }
+            }
+            break;
+        }
+        case Rocket::State::Leaving: // the penguin floats down, its rocket goes on alone
+            r.position += vec3(1.5f * std::sin(1.4f * r.age), -3.6f, -1.6f) * dt;
+            if (r.age > 2.2f || r.position.y < 2.0f)
+                r.state = Rocket::State::Gone;
+            break;
+        case Rocket::State::Gone:
+            break;
+        }
+        const bool burning = r.state == Rocket::State::Fly || r.state == Rocket::State::Held || r.state == Rocket::State::Strike;
+        if (r.ribbon >= 0 && burning && !(r.state == Rocket::State::Held && r.age > 0.05f)) {
+            Ribbon& ribbon = m_ribbons[static_cast<size_t>(r.ribbon)];
+            const vec3 tail = r.position - 5.6f * r.scale * r.forward;
+            if (ribbon.points.empty() || glm::distance(ribbon.points.back(), tail) > 1.5f) {
+                ribbon.points.push_back(tail);
+                ribbon.ages.push_back(0.0f);
+            }
+        }
+        if (r.state == Rocket::State::Gone && r.ribbon >= 0)
+            m_ribbons[static_cast<size_t>(r.ribbon)].live = false;
+        if (r.state == Rocket::State::Held || r.state == Rocket::State::Strike) {
+            r.puff += (dud ? 9.0f : 5.0f) * m_step;
+            if (r.puff > 1.0f) {
+                r.puff -= 1.0f;
+                const vec3 tail = stage.at(r.position - 6.4f * r.scale * r.forward);
+                if (dud)
+                    fx.puff(tail, stage.along({0.0f, 2.0f, -2.0f}), 0.5f);
+                else
+                    fx.sparks(tail, stage.along(-r.forward), 2);
+            }
+        }
+    }
+}
+
+void Rockets::scatter(const vec3& p, int paint, float size, Rng& rng)
+{
+    if (m_pieces.size() > 46)
+        return;
+    for (int i = 0; i < 4; ++i) {
+        const float a = rng.range(0.0f, 6.28318f);
+        const vec3 way(std::cos(a) * rng.range(5.0f, 12.0f), rng.range(9.0f, 19.0f), std::sin(a) * rng.range(3.0f, 8.0f) - 3.0f);
+        m_pieces.push_back({i == 0 ? noseMesh(paint) : finMesh(paint), p + 0.1f * way, way, glm::normalize(vec3(rng.range(-1.0f, 1.0f), 1.0f, rng.range(-1.0f, 1.0f))),
+                            rng.range(0.0f, 6.0f), rng.range(5.0f, 12.0f), 0.85f * size, 0.0f});
+    }
+}
+
+void Rockets::burstAt(Stage& stage, const vec3& p, int paint, float size)
+{
+    const vec3 at = stage.at(p);
+    Fx& fx = stage.fx;
+    fx.explosion(at, 2.6f * size);
+    fx.shatter(at, 2.6f * size, 26, mainColor(paint), 1.0f);
+    fx.shatter(at, 2.0f * size, 14, toLinear(kPaint[static_cast<size_t>(paint)].nose), 0.9f);
+    fx.sparks(at, stage.along({0.0f, 1.0f, 0.2f}), 12);
+    for (int i = 0; i < 9; ++i) {
+        const float a = 0.698f * static_cast<float>(i) + p.x;
+        const vec3 way = stage.along({std::cos(a), std::sin(a), 0.15f});
+        fx.streak(at + 2.0f * size * way, at + 11.0f * size * way, 0.35f);
+    }
+    fx.soundAt(Sound::Explosion, at, 0.8f);
+    fx.ripple(stage.at({p.x, 0.0f, p.z}), 6.0f * size, -2.5f);
+    scatter(p, paint, size, stage.rng);
+}
+void Rockets::burst(Stage& stage, const Rocket& r, float size) { burstAt(stage, r.position, r.paint, size * r.scale); }
+
+void Rockets::strike(Stage& stage, Rocket& r)
+{
+    if (r.state == Rocket::State::Strike)
+        return;
+    r.state = Rocket::State::Strike;
+    r.age = r.human = 0.0f;
+    r.grabbed = false;
+    stage.fx.soundAt(Sound::MonsterHurt, stage.at(r.position), 0.6f);
+}
+
+void Rockets::updateEffects(Stage& stage, float dt)
+{
+    for (Timed& t : m_chain) {
+        t.at -= dt;
+        if (t.at > 0.0f)
+            continue;
+        const vec3 p = stage.at(t.where);
+        burstAt(stage, t.where, t.paint, t.what == 2 ? 1.7f : 1.0f);
+        stage.fx.shake(t.what == 2 ? 0.7f : 0.3f);
+        if (t.what == 2) {
+            stage.fx.word("KABOOM!", p, hud::kOrange, 1.4f);
+            stage.fx.flash({1.0f, 0.8f, 0.4f}, 0.2f);
+            stage.fx.firework(p, mainColor(t.paint));
+            m_blooms.push_back({t.where, 17.0f, t.paint, 0.0f});
+        } else if (t.what == 1) {
+            stage.fx.firework(p, toLinear(kPaint[static_cast<size_t>(t.paint)].nose));
+            m_blooms.push_back({t.where, 8.5f, t.paint, 0.0f});
+        }
+    }
+    m_chain.erase(std::remove_if(m_chain.begin(), m_chain.end(), [](const Timed& t) { return t.at <= 0.0f; }), m_chain.end());
+
+    for (Bloom& b : m_blooms)
+        b.age += dt;
+    m_blooms.erase(std::remove_if(m_blooms.begin(), m_blooms.end(), [](const Bloom& b) { return b.age >= kBloomLife; }), m_blooms.end());
+
+    for (Piece& p : m_pieces) {
+        p.age += dt;
+        p.velocity.y -= 21.0f * dt;
+        p.position += p.velocity * dt;
+        p.angle += p.spin * dt;
+        if (p.position.y < 0.0f && p.age > 0.0f) {
+            p.age = 99.0f;
+            stage.fx.splash(stage.at({p.position.x, 0.0f, p.position.z}), 0.8f * p.scale);
+        }
+    }
+    m_pieces.erase(std::remove_if(m_pieces.begin(), m_pieces.end(), [](const Piece& p) { return p.age > 6.0f; }), m_pieces.end());
+
+    for (Ribbon& r : m_ribbons) {
+        const bool aims = m_round == 2 && (m_big == Big::Plates || m_big == Big::Points || m_big == Big::Nose);
+        for (float& age : r.ages)
+            age += std::max(dt, (aims ? 2.5f : 0.8f) * m_step); // in slow motion it must not hide the scene for long
+        size_t old = 0;
+        while (old < r.ages.size() && r.ages[old] > 1.5f)
+            ++old;
+        r.ages.erase(r.ages.begin(), r.ages.begin() + static_cast<std::ptrdiff_t>(old));
+        r.points.erase(r.points.begin(), r.points.begin() + static_cast<std::ptrdiff_t>(old));
+    }
+}
+
+// ---------------------------------------------------------------- round 1
+
+vec3 Rockets::spotAt(const Spot& s) const
+{
+    const Rocket& r = m_rockets[static_cast<size_t>(s.rocket)];
+    const vec3 middle = r.position + r.scale * s.along * r.forward;
+    vec3 out = kEye - middle;
+    out -= glm::dot(out, r.forward) * r.forward;
+    const float length = glm::length(out);
+    return middle + (length > 0.01f ? hullAt(s.along) * r.scale * out / length : vec3(0.0f));
+}
+
+void Rockets::startSalvo(Stage& stage)
+{
+    m_rockets.clear();
+    m_spots.clear();
+    m_phase = Phase::Launch;
+    m_phaseAge = m_phaseHuman = 0.0f;
+    m_next = m_wrong = m_late = 0;
+    m_hopHuman = 0.0f;
+    const int first = static_cast<int>(stage.rng.next() % kPaints);
+    const auto paint = [&](int i) { return (first + i) % kPaints; };
+    const float flip = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
+    switch (m_salvo) {
+    case 0: // the weak points are on the noses
+        for (int i = 0; i < 3; ++i) {
+            const float x = static_cast<float>(i - 1);
+            launch(Rocket::Kind::Painted, paint(i), {9.4f * x, 11.5f + (i == 1 ? 3.6f : -0.5f), 2.0f}, 0.75f * (x == 0.0f ? flip : -x), 0.0f, 0.5f + 0.24f * static_cast<float>(i));
+            m_spots.push_back({i, 2.6f, false});
+        }
+        break;
+    case 1: // tail, side, and one rocket has two
+        for (int i = 0; i < 3; ++i) {
+            const float x = static_cast<float>(i - 1);
+            launch(Rocket::Kind::Painted, paint(i), {i == 1 ? 0.0f : 8.6f * x, i == 1 ? 7.8f : 15.8f, 2.5f}, (i == 1 ? 1.25f * flip : 1.1f * (i == 0 ? 1.0f : -1.0f)), 0.12f, 0.5f + 0.24f * static_cast<float>(i));
+        }
+        m_spots = {{0, -3.0f, false}, {1, -3.1f, false}, {1, 3.0f, false}, {2, 0.2f, false}};
+        break;
+    case kHop: { // one spark that jumps on to another rocket whenever it is hit
+        constexpr std::array<float, 3> kAlong{{2.7f, -2.9f, 0.2f}};
+        for (int i = 0; i < 3; ++i) {
+            const float x = static_cast<float>(i - 1);
+            launch(Rocket::Kind::Painted, paint(i), {10.0f * x, i == 1 ? 7.5f : 15.0f, 2.0f}, i == 1 ? 1.2f * flip : -0.95f * x, 0.08f, 0.4f + 0.2f * static_cast<float>(i));
+        }
+        std::array<int, 3> visits{};
+        int at = static_cast<int>(stage.rng.next() % 3);
+        for (int i = 0; i < kHops; ++i) {
+            const size_t k = static_cast<size_t>(at);
+            m_spots.push_back({at, kAlong[static_cast<size_t>((visits[k]++ + at) % 3)], false});
+            at = (at + 1 + static_cast<int>(stage.rng.next() % 2)) % 3;
+        }
+        return;
+    }
+    case kMemory: // the numbers have to be remembered
+        for (int i = 0; i < 4; ++i) {
+            const float x = i % 2 ? 1.0f : -1.0f;
+            launch(Rocket::Kind::Painted, paint(i), {(i < 2 ? 5.8f : 10.8f) * x, i < 2 ? 16.0f : 8.0f, 2.0f}, -0.6f * x, i < 2 ? -0.1f : 0.1f, 0.5f + 0.18f * static_cast<float>(i));
+            m_spots.push_back({i, i % 2 ? 0.5f : 2.7f, false});
+        }
+        break;
+    default: // five that wheel around each other
+        for (int i = 0; i < 5; ++i) {
+            const float a = 1.25664f * static_cast<float>(i);
+            launch(Rocket::Kind::Painted, paint(i), {9.0f * std::sin(a), 12.0f + 7.0f * std::cos(a), 0.0f}, 0.9f, 0.0f, 0.4f + 0.16f * static_cast<float>(i));
+            m_spots.push_back({i, 1.2f, false});
+        }
+    }
+    for (size_t i = m_spots.size() - 1; i > 0; --i)
+        std::swap(m_spots[i], m_spots[stage.rng.next() % (i + 1)]);
+}
+
+// They burst in the order in which they were hit.
+void Rockets::chainAll(Stage& stage, const vec3& from)
+{
+    Fx& fx = stage.fx;
+    const bool last = m_salvo == kSalvos - 1;
+    fx.impact(0.13f);
+    fx.hitStop(0.12f);
+    std::vector<char> done(m_rockets.size(), 0);
+    float at = 0.02f;
+    for (const Spot& spot : m_spots) {
+        const size_t k = static_cast<size_t>(spot.rocket);
+        if (std::exchange(done[k], char(1)))
+            continue;
+        const vec3 q = m_rockets[k].position;
+        fx.streak(from, stage.at(q), 0.2f);
+        m_chain.push_back({at, q, last || m_salvo == kHop ? 1 : 0, m_rockets[k].paint});
+        at += last ? 0.13f : 0.1f;
+    }
+    if (last)
+        m_chain.push_back({at + 0.1f, {0.0f, 13.0f, 0.0f}, 2, 0});
+    fx.slowMotion(0.4f, 0.45f);
+    m_scaleNext = 0.4f;
+    m_phase = Phase::Chain;
+    m_phaseAge = m_phaseHuman = 0.0f;
+}
+
+void Rockets::updateSalvo(Stage& stage, const Input& input, float dt)
+{
+    Fx& fx = stage.fx;
+    m_phaseAge += dt;
+    m_phaseHuman += m_step;
+    const auto to = [&](Phase phase) {
+        m_phase = phase;
+        m_phaseAge = m_phaseHuman = 0.0f;
+    };
+    constexpr std::array<float, kSalvos> kTime{{4.2f, 4.8f, 99.0f, 6.2f, 6.0f}};
+    const float limit = kTime[static_cast<size_t>(m_salvo)];
+    if (m_salvo == kWheel && m_phase != Phase::Chain) {
+        for (size_t i = 0; i < m_rockets.size(); ++i) {
+            const float a = 1.25664f * static_cast<float>(i) + (m_phase == Phase::Window ? 0.5f * m_phaseHuman : 0.0f);
+            m_rockets[i].hold = {9.0f * std::sin(a), 12.0f + 7.0f * std::cos(a), 0.0f};
+        }
+    }
+    switch (m_phase) {
+    case Phase::Launch:
+        m_drumSpeed = std::max(m_drumSpeed, 4.0f * std::min(m_phaseAge / 0.5f, 1.0f));
+        if (std::all_of(m_rockets.begin(), m_rockets.end(), [](const Rocket& r) { return r.state == Rocket::State::Held; })) {
+            to(Phase::Window);
+            fx.sound(Sound::Whirlpool, 0.5f);
+            fx.flash({1.0f, 0.95f, 0.8f}, 0.12f);
+            m_hopHuman = 0.0f;
+            m_hopFrom = kDrum + vec3(0.0f, 0.0f, 4.0f);
+        }
+        break;
+    case Phase::Window: {
+        crawl(stage, 0.1f);
+        m_hopHuman += m_step;
+        m_fuse = m_salvo == kHop ? glm::clamp(1.0f - m_hopHuman / hopLimit(), 0.0f, 1.0f) : 1.0f - m_phaseHuman / limit;
+        m_hint = m_salvo == kHop ? "[MOUSE] catch the spark, wherever it jumps!" : m_salvo == kMemory ? (m_phaseHuman < 1.7f && m_next == 0 ? "REMEMBER THE NUMBERS!" : "[MOUSE] in order, from memory") : "[MOUSE] in order: 1, 2, 3 ...";
+        for (Rocket& r : m_rockets)
+            r.near = m_salvo == kHop ? 0.5f * smooth(m_phaseHuman / 10.0f) : smooth(m_phaseHuman / limit) * (m_salvo == kWheel ? 0.35f : 0.75f);
+        if (input.pressed) {
+            int best = -1;
+            float nearest = 1e9f;
+            for (size_t i = 0; i < m_spots.size(); ++i) {
+                if (m_salvo == kHop && static_cast<int>(i) != m_next)
+                    continue;
+                const float d = m_spots[i].hit ? 1e9f : distanceTo(spotAt(m_spots[i])) - (static_cast<int>(i) == m_next ? 8.0f : 0.0f);
+                if (d < kReach && d < nearest) {
+                    nearest = d;
+                    best = static_cast<int>(i);
+                }
+            }
+            if (best == m_next) {
+                Spot& s = m_spots[static_cast<size_t>(best)];
+                Rocket& r = m_rockets[static_cast<size_t>(s.rocket)];
+                const vec3 p = stage.at(spotAt(s));
+                s.hit = true;
+                r.shudder = 1.0f;
+                ++r.hits;
+                fx.sparks(p, stage.along({0.0f, 0.4f, 1.0f}), 24);
+                fx.shatter(p, 1.0f, 12, {1.0f, 0.8f, 0.2f}, 0.6f);
+                fx.sound(Sound::WeakHit);
+                fx.score(60 + static_cast<int>(60.0f * m_fuse), p);
+                fx.shake(0.18f);
+                fx.hitStop(0.045f);
+                m_hopFrom = spotAt(s);
+                m_hopHuman = 0.0f;
+                if (++m_next == static_cast<int>(m_spots.size())) {
+                    m_last = spotAt(s);
+                    if (m_salvo == kHop)
+                        result(1.0f - 0.14f * static_cast<float>(m_late) - 0.06f * static_cast<float>(m_wrong), 1.0f);
+                    else
+                        result(1.0f - 0.2f * static_cast<float>(m_wrong) - (m_fuse < 0.15f ? 0.15f : 0.0f), 1.0f);
+                    chainAll(stage, p);
+                }
+                break;
+            }
+            ++m_wrong;
+            fx.miss();
+            fx.sound(Sound::TrackBreak, 0.5f);
+            if (best >= 0) {
+                m_rockets[static_cast<size_t>(m_spots[static_cast<size_t>(best)].rocket)].shudder = 1.0f;
+                fx.word("NOT YET!", stage.at(spotAt(m_spots[static_cast<size_t>(best)])), hud::kViolet, 0.55f);
+                m_phaseHuman += 0.25f;
+            }
+        }
+        bool escaped = false;
+        if (m_phase == Phase::Window && m_salvo == kHop && m_hopHuman > hopLimit()) { // it jumps on by itself
+            m_hopFrom = spotAt(m_spots[static_cast<size_t>(m_next)]);
+            fx.word("TOO SLOW!", stage.at(m_hopFrom), hud::kViolet, 0.55f);
+            fx.sound(Sound::TrackBreak, 0.4f);
+            fx.miss();
+            ++m_late;
+            m_hopHuman = 0.0f;
+            escaped = m_late >= 4;
+            if (!escaped && ++m_next == kHops) {
+                result(1.0f - 0.14f * static_cast<float>(m_late) - 0.06f * static_cast<float>(m_wrong), 1.0f);
+                chainAll(stage, stage.at(m_hopFrom));
+                break;
+            }
+        }
+        if (m_phase == Phase::Window && (escaped || m_phaseHuman > limit)) {
+            result(0.4f * static_cast<float>(std::max(m_next - m_late, 0)) / static_cast<float>(m_spots.size()), 1.0f);
+            fx.miss();
+            bool struck = false; // one heart is enough for a salvo; the others go down beside the player
+            for (size_t i = 0; i < m_rockets.size(); ++i) {
+                const bool whole = std::any_of(m_spots.begin(), m_spots.end(), [&](const Spot& s) { return s.rocket == static_cast<int>(i) && !s.hit; });
+                if (whole && !struck) {
+                    strike(stage, m_rockets[i]);
+                    struck = true;
+                } else {
+                    m_chain.push_back({0.25f + 0.1f * static_cast<float>(i), m_rockets[i].position, 0, m_rockets[i].paint});
+                }
+            }
+            to(Phase::Strike);
+        }
+        break;
+    }
+    case Phase::Chain:
+    case Phase::Strike:
+        if (m_phase == Phase::Chain && m_phaseAge < 0.03f && m_salvo < kSalvos - 1)
+            fx.word(m_wrong == 0 ? "BOOM!" : "BANG!", stage.at({0.0f, 13.5f, 4.0f}), hud::kOrange, 1.5f);
+        for (Rocket& r : m_rockets) { // each one is gone once its explosion begins
+            const bool waits = std::any_of(m_chain.begin(), m_chain.end(), [&](const Timed& t) { return glm::distance(t.where, r.position) < 1.5f && t.at > dt; });
+            if (r.state == Rocket::State::Held && !waits)
+                r.state = Rocket::State::Gone;
+        }
+        if (m_phaseAge > (m_salvo == kSalvos - 1 ? 2.9f : 1.5f) && m_chain.empty()) {
+            if (++m_salvo >= kSalvos)
+                m_over = true;
+            else
+                startSalvo(stage);
+        }
+        break;
+    case Phase::Rest:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- round 2
+
+constexpr vec3 kSignA{-15.4f, 15.3f, -9.0f}; // the target that duds are thrown at
+
+void Rockets::startAct(Stage& stage)
+{
+    using Kind = Rocket::Kind;
+    m_rockets.clear();
+    m_minis.clear();
+    m_strokes = 0;
+    m_sweepPassenger = -1;
+    m_pause = 0.0f;
+    const int p = static_cast<int>(stage.rng.next() % kPaints);
+    const float side = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
+    switch (m_act) {
+    case 0:
+        launch(Kind::Armoured, p, {0.0f, 12.5f, 3.0f}, 0.6f * side, 0.0f, 0.4f);
+        break;
+    case 1:
+        launch(Kind::Split, p, {0.0f, 12.0f, 2.0f}, 1.2f * side, 0.0f, 0.2f);
+        break;
+    case 2:
+        launch(Kind::Passenger, 1, {-7.5f * side, 14.0f, 3.0f}, 1.0f * side, 0.05f, 0.15f);
+        launch(Kind::Armoured, p, {7.0f * side, 10.5f, 3.0f}, -0.6f * side, 0.0f, 0.45f);
+        break;
+    case 3:
+        launch(Kind::Dud, 2, {3.5f, 11.0f, 4.0f}, -0.9f, 0.1f, 0.2f);
+        m_rockets.back().goal = kSignA;
+        break;
+    case 4:
+        launch(Kind::Armoured, p, {-8.0f * side, 14.5f, 2.0f}, 0.7f * side, 0.0f, 0.15f);
+        launch(Kind::Armoured, (p + 2) % kPaints, {8.0f * side, 9.5f, 2.0f}, -0.7f * side, 0.0f, 0.3f);
+        m_rockets.back().ring = -0.95f;
+        break;
+    case 5:
+        launch(Kind::Split, (p + 1) % kPaints, {0.0f, 12.5f, 1.0f}, 1.2f * side, 0.0f, 0.3f);
+        launch(Kind::Passenger, 1, {0.0f, 12.0f, -1.0f}, 1.25f * side, 0.0f, 0.15f);
+        m_sweepPassenger = 1;
+        break;
+    default:
+        launch(Kind::Captain, 0, {6.5f, 15.0f, -6.0f}, -0.55f, 0.0f, 0.15f);
+        launch(Kind::Dud, 2, {-6.0f, 8.5f, 5.0f}, 0.7f, 0.1f, 0.6f);
+        m_rockets.back().goal = vec3(6.5f, 15.0f, -6.0f);
+    }
+}
+
+void Rockets::updateRing(Stage& stage, Rocket& r, bool& pressed)
+{
+    Fx& fx = stage.fx;
+    r.ring += m_step;
+    const float off = r.ring - kRingTime;
+    r.near = std::min((static_cast<float>(r.tries) + glm::clamp(r.ring / kRingTime, 0.0f, 1.0f)) / 3.0f, 1.0f);
+    const auto again = [&](const char* word) {
+        ++r.tries;
+        r.ring = -0.35f;
+        r.shudder = 1.0f;
+        fx.miss();
+        fx.word(word, stage.at(r.position), hud::kViolet, 0.65f);
+        if (r.tries >= 3) {
+            result(0.0f, 1.0f);
+            strike(stage, r);
+        }
+    };
+    if (pressed && r.ring > 0.0f && distanceTo(r.position) < 78.0f) {
+        pressed = false;
+        const vec3 p = stage.at(r.position);
+        if (r.ring < kRingEarly) { // just a clang, for those who try whether it can be shot
+            fx.sparks(p, stage.along({0.0f, 0.5f, 1.0f}), 8);
+            fx.sound(Sound::WeakHit, 0.3f);
+            r.shudder = 0.5f;
+            return;
+        }
+        if (std::abs(off) > kRingGood) { // it bounces off
+            fx.sparks(p, stage.along({0.0f, 0.5f, 1.0f}), 14);
+            fx.sound(Sound::TrackBreak, 0.6f);
+            again(off > 0.0f ? "TOO LATE!" : "TOO SOON!");
+            return;
+        }
+        const bool perfect = std::abs(off) < kRingPerfect;
+        result((perfect ? 1.0f : 0.85f) - 0.25f * static_cast<float>(r.tries), 1.0f);
+        fx.score(perfect ? 250 : 150, p);
+        fx.word(perfect ? "PERFECT!" : "CRACK!", p, perfect ? hud::kGold : hud::kOrange, perfect ? 1.2f : 1.0f);
+        fx.sound(Sound::WeakHit);
+        fx.hitStop(perfect ? 0.12f : 0.07f);
+        if (perfect)
+            fx.impact(0.12f);
+        fx.shake(0.5f);
+        fx.shatter(p, 2.4f, 24, {0.6f, 0.7f, 0.85f}, 1.2f);
+        for (int i = 0; i < 5; ++i) { // plates fly off
+            const float a = 1.25664f * static_cast<float>(i);
+            m_pieces.push_back({plateMesh(), r.position + 1.5f * vec3(std::cos(a), std::sin(a), 0.0f), vec3(13.0f * std::cos(a), 6.0f + 11.0f * std::sin(a), -3.0f), glm::normalize(vec3(1.0f, std::cos(a), 0.3f)), a, 8.0f, 0.75f, 0.0f});
+        }
+        burst(stage, r, 1.15f);
+        r.state = Rocket::State::Gone;
+        fx.slowMotion(0.35f, 0.3f);
+        return;
+    }
+    if (off > kRingGood)
+        again("TOO LATE!");
+}
+
+void Rockets::openSplit(Stage& stage, Rocket& r)
+{
+    Fx& fx = stage.fx;
+    const vec3 p = stage.at(r.position);
+    fx.explosion(p, 1.2f);
+    fx.shatter(p, 2.0f, 18, mainColor(r.paint), 0.9f);
+    if (m_sweepPassenger < 0)
+        fx.word("POP!", p, hud::kTeal, 0.7f);
+    fx.sound(Sound::FanShot);
+    fx.shake(0.25f);
+    for (const float side : {-1.0f, 1.0f}) {
+        if (m_sweepPassenger >= 0)
+            break; // they would hide the penguin
+        m_pieces.push_back({shellMesh(r.paint), r.position + vec3(0.0f, 1.5f * side, 0.0f), vec3(3.0f * side, 9.0f * side + 5.0f, -5.0f), glm::normalize(vec3(1.0f, 0.2f, 0.3f)), side > 0.0f ? 0.0f : 3.14f, 2.6f * side, 1.0f, 0.0f});
+    }
+    r.state = Rocket::State::Gone;
+    m_miniHuman = 0.0f;
+    m_sweeping = false;
+    const bool circle = m_sweepPassenger >= 0;
+    const int count = circle ? 8 : 7;
+    const float turn = stage.rng.range(0.0f, 6.28f), flip = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
+    for (int i = 0; i < count; ++i) {
+        vec3 goal;
+        if (circle) {
+            const float a = turn + 0.72f * static_cast<float>(i) * flip;
+            goal = {10.0f * std::cos(a), 12.3f + 7.6f * std::sin(a), 1.0f};
+        } else {
+            const float t = static_cast<float>(i) / static_cast<float>(count - 1);
+            goal = {flip * (-12.5f + 25.0f * t), 12.0f + 4.6f * std::sin(7.4f * t), 2.0f};
+        }
+        m_minis.push_back({goal, r.position, false, i % kPaints});
+    }
+}
+
+void Rockets::hurtPassenger(Stage& stage, Rocket& r)
+{
+    const vec3 p = stage.at(r.position);
+    stage.fx.word("NOT HIM!", p, hud::kRed, 1.2f);
+    stage.fx.explosion(p, 1.0f);
+    stage.fx.hurt(p);
+    result(0.0f, 0.6f);
+    r.state = Rocket::State::Leaving;
+    r.age = 0.0f;
+}
+
+void Rockets::updateMinis(Stage& stage, const Input& input)
+{
+    constexpr float kOpen = 0.4f, kTime = 4.4f;
+    Fx& fx = stage.fx;
+    m_miniHuman += m_step;
+    const float open = hud::easeOutBack(std::min(m_miniHuman / kOpen, 1.0f));
+    const float near = 0.3f * smooth(m_miniHuman / kTime);
+    int left = 0;
+    for (Mini& m : m_minis) {
+        if (m.gone)
+            continue;
+        m.position = glm::mix(m.position, m.goal + near * (kEye - m.goal), m_miniHuman < kOpen ? glm::clamp(open * 14.0f * m_step, 0.0f, 1.0f) : 1.0f);
+        ++left;
+    }
+    if (left == 0)
+        return;
+    crawl(stage, 0.12f);
+    m_fuse = 1.0f - m_miniHuman / kTime;
+    if (m_miniHuman < 0.25f)
+        return;
+    if (input.held) {
+        Rocket* friendly = m_sweepPassenger >= 0 ? &m_rockets[static_cast<size_t>(m_sweepPassenger)] : nullptr;
+        if (friendly && friendly->state == Rocket::State::Held && strokeTo(friendly->position) < 42.0f)
+            hurtPassenger(stage, *friendly);
+        for (Mini& m : m_minis) {
+            if (m.gone || strokeTo(m.position) > kReach)
+                continue;
+            if (!m_sweeping)
+                ++m_strokes;
+            m_sweeping = true;
+            m.gone = true;
+            --left;
+            const vec3 p = stage.at(m.position);
+            fx.explosion(p, 1.1f);
+            fx.shatter(p, 1.1f, 14, mainColor(m.paint), 0.8f);
+            fx.score(40, p);
+            fx.sound(Sound::Pickup, 0.8f);
+            fx.shake(0.14f);
+            fx.hitStop(0.03f);
+        }
+        if (left == 0) {
+            const vec3 p = stage.at({0.0f, 13.0f, 3.0f});
+            result(m_strokes == 1 ? 1.0f : m_strokes == 2 ? 0.75f : 0.5f, 1.0f);
+            fx.score(m_strokes == 1 ? 250 : 100, p);
+            fx.word(m_strokes == 1 ? "CLEAN SWEEP!" : "SWEPT!", p, hud::kTeal, 1.1f);
+            fx.impact(m_strokes == 1 ? 0.12f : 0.0f);
+            fx.hitStop(0.08f);
+            fx.shake(0.4f);
+            for (size_t i = 0; i < m_minis.size(); i += 2) // the sparks of the stroke go off once more
+                m_chain.push_back({0.06f + 0.05f * static_cast<float>(i), m_minis[i].position + vec3(0.0f, 1.0f, -2.0f), 3, m_minis[i].paint});
+        }
+    } else {
+        m_sweeping = false;
+    }
+    if (left > 0 && m_miniHuman > kTime) {
+        const vec3 p = stage.at(kEye + vec3(0.0f, 0.0f, -8.0f));
+        result(left == 1 ? 0.4f : 0.0f, 1.0f);
+        fx.miss();
+        for (Mini& m : m_minis) {
+            if (!m.gone)
+                fx.explosion(stage.at(m.position + 0.5f * (kEye - m.position)), 1.2f);
+            m.gone = true;
+        }
+        if (left > 1) {
+            fx.word("OUCH!", p, hud::kRed, 1.2f);
+            fx.hurt(p);
+        }
+    }
+}
+
+void Rockets::updateDud(Stage& stage, Rocket& r, const Input& input, bool& pressed)
+{
+    constexpr float kTime = 4.6f;
+    Fx& fx = stage.fx;
+    m_fuse = 1.0f - r.human / kTime;
+    r.near = 0.6f * smooth(r.human / kTime);
+    if (pressed && !r.grabbed && distanceTo(r.position) < 95.0f) {
+        pressed = false;
+        r.grabbed = true;
+        r.pull = {};
+        m_grabAt = m_pointer;
+        fx.sound(Sound::Pickup, 0.7f);
+        fx.puff(stage.at(r.position), stage.along({0.0f, 1.0f, 0.0f}), 0.6f);
+    }
+    if (r.grabbed) {
+        r.pull = m_pointer - m_grabAt;
+        const float length = glm::length(r.pull);
+        if (length > 120.0f || (!input.held && length > 60.0f)) {
+            const float unit = unitsPerCanvas(r.position);
+            const vec3 seen = unit * vec3(r.pull.x, -r.pull.y, 0.0f);
+            // The wish on the canvas, against the way to the target there.
+            const vec2 wish = fromPointer(r.goal);
+            const bool well = glm::dot(glm::normalize(wish), r.pull / length) > 0.55f;
+            r.state = Rocket::State::Flung;
+            r.age = r.human = 0.0f;
+            r.grabbed = false;
+            r.homing = well;
+            r.velocity = 34.0f * glm::normalize(seen) + vec3(0.0f, 6.0f, -26.0f);
+            const vec3 p = stage.at(r.position);
+            result((well ? 1.0f : 0.55f), 1.0f);
+            fx.score(well ? 250 : 80, p);
+            fx.word(well ? "RETURN TO SENDER!" : "SHOO!", p, hud::kGreen, 0.6f);
+            fx.sound(Sound::FanShot);
+            fx.streak(p, stage.at(r.goal), 0.3f);
+            fx.shake(0.25f);
+            return;
+        }
+        if (!input.held)
+            r.grabbed = false;
+    }
+    if (r.human > kTime) {
+        result(0.0f, 1.0f);
+        strike(stage, r);
+        for (Rocket& other : m_rockets) {
+            if (other.kind == Rocket::Kind::Captain && other.alive()) {
+                m_chain.push_back({0.5f, other.position, 0, other.paint});
+                other.state = Rocket::State::Gone;
+            }
+        }
+    }
+}
+
+void Rockets::updateActs(Stage& stage, const Input& input, float dt)
+{
+    using Kind = Rocket::Kind;
+    using State = Rocket::State;
+    Fx& fx = stage.fx;
+    bool pressed = input.pressed;
+    bool minis = std::any_of(m_minis.begin(), m_minis.end(), [](const Mini& m) { return !m.gone; });
+    bool waits = false; // for something of the player
+    for (size_t i = 0; i < m_rockets.size(); ++i) { // friends last: a click belongs to the enemy beside them
+        Rocket& r = m_rockets[i];
+        if (r.state != State::Held || r.kind == Kind::Passenger)
+            continue;
+        switch (r.kind) {
+        case Kind::Armoured:
+            waits = true;
+            m_hint = "[MOUSE] when the rings meet";
+            updateRing(stage, r, pressed);
+            break;
+        case Kind::Split:
+            waits = true;
+            if (r.human > 0.25f) {
+                openSplit(stage, r);
+                minis = true;
+            }
+            break;
+        case Kind::Dud:
+            waits = true;
+            m_hint = m_act == 3 ? "[DRAG] flick it at the target" : "[DRAG] flick it at the captain";
+            updateDud(stage, r, input, pressed);
+            break;
+        default:
+            break;
+        }
+    }
+    if (minis) {
+        m_hint = m_sweepPassenger >= 0 ? "[DRAG] around the penguin, in one stroke" : "[DRAG] through all of them in one stroke";
+        waits = true;
+        updateMinis(stage, input);
+    }
+    for (Rocket& r : m_rockets) {
+        if (r.state != State::Held || r.kind != Kind::Passenger)
+            continue;
+        waits = true;
+        r.near = 0.15f * smooth(r.human / 4.0f);
+        const bool flying = std::any_of(m_rockets.begin(), m_rockets.end(), [&](const Rocket& o) { return &o != &r && (o.state == State::Fly || o.state == State::Waiting || o.state == State::Held); });
+        if (pressed && m_sweepPassenger < 0 && (distanceTo(r.position) < 62.0f || distanceTo(r.position + 2.5f * r.forward) < 55.0f || distanceTo(r.position - 2.5f * r.forward) < 55.0f)) {
+            pressed = false;
+            hurtPassenger(stage, r);
+        } else if (r.human > 1.4f && !flying && !std::any_of(m_minis.begin(), m_minis.end(), [](const Mini& m) { return !m.gone; })) {
+            const vec3 p = stage.at(r.position - vec3(0.0f, 3.2f, 0.0f));
+            fx.word("THANKS!", p, hud::kGreen, 0.8f);
+            fx.score(100, p);
+            fx.sound(Sound::PowerUp, 0.6f);
+            r.state = State::Leaving;
+            r.age = 0.0f;
+        }
+    }
+    if (pressed && waits && !minis && std::any_of(m_rockets.begin(), m_rockets.end(), [](const Rocket& r) { return r.state == State::Held; }))
+        fx.miss();
+    if (waits && !minis)
+        crawl(stage, 0.16f);
+
+    const bool busy = std::any_of(m_rockets.begin(), m_rockets.end(), [](const Rocket& r) { return r.alive() && r.state != State::Leaving; });
+    if (busy || minis || !m_chain.empty())
+        return;
+    m_pause += dt;
+    if (m_pause < (m_act == kActs - 1 ? 1.7f : 0.75f))
+        return;
+    if (++m_act >= kActs)
+        m_over = true;
+    else
+        startAct(stage);
+}
+
+// ---------------------------------------------------------------- round 3
+
+void Rockets::poseGiant(const vec3& position, const vec3& forward, float t)
+{
+    const float s = smooth(t);
+    m_giant = glm::mix(m_wasPosition, position, s);
+    const vec3 way = glm::mix(m_wasForward, forward, s) + vec3(0.0f, 0.2f * std::sin(3.14159f * s), 0.0f);
+    if (glm::length(way) > 0.05f)
+        m_giantForward = glm::normalize(way);
+}
+
+mat4 Rockets::giantToPlayer() const
+{
+    const vec3 z = m_giantForward;
+    vec3 y = kEye - m_giant;
+    y = glm::normalize(y - glm::dot(y, z) * z);
+    return mat4(glm::vec4(glm::cross(y, z), 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(m_giant, 1.0f));
+}
+
+vec3 Rockets::onGiant(float along, float height) const
+{
+    const mat4 m = giantToPlayer();
+    vec3 side(m[0]);
+    if (side.y < 0.0f)
+        side = -side;
+    const float r = hullAt(along) * m_giantScale;
+    return m_giant + m_giantScale * along * m_giantForward + r * (std::sqrt(std::max(1.0f - height * height, 0.0f)) * vec3(m[1]) + height * side);
+}
+
+void Rockets::failBig(Stage& stage, Big next)
+{
+    const vec3 p = stage.at(kEye + vec3(0.0f, 0.0f, -9.0f));
+    stage.fx.explosion(p, 2.0f);
+    stage.fx.word("RAMMED!", p, hud::kRed, 1.3f);
+    stage.fx.hurt(p);
+    stage.fx.miss();
+    m_after = next;
+    m_rammed = true;
+    m_plate = -1;
+    m_point = 0;
+    go(Big::Shoved);
+}
+
+void Rockets::updateBig(Stage& stage, const Input& input, float dt)
+{
+    Fx& fx = stage.fx;
+    m_bigAge += dt;
+    m_bigHuman += m_step;
+    m_giantShudder = std::max(m_giantShudder - 3.0f * m_step, 0.0f);
+    const auto orbitAt = [](float a) { return vec3(20.0f * std::sin(a), 16.0f + 4.0f * std::sin(2.0f * a), -8.0f + 15.0f * std::cos(a)); };
+    if (m_giantRibbon >= 0 && m_big != Big::Fireworks) {
+        Ribbon& ribbon = m_ribbons[static_cast<size_t>(m_giantRibbon)];
+        const vec3 tail = m_giant - 5.7f * m_giantScale * m_giantForward;
+        if (ribbon.points.empty() || glm::distance(ribbon.points.back(), tail) > 2.6f) {
+            ribbon.points.push_back(tail);
+            ribbon.ages.push_back(0.0f);
+        }
+    }
+    switch (m_big) {
+    case Big::TakeOff: {
+        const float t = m_bigAge;
+        if (t < 0.9f) { // the figure on the roof wakes up
+            m_giantShudder = 1.0f;
+            fx.shake(1.6f * dt);
+            if (std::floor(t * 14.0f) != std::floor((t - dt) * 14.0f))
+                fx.puff(stage.at(m_giant - 7.0f * m_giantForward), stage.along({-3.0f, -2.0f, 3.0f}), 1.4f);
+            break;
+        }
+        if (!m_bigAway) {
+            m_bigAway = true;
+            m_giantRibbon = addRibbon(1.8f);
+            fx.word("IT'S ALIVE!", stage.at(m_giant), hud::kRed, 1.2f);
+            fx.explosion(stage.at(m_giant - 5.0f * m_giantForward), 3.0f);
+            fx.sound(Sound::BossRoar);
+            fx.shake(0.6f);
+        }
+        const float s = std::min((t - 0.9f) / 1.1f, 1.0f);
+        const vec3 before = m_giant;
+        m_giant = glm::mix(glm::mix(kMascot, vec3(20.0f, 38.0f, -10.0f), s), glm::mix(vec3(20.0f, 38.0f, -10.0f), orbitAt(1.3f), s), s);
+        if (glm::distance(before, m_giant) > 0.001f)
+            m_giantForward = glm::normalize(m_giantForward + 0.2f * glm::normalize(m_giant - before));
+        m_giantScale = glm::mix(kMascotScale, kGiantScale, smooth(s));
+        if (s >= 1.0f) {
+            m_orbit = 1.3f;
+            go(Big::Orbit);
+        }
+        break;
+    }
+    case Big::Orbit: { // backwards around the building, then to its place
+        const float time = m_after == Big::Plates ? 2.5f : 2.0f;
+        m_orbit += (4.4f - 0.6f * m_bigAge) * dt * (m_after == Big::Points ? -0.8f : 0.8f);
+        const float way = m_after == Big::Points ? -1.0f : 1.0f;
+        const vec3 now = orbitAt(m_orbit), next = orbitAt(m_orbit + 0.05f * way);
+        const float blend = smooth(m_bigAge / 0.45f);
+        m_giant = glm::mix(m_wasPosition, now, blend);
+        m_giantForward = glm::normalize(glm::mix(m_wasForward, glm::normalize(next - now), blend) + vec3(0.0f, 0.02f, 0.0f));
+        m_giantRoll += 2.2f * dt;
+        fx.speedLines(0.45f);
+        m_hint = "[MOUSE] tag it while it flies!";
+        if (input.pressed && m_giantShudder < 0.1f && distanceTo(m_giant) < 120.0f) { // a bonus, so that nobody only waits
+            const vec3 p = stage.at(m_giant + 2.0f * glm::normalize(kEye - m_giant));
+            fx.score(50, p);
+            fx.sparks(p, stage.along({0.0f, 0.6f, 1.0f}), 20);
+            fx.shatter(p, 1.6f, 10, mainColor(0), 0.9f);
+            fx.word("TAG!", p, hud::kTeal, 0.6f);
+            fx.sound(Sound::WeakHit, 0.7f);
+            fx.shake(0.15f);
+            m_giantShudder = 1.0f;
+        }
+        if (m_bigAge > time) {
+            m_giantRoll = 0.0f;
+            go(m_after);
+            m_plate = -1;
+            m_point = 0;
+            m_push = 0.42f;
+            fx.sound(Sound::Whirlpool, 0.6f);
+        }
+        break;
+    }
+    case Big::Plates: {
+        constexpr float kTime = 11.0f;
+        const float arrive = std::min(m_bigAge / 0.5f, 1.0f);
+        const vec3 place(0.0f, 12.5f, -1.5f + 4.0f * smooth(m_bigHuman / kTime));
+        poseGiant(place + vec3(0.0f, 0.3f * std::sin(2.0f * m_bigHuman), 0.0f), glm::normalize(vec3(1.0f, 0.08f, 0.24f)), arrive);
+        if (arrive < 1.0f)
+            break;
+        crawl(stage, 0.12f);
+        m_hint = "[DRAG] rip the plates off along the arrows";
+        m_fuse = 1.0f - m_bigHuman / kTime;
+        if (input.pressed && m_plate < 0) {
+            float nearest = 105.0f;
+            for (int i = 0; i < 3; ++i) {
+                const float d = m_plateGone[static_cast<size_t>(i)] ? 1e9f : distanceTo(plateAt(i));
+                if (d < nearest) {
+                    nearest = d;
+                    m_plate = i;
+                }
+            }
+            m_grabAt = m_pointer;
+            m_platePull = {};
+            if (m_plate >= 0)
+                fx.sound(Sound::TrackRepair, 0.6f);
+        }
+        if (m_plate >= 0) {
+            const vec2 way = kPlateWay[static_cast<size_t>(m_plate)];
+            const float along = glm::dot(m_pointer - m_grabAt, way);
+            m_platePull = way * glm::clamp(along, 0.0f, 160.0f);
+            const vec3 p = stage.at(plateAt(m_plate));
+            if (along > 40.0f && std::floor(m_human * 18.0f) != std::floor((m_human - m_step) * 18.0f))
+                fx.sparks(p, stage.along({way.x, -way.y, 0.8f}), 3);
+            if (along > 135.0f) {
+                m_plateGone[static_cast<size_t>(m_plate)] = true;
+                m_pieces.push_back({plateMesh(), plateAt(m_plate) + vec3(4.0f * way.x, -4.0f * way.y, 2.0f), vec3(24.0f * way.x, -20.0f * way.y + 9.0f, 3.0f), glm::normalize(vec3(-way.y, way.x, 0.4f)), 0.0f, 9.0f, kGiantScale, 0.0f});
+                fx.score(150, p);
+                fx.word("RRRIP!", p, hud::kOrange, 1.0f);
+                fx.sparks(p, stage.along({way.x, -way.y, 0.8f}), 40);
+                fx.shatter(p, 2.5f, 22, {0.7f, 0.8f, 0.95f}, 1.2f);
+                fx.explosion(p, 1.3f);
+                fx.sound(Sound::TrackBreak);
+                fx.hitStop(0.08f);
+                fx.shake(0.4f);
+                m_giantShudder = 1.0f;
+                m_plate = -1;
+                if (m_plateGone[0] && m_plateGone[1] && m_plateGone[2]) {
+                    result(1.5f * (1.0f - 0.35f * static_cast<float>(m_fails[0]) - (m_fuse < 0.2f ? 0.15f : 0.0f)), 1.5f);
+                    fx.impact(0.1f);
+                    m_after = Big::Points;
+                    go(Big::Shoved);
+                }
+                break;
+            }
+            if (!input.held)
+                m_plate = -1;
+        }
+        if (m_big == Big::Plates && m_bigHuman > kTime) {
+            const bool again = ++m_fails[0] < 2;
+            if (!again)
+                result(0.0f, 1.5f);
+            failBig(stage, again ? Big::Plates : Big::Points);
+            if (!again)
+                m_plateGone.fill(true);
+        }
+        break;
+    }
+    case Big::Points: {
+        constexpr float kTime = 7.5f;
+        const float arrive = std::min(m_bigAge / 0.5f, 1.0f);
+        m_pointFlip = -1.0f; // it now looks to the left, and the stroke still goes from left to right
+        poseGiant(vec3(0.0f, 12.5f + 0.3f * std::sin(2.0f * m_bigHuman), -2.0f + 4.5f * smooth(m_bigHuman / kTime)), glm::normalize(vec3(-1.0f, 0.16f, 0.12f)), arrive);
+        if (arrive < 1.0f)
+            break;
+        crawl(stage, 0.08f);
+        m_hint = "[DRAG] 1 to 6 in one stroke, do not let go";
+        m_fuse = 1.0f - m_bigHuman / kTime;
+        if (input.held) {
+            while (m_point < 6 && strokeTo(pointAt(m_point)) < kReach) {
+                const vec3 p = stage.at(pointAt(m_point));
+                ++m_point;
+                fx.sparks(p, stage.along({0.0f, 0.5f, 1.0f}), 12);
+                fx.sound(Sound::WeakHit, 0.7f);
+                fx.score(40, p);
+                fx.shake(0.1f);
+            }
+        } else if (m_point > 0) {
+            m_point = 0;
+            ++m_resets;
+            fx.miss();
+            fx.sound(Sound::TrackBreak, 0.5f);
+        }
+        if (m_point == 6) {
+            result(1.5f * (1.0f - 0.12f * static_cast<float>(m_resets) - 0.35f * static_cast<float>(m_fails[1])), 1.5f);
+            for (int i = 0; i < 6; ++i)
+                m_chain.push_back({0.02f + 0.075f * static_cast<float>(i), pointAt(i), 3, i % kPaints});
+            fx.word("KRAKOOM!", stage.at(m_giant + vec3(0.0f, 5.0f, 5.0f)), hud::kGold, 1.4f);
+            fx.impact(0.14f);
+            fx.hitStop(0.12f);
+            fx.flash({1.0f, 0.9f, 0.5f}, 0.2f);
+            fx.sound(Sound::Thunder);
+            fx.shake(0.7f);
+            m_giantShudder = 1.0f;
+            m_after = Big::Nose;
+            go(Big::Shoved);
+        } else if (m_bigHuman > kTime) {
+            const bool again = ++m_fails[1] < 2;
+            if (!again)
+                result(0.0f, 1.5f);
+            failBig(stage, again ? Big::Points : Big::Nose);
+        }
+        break;
+    }
+    case Big::Nose: { // it pushes against the player, who pushes back
+        const float arrive = std::min(m_bigAge / 0.45f, 1.0f);
+        const float close = 1.0f - glm::clamp(m_push, 0.0f, 1.0f);
+        const vec3 place(0.8f, 13.5f, -9.0f + 12.0f * close);
+        poseGiant(place, facing(place, -0.32f, -0.24f), arrive);
+        if (arrive < 1.0f)
+            break;
+        crawl(stage, 0.3f);
+        fx.speedLines(0.7f);
+        m_hint = "[MOUSE] [MOUSE] [MOUSE] hammer the nose!";
+        if (m_bigHuman > 1.1f)
+            m_push -= 0.15f * m_step;
+        if (input.pressed && distanceTo(m_giant + 3.6f * m_giantScale * m_giantForward) < 190.0f) {
+            m_push += 0.085f;
+            m_giantShudder = 1.0f;
+            const vec3 p = stage.at(m_giant + 4.6f * m_giantScale * m_giantForward);
+            fx.sparks(p, stage.along(m_giantForward), 12);
+            fx.shatter(p, 0.8f, 5, {1.0f, 0.75f, 0.2f}, 0.7f);
+            fx.score(15, p);
+            fx.shake(0.16f);
+            fx.sound(Sound::MonsterHurt, 0.5f);
+        }
+        if (m_push >= 1.0f) {
+            fx.word("CRACK!", stage.at(m_giant + 12.0f * m_giantForward), hud::kOrange, 1.2f);
+            fx.hitStop(0.08f);
+            fx.sound(Sound::TrackBreak);
+            m_ring = -0.45f;
+            go(Big::Ring);
+        } else if (m_push <= 0.0f) {
+            ++m_fails[2];
+            m_push = 0.5f;
+            if (m_fails[2] < 2) {
+                failBig(stage, Big::Nose);
+            } else {
+                failBig(stage, Big::Nose);
+                result(0.0f, 1.5f);
+                m_bigAway = true;
+                go(Big::Spiral); // it has had enough of a player who does nothing
+            }
+        }
+        break;
+    }
+    case Big::Ring: {
+        const vec3 place(0.8f, 13.5f, -8.0f);
+        poseGiant(place, facing(place, -0.32f, -0.24f), 1.0f);
+        crawl(stage, 0.1f);
+        m_hint = "[MOUSE] once, when the rings meet!";
+        m_ring += m_step;
+        const float off = m_ring - kRingTime;
+        const vec3 nose = m_giant + 4.0f * m_giantScale * m_giantForward;
+        if (input.pressed && m_ring > 0.1f && distanceTo(nose) < 150.0f && std::abs(off) < kRingGood) {
+            const bool perfect = std::abs(off) < kRingPerfect;
+            result(1.5f * ((perfect ? 1.0f : 0.88f) - 0.15f * static_cast<float>(m_ringTries) - 0.35f * static_cast<float>(m_fails[2])), 1.5f);
+            fx.score(perfect ? 600 : 400, stage.at(nose));
+            fx.word(perfect ? "PERFECT!" : "GOTCHA!", stage.at(nose), hud::kGold, 1.6f);
+            fx.impact(0.2f);
+            fx.hitStop(0.15f);
+            fx.flash({1.0f, 1.0f, 0.9f}, 0.25f);
+            fx.explosion(stage.at(nose), 3.0f);
+            fx.sound(Sound::WeakHit);
+            fx.sound(Sound::MonsterDown);
+            fx.shake(0.9f);
+            fx.slowMotion(0.25f, 0.35f);
+            go(Big::Spiral);
+        } else if ((input.pressed && m_ring > kRingEarly) || off > kRingGood) {
+            fx.word(off > 0.0f ? "TOO LATE!" : "TOO SOON!", stage.at(nose), hud::kViolet, 0.8f);
+            fx.miss();
+            m_ring = -0.35f;
+            if (++m_ringTries >= 4) {
+                result(0.3f, 1.5f);
+                go(Big::Spiral);
+            }
+        }
+        break;
+    }
+    case Big::Shoved: { // away from the player, tumbling
+        const float t = m_bigAge / 0.75f;
+        const vec3 away = orbitAt(m_after == Big::Points ? 1.2f : -1.2f);
+        m_giant = glm::mix(m_wasPosition, away, smooth(t));
+        if (m_rammed) { // close over the head of the player
+            const vec3 over(0.0f, 27.0f, 21.0f);
+            const float s = std::min(t, 1.0f);
+            m_giant = glm::mix(glm::mix(m_wasPosition, over, s), glm::mix(over, away, s), s);
+        }
+        const vec3 way = glm::normalize(glm::mix(m_wasForward, glm::normalize(away - m_wasPosition), smooth(2.0f * t)) + vec3(0.0f, 0.05f, 0.03f));
+        m_giantForward = way;
+        m_giantRoll += 9.0f * dt * (1.0f - smooth(t));
+        if (t >= 1.0f && m_chain.empty()) {
+            m_orbit = m_after == Big::Points ? 1.2f : -1.2f;
+            m_rammed = false;
+            go(Big::Orbit);
+        }
+        break;
+    }
+    case Big::Spiral: {
+        constexpr float kTime = 2.5f;
+        const float t = std::min(m_bigAge / kTime, 1.0f);
+        const float a = 1.2f + 15.0f * t * t, r = 3.0f + 8.0f * std::sin(3.14159f * std::min(1.2f * t, 1.0f));
+        const vec3 before = m_giant, goal(r * std::sin(a), 13.5f + 31.0f * t * t, -9.0f + 0.7f * r * std::cos(a));
+        m_giant = glm::mix(m_wasPosition, goal, smooth(4.0f * t));
+        const vec3 way = m_giant - before;
+        if (glm::length(way) > 0.001f)
+            m_giantForward = glm::normalize(m_giantForward + std::min(7.0f * dt, 0.6f) * (glm::normalize(way) + vec3(0.0f, 0.5f, 0.0f)));
+        m_giantRoll += 6.0f * dt;
+        fx.speedLines(0.6f * t);
+        if (std::floor(m_bigAge * 9.0f) != std::floor((m_bigAge - dt) * 9.0f)) { // it falls to bits on the way
+            const vec3 p = m_giant - stage.rng.range(-6.0f, 10.0f) * m_giantForward;
+            fx.explosion(stage.at(p), stage.rng.range(1.0f, 1.8f));
+            fx.shatter(stage.at(p), 1.5f, 8, mainColor(m_fired++ % kPaints), 1.0f);
+            fx.soundAt(Sound::Explosion, stage.at(p), 0.3f);
+        }
+        if (t >= 1.0f) {
+            const vec3 p = stage.at(m_giant);
+            fx.impact(0.2f);
+            fx.hitStop(0.15f);
+            fx.flash({1.0f, 0.95f, 0.75f}, 0.35f);
+            fx.shake(1.0f);
+            m_blooms.push_back({m_giant, 34.0f, 0, 0.0f});
+            m_blooms.push_back({m_giant, 21.0f, 1, -0.12f});
+            fx.explosion(p, 7.0f);
+            fx.explosion(p, 4.0f);
+            for (int i = 0; i < kPaints; ++i)
+                fx.shatter(p, 5.0f, 40, mainColor(i), 1.6f);
+            fx.word("KABOOOOM!", stage.at(m_giant - vec3(0.0f, 17.0f, 0.0f)), hud::kRed, 1.6f);
+            fx.sound(Sound::Explosion);
+            fx.sound(Sound::Thunder);
+            fx.slowMotion(0.3f, 0.6f);
+            for (int i = 0; i < 4; ++i)
+                scatter(m_giant, i, 1.8f, stage.rng);
+            for (int i = 0; i < 40; ++i) { // rays all around
+                const float z = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / 40.0f, turn = 2.39996f * static_cast<float>(i), wide = std::sqrt(1.0f - z * z);
+                const vec3 ray(wide * std::cos(turn), z, wide * std::sin(turn));
+                fx.streak(p + 5.0f * ray, p + 38.0f * ray, 0.9f);
+            }
+            for (int i = 0; i < 6; ++i) // the blow reaches the sea
+                fx.ripple(stage.at({20.0f * std::sin(1.047f * static_cast<float>(i)), 0.0f, 20.0f * std::cos(1.047f * static_cast<float>(i))}), 7.0f, -3.0f);
+            m_ribbons[static_cast<size_t>(m_giantRibbon)].live = false;
+            m_fired = 0;
+            go(Big::Fireworks);
+        }
+        break;
+    }
+    case Big::Fireworks:
+        if (m_fired < 23 && m_bigAge > 0.12f + 0.135f * static_cast<float>(m_fired)) { // two rings, then a crown
+            const float a = 2.39996f * static_cast<float>(m_fired), r = m_fired < 8 ? 12.0f : 22.0f;
+            const vec3 p(r * std::cos(a), 40.0f + 0.55f * r * std::sin(a), -9.0f + stage.rng.range(-5.0f, 5.0f));
+            fx.firework(stage.at(p), 1.2f * mainColor(m_fired % kPaints));
+            m_blooms.push_back({p, stage.rng.range(10.0f, 15.0f), m_fired % kPaints, 0.0f});
+            fx.shake(0.12f);
+            ++m_fired;
+        }
+        if (m_bigAge > 0.8f && m_bigAge < 5.0f)
+            m_hint = "[MOUSE] light up the sky!";
+        if (input.pressed && m_bigAge > 0.3f && m_own < 16) { // the player has earned the rest of the show
+            const vec3 p = m_aim.origin + 50.0f * glm::normalize(m_aim.direction);
+            const int paint = (m_own++ * 5 + 2) % kPaints;
+            fx.streak(stage.at(kDrum + vec3(0.0f, 9.0f, 0.0f)), stage.at(p), 0.35f);
+            fx.firework(stage.at(p), 1.2f * mainColor(paint));
+            m_blooms.push_back({p, 15.0f, paint, 0.0f});
+            m_blooms.push_back({p, 7.5f, (paint + 3) % kPaints, -0.1f});
+            fx.score(25, stage.at(p));
+            fx.shake(0.15f);
+        }
+        if (m_bigAge > 5.4f)
+            m_over = true;
+        break;
+    }
+    if (m_giantRibbon >= 0 && m_big != Big::Fireworks && m_big != Big::TakeOff && std::floor(m_age * 20.0f) != std::floor((m_age - dt) * 20.0f))
+        fx.trail(stage.at(m_giant - 6.2f * m_giantScale * m_giantForward), 1.4f);
+}
+
+// ---------------------------------------------------------------- pictures
+
+void Rockets::addBuilding(World& world, const Stage& stage, float restored) const
+{
+    const float life = std::max(restored, m_life);
+    const float ruin = 1.0f - smooth(life);
+    const float t = stage.time * (life > 0.05f ? 1.0f : 0.0f);
+    const mat4& pad = stage.pad;
+    const auto add = [&](const Mesh& mesh, const mat4& m, const glm::vec4& tint = glm::vec4(1.0f), bool shines = false) { world.props.push_back(meshProp(mesh, pad * m, tint, shines)); };
+    const float swell = 0.12f * std::sin(0.8f * stage.time);
+    const mat4 raft = place({0.0f, swell, 0.0f});
+    add(deckMesh(), raft);
+    const mat4 front = raft * place({0.0f, 0.0f, -15.5f}, {0.0f, 0.0f, 0.0f});
+    add(frontMesh(), front);
+    for (int odd = 0; odd < 2; ++odd) {
+        const bool on = life > 0.3f && (std::fmod(3.0f * t, 2.0f) < 1.0f) == (odd == 0);
+        const vec3 lit = on ? vec3(2.2f, 1.55f, 0.5f) : vec3(0.8f, 0.42f, 0.1f);
+        add(bulbMesh(odd), front, life > 0.3f ? glm::vec4(lit, 1.0f) : glm::vec4(0.55f, 0.5f, 0.45f, 1.0f), life > 0.3f);
+    }
+    // The drum with the noses of those that wait inside.
+    const float turn = m_active ? m_drumTurn : 0.5f * life * t;
+    const mat4 drum = raft * place(kDrum + vec3(0.0f, -1.6f * ruin, 0.0f), {5.0f * ruin, 0.0f, 0.0f}) * glm::rotate(mat4(1.0f), -turn, vec3(0, 0, 1));
+    add(drumMesh(), drum);
+    for (int i = 0; i < 6; ++i) {
+        if (ruin > 0.5f && i % 3 == 1)
+            continue;
+        const float a = 1.0472f * static_cast<float>(i);
+        const float push = 0.35f * life * std::max(std::sin(1.7f * t + 2.0f * a), 0.0f);
+        const mat4 m = drum * place({3.95f * std::sin(a), 3.95f * std::cos(a), 1.6f + push}) * glm::rotate(mat4(1.0f), turn, vec3(0, 0, 1));
+        add(rocketMesh(i, Mood::Friendly), glm::scale(m, vec3(0.56f)));
+    }
+    // Lettering, which hangs from one end in the ruin.
+    add(signMesh(), raft * place({0.0f, 21.2f + 0.15f * life * std::sin(2.0f * t), -13.6f}) * place({-10.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -17.0f * ruin}) * place({10.0f, 0.0f, 0.0f}));
+    if (!m_bigAway) {
+        const vec3 way = glm::normalize(vec3(0.75f, 0.55f - 0.9f * ruin, 0.35f));
+        const float shake = m_active && m_round == 2 && m_big == Big::TakeOff ? 0.18f * std::sin(70.0f * m_bigAge) : 0.0f;
+        add(rocketMesh(0, Mood::Angry), raft * frameOf(kMascot + vec3(shake, -0.8f * ruin, shake), way, 0.12f * life * std::sin(1.3f * t), kMascotScale));
+    }
+    for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? -1.0f : 1.0f;
+        const mat4 stall = raft * place({15.4f * side, 2.0f, -7.6f}, {0.0f, -16.0f * side, 0.0f}) * glm::scale(mat4(1.0f), vec3(0.86f));
+        add(stallMesh(0), stall);
+        const float sag = i == 1 ? ruin : 0.25f * ruin;
+        add(stallMesh(1), stall * place({0.0f, 8.6f - 1.4f * sag, 0.0f}, {9.0f * sag, 0.0f, -15.0f * sag + 0.8f * life * std::sin(1.5f * t + side)}));
+        // Signs on the roofs. One of them is what the duds are thrown at.
+        const float hit = i == 0 ? m_targetHit : 0.0f;
+        const float swing = 9.0f * life * std::sin(2.2f * t + 2.0f * side) + 34.0f * ruin * side + 720.0f * hit * hit;
+        const vec3 foot(kSignA.x * -side, kSignA.y - 4.1f, kSignA.z - 0.5f);
+        const float big = 1.0f + 0.1f * hit;
+        add(targetMesh(), raft * place(foot) * glm::scale(place({}, {0.0f, i == 0 ? 720.0f * hit * hit : 0.0f, i == 0 && hit > 0.0f ? 0.0f : swing}), vec3(0.9f * big)));
+    }
+    for (int i = 0; i < 5; ++i) { // ducks run along the counter
+        if (ruin > 0.5f && i % 2)
+            continue;
+        const float run = std::fmod(0.055f * t + 0.2f * static_cast<float>(i), 1.0f);
+        const float x = 12.0f * (4.0f * std::abs(run - 0.5f) - 1.0f), way = run < 0.5f ? 180.0f : 0.0f;
+        const float tip = ruin > 0.5f ? 35.0f * static_cast<float>(i - 2) : 9.0f * std::sin(5.0f * t + static_cast<float>(i));
+        add(duckMesh(), raft * place({x, 4.95f + 0.16f * std::abs(std::sin(5.0f * t + static_cast<float>(i))), 1.2f}, {0.0f, way, tip}));
+    }
+}
+
+void Rockets::addActors(World& world, const Stage& stage) const
+{
+    const mat4& pad = stage.pad;
+    const auto add = [&](const Mesh& mesh, const mat4& m, const glm::vec4& tint = glm::vec4(1.0f), bool shines = false) { world.props.push_back(meshProp(mesh, pad * m, tint, shines)); };
+    const auto flame = [&](const mat4& rocket, float length, float phase) {
+        const float flicker = 1.0f + 0.22f * std::sin(31.0f * m_human + phase) + 0.12f * std::sin(53.0f * m_human + phase);
+        const mat4 at = rocket * place({0.0f, 0.0f, -4.85f});
+        add(flameMesh(false), glm::scale(at, vec3(1.15f, 1.15f, length * flicker)), {1.0f, 1.0f, 1.0f, 1.0f}, true);
+        add(flameMesh(true), glm::scale(at, vec3(1.15f, 1.15f, 0.72f * length * flicker)), {1.0f, 1.0f, 1.0f, 0.0f}, true);
+    };
+    for (const Rocket& r : m_rockets) {
+        if (!r.alive() || r.state == Rocket::State::Waiting)
+            continue;
+        const mat4 m = r.frame();
+        const bool passenger = r.kind == Rocket::Kind::Passenger;
+        const Mood mood = passenger ? Mood::Friendly : r.kind == Rocket::Kind::Dud || (r.hits > 0 && r.kind == Rocket::Kind::Painted) ? Mood::Dizzy : Mood::Angry;
+        if (r.state != Rocket::State::Leaving) {
+            glm::vec4 tint(1.0f);
+            if (r.kind == Rocket::Kind::Dud)
+                tint = {0.72f, 0.7f, 0.78f, 1.0f};
+            if (r.shudder > 0.6f)
+                tint = {1.8f, 1.6f, 1.3f, 1.0f};
+            add(rocketMesh(r.paint, mood), m, tint);
+            if (r.kind == Rocket::Kind::Armoured || r.kind == Rocket::Kind::Captain)
+                add(armourMesh(), m, r.kind == Rocket::Kind::Captain ? glm::vec4(1.5f, 1.05f, 0.35f, 1.0f) : tint);
+            if (r.kind != Rocket::Kind::Dud && r.state != Rocket::State::Flung)
+                flame(m, r.state == Rocket::State::Strike ? 6.0f : 3.6f, r.hold.x);
+        }
+        if (passenger) {
+            const bool leaving = r.state == Rocket::State::Leaving;
+            const vec3 seat = r.position + (leaving ? vec3(0.0f, 2.0f, 0.0f) : r.scale * 2.4f * vec3(m[1]) - 0.7f * r.scale * r.forward);
+            const vec3 look = kEye - seat;
+            const mat4 p = frameOf(seat, vec3(look.x, 0.0f, look.z), 0.12f * std::sin(6.0f * m_human), 1.25f * r.scale);
+            add(penguinMesh(), p);
+            for (const float side : {-1.0f, 1.0f})
+                add(flipperMesh(), p * place({1.0f * side, 0.65f, 0.0f}, {0.0f, 0.0f, -side * (42.0f + 32.0f * std::sin(13.0f * m_human + side))}));
+            if (leaving)
+                add(parachuteMesh(), glm::scale(p * place({0.0f, 6.0f, 0.0f}), vec3(std::min(5.0f * r.age, 1.0f))));
+        }
+    }
+    for (const Mini& mini : m_minis) {
+        if (!mini.gone)
+            add(miniMesh(mini.paint), glm::scale(frameOf(mini.position, facing(mini.position, 0.5f * std::sin(3.0f * m_human + mini.goal.x), 0.0f), 0.3f * std::sin(5.0f * m_human + mini.goal.x), 1.0f), vec3(1.15f)));
+    }
+    for (const Bloom& b : m_blooms) {
+        if (b.age >= 0.0f)
+            add(bloomMesh(std::min(static_cast<int>(b.age / kBloomLife * kBloomSteps), kBloomSteps - 1)), glm::scale(place(b.position), vec3(b.radius)), glm::vec4(1.5f * mainColor(b.paint) + 0.05f, 1.0f), true);
+    }
+    for (const Piece& p : m_pieces)
+        add(p.mesh, glm::scale(glm::rotate(glm::translate(mat4(1.0f), p.position), p.angle, p.axis), vec3(p.scale)));
+
+    if (m_bigAway && m_big != Big::Fireworks) {
+        const float shake = 0.35f * m_giantShudder;
+        const vec3 at = m_giant + shake * vec3(std::sin(61.0f * m_human), std::cos(53.0f * m_human), 0.0f);
+        const mat4 m = frameOf(at, m_giantForward, m_giantRoll, m_giantScale);
+        const bool beaten = m_big == Big::Spiral;
+        add(rocketMesh(0, beaten ? Mood::Dizzy : Mood::Angry), m, m_giantShudder > 0.75f ? glm::vec4(1.7f, 1.5f, 1.3f, 1.0f) : glm::vec4(1.0f));
+        flame(m, beaten ? 5.0f : 3.4f, 0.0f);
+        const mat4 seen = m_big == Big::Plates ? giantToPlayer() : m;
+        for (int i = 0; i < 3; ++i) {
+            const vec3 along(0.0f, 0.0f, kPlateAlong[static_cast<size_t>(i)]);
+            if (m_plateGone[static_cast<size_t>(i)])
+                continue;
+            mat4 plate = (m_big == Big::Plates ? glm::scale(seen, vec3(m_giantScale)) : seen) * place(along);
+            if (i == m_plate) { // it follows the hand
+                const float unit = unitsPerCanvas(plateAt(i));
+                plate = glm::translate(mat4(1.0f), 0.75f * unit * vec3(m_platePull.x, -m_platePull.y, 0.25f * glm::length(m_platePull))) * plate;
+            }
+            add(plateMesh(), plate, i == m_plate ? glm::vec4(1.4f, 1.3f, 1.1f, 1.0f) : glm::vec4(1.0f));
+        }
+        if (m_big == Big::Points) {
+            for (int i = 0; i < 6; ++i)
+                add(lampMesh(), glm::scale(glm::translate(mat4(1.0f), pointAt(i)), vec3(0.62f)), i < m_point ? glm::vec4(0.4f, 2.0f, 1.8f, 1.0f) : glm::vec4(2.2f, 1.3f, 0.2f, 1.0f), true);
+        }
+    }
+
+    for (const Ribbon& r : m_ribbons) { // fat comic smoke, wide where it is old
+        if (r.points.size() < 3)
+            continue;
+        std::vector<vec3> points;
+        std::vector<float> radii;
+        const auto flush = [&] {
+            if (points.size() > 2) {
+                radii.front() = radii.back() = 0.05f;
+                world.dynamicMeshes.push_back(tube(points, radii, 9, toLinear(0xFFF4E2)));
+            }
+            points.clear();
+            radii.clear();
+        };
+        constexpr int kSpans = 3; // it flies far in one step: a smooth curve goes through the points
+        const int last = static_cast<int>(r.points.size()) - 1;
+        const auto point = [&](int i) { return r.points[static_cast<size_t>(glm::clamp(i, 0, last))]; };
+        for (int k = 0; k <= last * kSpans; ++k) {
+            const int i = std::min(k / kSpans, last - 1);
+            const float t = static_cast<float>(k - i * kSpans) / kSpans;
+            const vec3 a = point(i - 1), b = point(i), c = point(i + 1), d = point(i + 2);
+            const vec3 p = 0.5f * (2.0f * b + t * (c - a) + t * t * (2.0f * a - 5.0f * b + 4.0f * c - d) + t * t * t * (3.0f * b - a - 3.0f * c + d));
+            const float old = glm::mix(r.ages[static_cast<size_t>(i)], r.ages[static_cast<size_t>(i + 1)], t) / 1.5f;
+            const float lump = 0.75f + 0.45f * std::abs(std::sin(0.75f * static_cast<float>(k) + 9.0f * r.points[0].x));
+            const float clear = smooth((glm::distance(p, kEye) - 11.0f) / 11.0f); // thin in front of the player
+            if (clear < 0.04f) { // and not even a thread close to the eye
+                flush();
+                continue;
+            }
+            points.push_back(stage.at(p + vec3(0.0f, 1.2f * old, 0.0f)));
+            radii.push_back(0.05f + clear * r.width * lump * (0.4f + 0.75f * std::sin(3.14159f * std::min(0.12f + 0.88f * old, 1.0f))));
+        }
+        flush();
+    }
+}
+
+ImVec2 at(const hud::Canvas& c, const Stage& stage, const vec3& p) { return c.project(stage.at(p)).position; }
+
+void circle(const hud::Canvas& c, const ImVec2& p, float radius, ImU32 color, float thick, float alpha = 1.0f)
+{
+    c.list->AddCircle(p, radius * c.u, hud::withAlpha(hud::kInk, alpha), 48, (thick + 5.0f) * c.u);
+    c.list->AddCircle(p, radius * c.u, hud::withAlpha(color, alpha), 48, thick * c.u);
+}
+// A weak point: a ring with ticks that turn, and a sign in the middle.
+void mark(const hud::Canvas& c, const ImVec2& p, float radius, ImU32 color, const char* sign, float turn, bool strong)
+{
+    c.list->AddCircleFilled(p, radius * c.u, hud::withAlpha(strong ? color : hud::kInk, strong ? 0.42f : 0.38f), 40);
+    circle(c, p, radius, color, strong ? 6.0f : 4.0f);
+    for (int i = 0; i < 4; ++i) {
+        const float a = turn + 1.5708f * static_cast<float>(i);
+        const ImVec2 d(std::cos(a), std::sin(a));
+        const float from = (radius + 2.0f) * c.u, to = (radius + 13.0f) * c.u;
+        c.list->AddLine(ImVec2(p.x + from * d.x, p.y + from * d.y), ImVec2(p.x + to * d.x, p.y + to * d.y), hud::kInk, 9.0f * c.u);
+        c.list->AddLine(ImVec2(p.x + from * d.x, p.y + from * d.y), ImVec2(p.x + (to - 2.0f * c.u) * d.x, p.y + (to - 2.0f * c.u) * d.y), color, 5.0f * c.u);
+    }
+    if (sign)
+        c.text(p.x, p.y - 0.72f * radius * c.u, 1.4f * radius * c.u, strong ? hud::kPaper : IM_COL32(230, 214, 200, 255), sign, hud::Canvas::Align::Center);
+}
+void closing(const hud::Canvas& c, const ImVec2& p, float ring, float size)
+{
+    if (ring < 0.0f)
+        return;
+    const float off = ring - kRingTime;
+    const bool now = std::abs(off) < kRingGood;
+    c.list->AddCircleFilled(p, size * c.u, hud::withAlpha(now ? hud::kGreen : hud::kInk, now ? 0.55f : 0.3f), 48);
+    circle(c, p, size, now ? hud::kGreen : hud::kPaper, 6.0f);
+    circle(c, p, size * (1.0f + 2.1f * std::max(-off, -0.12f) / kRingTime), now ? hud::kGold : hud::kRed, 7.0f);
+    if (now) // beside the sight of the player, which lies in the middle
+        c.text(p.x, p.y - (size + 50.0f) * c.u, 40.0f * c.u, hud::kPaper, "NOW!", hud::Canvas::Align::Center);
+}
+void wayArrow(const hud::Canvas& c, const ImVec2& from, const vec2& way, float length, ImU32 color)
+{
+    const ImVec2 a(from.x + 30.0f * c.u * way.x, from.y + 30.0f * c.u * way.y), b(from.x + length * c.u * way.x, from.y + length * c.u * way.y);
+    c.list->AddLine(a, b, hud::kInk, 20.0f * c.u);
+    c.list->AddLine(a, b, color, 11.0f * c.u);
+    c.arrow(b, way, 24.0f * c.u, color);
+}
+
+void Rockets::drawHud(const hud::Canvas& c, const Stage& stage) const
+{
+    const float u = c.u;
+    const float pulse = 0.5f + 0.5f * std::sin(9.0f * m_human);
+    if (m_round == 0 && m_phase == Phase::Window && m_salvo == kHop && m_next < kHops) {
+        const ImVec2 p = at(c, stage, spotAt(m_spots[static_cast<size_t>(m_next)])), q = at(c, stage, m_hopFrom);
+        if (m_hopHuman < 0.4f) { // the bolt shows the eye where to go
+            const float head = std::min(m_hopHuman / kHopFlight, 1.0f), alpha = 1.0f - smooth((m_hopHuman - 0.18f) / 0.22f);
+            std::array<ImVec2, 9> bolt;
+            for (size_t i = 0; i < bolt.size(); ++i) {
+                const float t = head * static_cast<float>(i) / static_cast<float>(bolt.size() - 1);
+                const float off = i == 0 || i + 1 == bolt.size() ? 0.0f : (i % 2 ? 17.0f : -17.0f) * u * (0.7f + 0.3f * std::sin(70.0f * m_human + static_cast<float>(i)));
+                bolt[i] = ImVec2(glm::mix(q.x, p.x, t) + off, glm::mix(q.y, p.y, t) + off);
+            }
+            c.list->AddPolyline(bolt.data(), static_cast<int>(bolt.size()), hud::withAlpha(hud::kInk, alpha), 21.0f * u);
+            c.list->AddPolyline(bolt.data(), static_cast<int>(bolt.size()), hud::withAlpha(hud::kGold, alpha), 13.0f * u);
+            c.list->AddPolyline(bolt.data(), static_cast<int>(bolt.size()), hud::withAlpha(hud::kPaper, alpha), 5.0f * u);
+        }
+        if (m_hopHuman > kHopFlight) {
+            circle(c, p, 38.0f + 62.0f * m_fuse, m_fuse < 0.35f ? hud::kRed : hud::kPaper, 5.0f); // the time that is left
+            mark(c, p, 36.0f + 5.0f * pulse, hud::kRed, "!", 4.0f * m_human, true);
+        }
+        for (int i = 0; i < kHops; ++i) { // how many are left
+            const ImVec2 dot(0.5f * c.width + 34.0f * u * (static_cast<float>(i) - 0.5f * (kHops - 1)), 76.0f * u);
+            c.list->AddCircleFilled(dot, 12.0f * u, hud::kInk, 20);
+            c.list->AddCircleFilled(dot, 8.0f * u, m_spots[static_cast<size_t>(i)].hit ? hud::kGreen : i < m_next ? hud::kViolet : i == m_next ? hud::kGold : IM_COL32(110, 98, 124, 255), 20);
+        }
+    }
+    if (m_round == 0 && m_phase == Phase::Window && m_salvo != kHop) {
+        const bool hidden = m_salvo == kMemory && (m_phaseHuman > 1.7f || m_next > 0);
+        for (size_t k = m_spots.size(); k-- > 0;) {
+            const Spot& s = m_spots[k];
+            const ImVec2 p = at(c, stage, spotAt(s));
+            if (s.hit) {
+                c.list->AddCircleFilled(p, 19.0f * u, hud::kInk, 24);
+                c.list->AddCircleFilled(p, 14.0f * u, hud::kGreen, 24);
+                continue;
+            }
+            const char number[2] = {hidden ? '?' : static_cast<char>('1' + k), 0};
+            const bool next = !hidden && static_cast<int>(k) == m_next;
+            const float drop = 1.0f + 1.6f * (1.0f - smooth(m_phaseHuman / 0.25f)); // they snap into place
+            mark(c, p, (next ? 36.0f + 5.0f * pulse : 33.0f) * drop, next ? hud::kRed : hidden ? hud::kViolet : hud::kOrange, number, 1.6f * m_human, next || hidden);
+        }
+    }
+    if (m_round == 1) {
+        for (const Rocket& r : m_rockets) {
+            if (r.state != Rocket::State::Held)
+                continue;
+            const ImVec2 p = at(c, stage, r.position);
+            if (r.kind == Rocket::Kind::Armoured)
+                closing(c, p, r.ring, kRingRadius);
+            if (r.kind == Rocket::Kind::Passenger) {
+                const ImVec2 b(p.x, p.y + 112.0f * u); // below, where it hides nobody
+                c.list->AddTriangleFilled(ImVec2(b.x - 13.0f * u, b.y - 20.0f * u), ImVec2(b.x + 13.0f * u, b.y - 20.0f * u), ImVec2(b.x, b.y - 48.0f * u), hud::kInk);
+                c.slab(b.x - 74.0f * u, b.y - 24.0f * u, 148.0f * u, 48.0f * u, hud::kInk);
+                c.slab(b.x - 69.0f * u, b.y - 19.0f * u, 138.0f * u, 38.0f * u, hud::kGreen);
+                c.text(b.x, b.y - 14.0f * u, 28.0f * u, hud::kPaper, "FRIEND!", hud::Canvas::Align::Center);
+            }
+            if (r.kind == Rocket::Kind::Captain)
+                mark(c, p, 46.0f, hud::kGold, "!", 0.8f * m_human, true);
+            if (r.kind == Rocket::Kind::Dud) {
+                const ImVec2 q = at(c, stage, r.goal);
+                const vec2 way = glm::normalize(vec2(q.x - p.x, q.y - p.y) + vec2(0.001f));
+                if (m_act == 3)
+                    mark(c, q, 34.0f + 5.0f * pulse, hud::kGold, nullptr, m_human, true);
+                circle(c, p, 58.0f + 5.0f * pulse, r.grabbed ? hud::kGold : hud::kGreen, 6.0f);
+                wayArrow(c, p, way, 118.0f + 16.0f * pulse, hud::kGreen);
+            }
+        }
+        const Mini* before = nullptr;
+        for (const Mini& m : m_minis) { // the way through them
+            if (m.gone) {
+                before = nullptr;
+                continue;
+            }
+            const ImVec2 p = at(c, stage, m.position);
+            if (before && m_miniHuman > 0.35f) {
+                const ImVec2 q = at(c, stage, before->position);
+                for (int i = 1; i < 6; ++i) {
+                    const float t = static_cast<float>(i) / 6.0f;
+                    const ImVec2 dot(glm::mix(q.x, p.x, t), glm::mix(q.y, p.y, t));
+                    c.list->AddCircleFilled(dot, 6.0f * u, hud::kInk, 12);
+                    c.list->AddCircleFilled(dot, 3.6f * u, hud::kTeal, 12);
+                }
+            }
+            circle(c, p, 36.0f, hud::kTeal, 4.0f);
+            before = &m;
+        }
+    }
+    if (m_round == 2) {
+        if (m_big == Big::Plates && m_fuse >= 0.0f) {
+            for (int i = 0; i < 3; ++i) {
+                if (m_plateGone[static_cast<size_t>(i)])
+                    continue;
+                const vec2 way = kPlateWay[static_cast<size_t>(i)];
+                ImVec2 p = at(c, stage, plateAt(i));
+                if (i == m_plate)
+                    p = ImVec2(p.x + m_platePull.x * u, p.y + m_platePull.y * u);
+                circle(c, p, 32.0f + 4.0f * pulse, i == m_plate ? hud::kGold : hud::kOrange, 6.0f);
+                wayArrow(c, p, way, 104.0f + 14.0f * pulse, i == m_plate ? hud::kGold : hud::kOrange);
+            }
+        }
+        if (m_big == Big::Points && m_fuse >= 0.0f) {
+            std::vector<ImVec2> line;
+            for (int i = 0; i < 6; ++i) {
+                const ImVec2 p = at(c, stage, pointAt(i));
+                if (i > 0) {
+                    const ImVec2 q = at(c, stage, pointAt(i - 1));
+                    for (int k = 2; k < 7; ++k) {
+                        const float t = static_cast<float>(k) / 8.0f;
+                        c.list->AddCircleFilled(ImVec2(glm::mix(q.x, p.x, t), glm::mix(q.y, p.y, t)), 4.5f * u, hud::kPaper, 10);
+                    }
+                }
+                if (i < m_point) { // lightning between those that are joined
+                    if (!line.empty()) {
+                        const ImVec2 q = line.back();
+                        for (int k = 1; k < 5; ++k) {
+                            const float t = static_cast<float>(k) / 5.0f, off = 13.0f * u * std::sin(40.0f * m_human + 2.4f * static_cast<float>(k + 5 * i));
+                            line.emplace_back(glm::mix(q.x, p.x, t) + off, glm::mix(q.y, p.y, t) + (k % 2 ? off : -off));
+                        }
+                    }
+                    line.push_back(p);
+                }
+            }
+            if (m_point > 0)
+                line.push_back(ImVec2(m_pointer.x * u, m_pointer.y * u));
+            if (line.size() > 1) {
+                c.list->AddPolyline(line.data(), static_cast<int>(line.size()), hud::kInk, 17.0f * u);
+                c.list->AddPolyline(line.data(), static_cast<int>(line.size()), hud::kTeal, 10.0f * u);
+                c.list->AddPolyline(line.data(), static_cast<int>(line.size()), hud::kPaper, 4.0f * u);
+            }
+            for (int i = 5; i >= 0; --i) {
+                const char number[2] = {static_cast<char>('1' + i), 0};
+                mark(c, at(c, stage, pointAt(i)), i == m_point ? 33.0f + 5.0f * pulse : 27.0f, i < m_point ? hud::kTeal : i == m_point ? hud::kRed : hud::kOrange, number, m_human, i <= m_point);
+            }
+        }
+        if (m_big == Big::Nose && m_bigAge > 0.45f) {
+            const float x = 0.5f * c.width - 230.0f * u;
+            c.bar(x, c.height - 128.0f * u, 460.0f * u, 30.0f * u, glm::clamp(m_push, 0.0f, 1.0f), m_push < 0.25f ? hud::kRed : hud::kOrange, 4);
+            const ImVec2 p = at(c, stage, m_giant + 4.6f * m_giantScale * m_giantForward);
+            const float beat = std::fmod(5.0f * m_human, 1.0f);
+            circle(c, p, 58.0f + 34.0f * beat, hud::kRed, 7.0f, 1.0f - beat);
+            circle(c, p, 58.0f, hud::kGold, 6.0f);
+        }
+        if (m_big == Big::Ring)
+            closing(c, at(c, stage, m_giant + 4.6f * m_giantScale * m_giantForward), m_ring, 62.0f);
+    }
+
+    if (m_fuse >= 0.0f) { // a fuse that burns down
+        const float half = 190.0f * u, x = 0.5f * c.width - half, y = 36.0f * u, end = x + 2.0f * half * glm::clamp(m_fuse, 0.0f, 1.0f);
+        const ImU32 color = m_fuse < 0.3f ? hud::kRed : hud::kGold;
+        c.list->AddLine(ImVec2(x, y), ImVec2(x + 2.0f * half, y), hud::withAlpha(hud::kInk, 0.45f), 9.0f * u);
+        c.list->AddLine(ImVec2(x, y), ImVec2(end, y), hud::kInk, 17.0f * u);
+        c.list->AddLine(ImVec2(x, y), ImVec2(end, y), color, 9.0f * u);
+        c.list->AddCircleFilled(ImVec2(x - 6.0f * u, y), 18.0f * u, hud::kInk, 24);
+        c.list->AddCircleFilled(ImVec2(x - 11.0f * u, y - 5.0f * u), 4.5f * u, hud::kPaper, 12);
+        for (int i = 0; i < 6; ++i) {
+            const float a = 1.0472f * static_cast<float>(i) + 9.0f * m_human, r = (13.0f + 5.0f * std::sin(23.0f * m_human + static_cast<float>(3 * i))) * u;
+            c.list->AddLine(ImVec2(end, y), ImVec2(end + r * std::cos(a), y + r * std::sin(a)), hud::kInk, 7.0f * u);
+        }
+        for (int i = 0; i < 6; ++i) {
+            const float a = 1.0472f * static_cast<float>(i) + 9.0f * m_human, r = (13.0f + 5.0f * std::sin(23.0f * m_human + static_cast<float>(3 * i))) * u;
+            c.list->AddLine(ImVec2(end, y), ImVec2(end + r * std::cos(a), y + r * std::sin(a)), hud::kOrange, 3.5f * u);
+        }
+    }
+    if (m_hint) {
+        const float size = 27.0f * u, width = c.keyLineWidth(m_hint, size), y = c.height - 46.0f * u;
+        c.slab(0.5f * (c.width - width) - 26.0f * u, y - 25.0f * u, width + 52.0f * u, 50.0f * u, hud::kDark);
+        c.keyLine(0.5f * (c.width - width), y, size, hud::kPaper, m_hint, m_human);
+    }
+
+    // The hand: a stroke like a slash and a sight.
+    for (size_t i = 1; i < m_stroke.size(); ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(m_stroke.size());
+        c.list->AddLine(ImVec2(m_stroke[i - 1].x * u, m_stroke[i - 1].y * u), ImVec2(m_stroke[i].x * u, m_stroke[i].y * u), hud::kInk, (17.0f * t + 3.0f) * u);
+    }
+    for (size_t i = 1; i < m_stroke.size(); ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(m_stroke.size());
+        c.list->AddLine(ImVec2(m_stroke[i - 1].x * u, m_stroke[i - 1].y * u), ImVec2(m_stroke[i].x * u, m_stroke[i].y * u), hud::kPaper, 12.0f * t * u);
+    }
+    const ImVec2 p(m_pointer.x * u, m_pointer.y * u);
+    const float r = 17.0f - 5.0f * m_clickFlash - (m_held ? 3.0f : 0.0f);
+    circle(c, p, r, m_held ? hud::kGold : hud::kPaper, 4.0f);
+    for (int i = 0; i < 4; ++i) {
+        const ImVec2 d(i == 0 ? 1.0f : i == 1 ? -1.0f : 0.0f, i == 2 ? 1.0f : i == 3 ? -1.0f : 0.0f);
+        const ImVec2 a(p.x + (r - 3.0f) * u * d.x, p.y + (r - 3.0f) * u * d.y), b(p.x + (r + 11.0f) * u * d.x, p.y + (r + 11.0f) * u * d.y);
+        c.list->AddLine(a, b, hud::kInk, 8.0f * u);
+        c.list->AddLine(a, b, m_held ? hud::kGold : hud::kPaper, 4.0f * u);
+    }
+    c.list->AddCircleFilled(p, 4.5f * u, hud::kInk, 12);
+    c.list->AddCircleFilled(p, 2.8f * u, hud::kRed, 12);
+}
+
+// ---------------------------------------------------------------- the good player
+
+Input Rockets::autoplay(const Stage& stage, const PassView& view)
+{
+    const float step = glm::clamp(m_human - m_handClock, 0.0f, 0.05f);
+    m_handClock = m_human;
+    m_handPause -= step;
+    const auto canvas = [&](const vec3& p) { return onCanvas(view, stage.at(p)); };
+    vec2 goal(640.0f, 380.0f);
+    bool hold = false, click = false;
+    float speed = 11.0f; // how eagerly the hand follows its goal
+    const auto tap = [&](const vec2& p, float pause) { // a click once the hand is there
+        goal = p;
+        if (glm::distance(m_hand, p) < 15.0f && m_handPause <= 0.0f && !m_handHeld) {
+            click = true;
+            m_handPause = pause;
+        }
+    };
+    const auto drag = [&](const vec2& from, const vec2& to) {
+        if (!m_handHeld) {
+            goal = from;
+            if (glm::distance(m_hand, from) < 18.0f && m_handPause <= 0.0f) {
+                hold = click = true;
+                m_handFrom = m_hand;
+                m_handPause = 0.25f;
+            }
+        } else {
+            goal = to;
+            hold = true;
+            speed = 9.0f;
+        }
+    };
+
+    if (m_round == 0) {
+        if (m_salvo == kHop ? m_hopHuman < 0.3f : m_phaseHuman < 0.42f)
+            goal = m_hand; // it has to see first
+        else if (m_phase == Phase::Window && m_next < static_cast<int>(m_spots.size()))
+            tap(canvas(spotAt(m_spots[static_cast<size_t>(m_next)])), 0.22f);
+    } else if (m_round == 1) {
+        const auto open = [](const Mini& m) { return !m.gone; };
+        const auto next = std::find_if(m_minis.begin(), m_minis.end(), open);
+        if (next != m_minis.end()) {
+            if (m_miniHuman > 0.55f) {
+                if (m_handHeld) {
+                    vec2 to = canvas(next->position);
+                    if (next + 1 != m_minis.end()) // a little ahead, which makes the stroke round
+                        to = glm::mix(to, canvas((next + 1)->position), 0.12f);
+                    goal = to;
+                    hold = true;
+                    speed = 15.0f;
+                } else {
+                    drag(canvas(next->position), canvas(next->position));
+                }
+            }
+        } else {
+            const Rocket* wanted = nullptr;
+            for (const Rocket& r : m_rockets) {
+                if (r.state != Rocket::State::Held || r.kind == Rocket::Kind::Passenger || r.kind == Rocket::Kind::Split || r.kind == Rocket::Kind::Captain)
+                    continue;
+                if (!wanted || r.ring > wanted->ring)
+                    wanted = &r;
+            }
+            if (wanted && wanted->kind == Rocket::Kind::Armoured) {
+                goal = canvas(wanted->position);
+                const float early = 0.1f * std::sin(12.0f * wanted->hold.x + 3.0f * static_cast<float>(m_act)); // nobody is exact
+                if (wanted->ring > kRingTime + early && glm::distance(m_hand, goal) < 40.0f)
+                    tap(m_hand, 0.3f);
+            } else if (wanted && (wanted->human > 0.5f || wanted->grabbed)) {
+                const vec2 from = canvas(wanted->position), way = canvas(wanted->goal) - from;
+                drag(from, m_handFrom + 190.0f * glm::normalize(way + vec2(0.01f)));
+            }
+        }
+    } else if (m_big == Big::Plates && m_bigAge > 0.5f && m_bigHuman > 0.9f) {
+        int i = m_plate;
+        for (int k = 0; k < 3 && i < 0; ++k) {
+            if (!m_plateGone[static_cast<size_t>(k)])
+                i = k;
+        }
+        if (i >= 0) {
+            if (m_handHeld && m_plate < 0 && m_handPause <= 0.0f)
+                hold = false; // it came off: lift the hand
+            else
+                drag(canvas(plateAt(i)), m_handFrom + 185.0f * kPlateWay[static_cast<size_t>(i)]);
+        }
+    } else if (m_big == Big::Points && m_bigHuman > 0.95f && m_point < 6) {
+        drag(canvas(pointAt(0)), canvas(pointAt(m_point)));
+        if (m_handHeld)
+            speed = 12.0f;
+    } else if (m_big == Big::Nose && m_bigHuman > 0.65f) {
+        const vec3 nose = m_giant + 3.8f * m_giantScale * m_giantForward;
+        goal = canvas(nose) + vec2(12.0f * std::sin(17.0f * m_human), 10.0f * std::cos(13.0f * m_human));
+        if (glm::distance(m_hand, goal) < 90.0f && m_handPause <= 0.0f && !m_handHeld) {
+            click = true;
+            m_handPause = 0.155f;
+        }
+    } else if (m_big == Big::Orbit) {
+        goal = canvas(m_giant);
+        if (glm::distance(m_hand, goal) < 60.0f && m_handPause <= 0.0f && m_bigAge > 0.8f) {
+            click = !m_handHeld;
+            m_handPause = 0.6f;
+        }
+    } else if (m_big == Big::Fireworks) {
+        const float a = 2.4f * static_cast<float>(m_own) + 0.4f;
+        if (m_bigAge > 1.1f && m_bigAge < 4.9f)
+            tap(vec2(640.0f + 330.0f * std::cos(a), 270.0f + 130.0f * std::sin(a)), 0.3f);
+    } else if (m_big == Big::Ring) {
+        goal = canvas(m_giant + 4.4f * m_giantScale * m_giantForward);
+        if (m_ring > kRingTime - 0.03f && m_ring < kRingTime + 0.2f && !m_handHeld)
+            click = true;
+    }
+
+    if (!click || hold) {
+        const vec2 way = goal - m_hand;
+        const float length = glm::length(way);
+        if (length > 0.01f)
+            m_hand += way * (std::min(length * (1.0f - std::exp(-speed * step)) + 140.0f * step, std::min(length, 2300.0f * step)) / length);
+    }
+    const float aspect = view.projection[1][1] / view.projection[0][0];
+    Input input;
+    input.pointer = m_hand;
+    input.aim = screenRay(m_hand, {720.0f * aspect, 720.0f}, view.view, view.projection);
+    input.pressed = click && !m_handHeld;
+    input.held = hold || click;
+    input.released = m_handHeld && !input.held;
+    m_handHeld = input.held;
+    return input;
+}
 
 } // namespace
 

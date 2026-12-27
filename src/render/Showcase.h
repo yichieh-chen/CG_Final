@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Ticker.h"
 #include "render/RenderTypes.h"
 
 #include <array>
@@ -29,7 +30,7 @@ public:
     void shatter() { m_shatterTime = 0.0f; } // breaks the creature and brings it back
     void mend() { m_shatterTime = -1.0f; settings.dissolve = 0.0f; } // at once
     bool shattering() const { return m_shatterTime >= 0.0f; }
-    void update(float dt, ParticleSystem& particles); // fixed step
+    void update(float dt, ParticleSystem& particles);
 
     // Adds what is visible; level is the subdivision when only one creature stands there.
     void append(RenderList& items, int level);
@@ -65,4 +66,5 @@ private:
     Mesh m_stand;
     float m_time = 0.0f;         // for the wings and the turning bonuses
     float m_shatterTime = -1.0f; // negative = not running
+    Ticker m_ticker;             // for the chips
 };

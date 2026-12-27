@@ -41,7 +41,7 @@ public:
 
     explicit Flock(std::uint32_t seed = 1);
 
-    void update(const World& world, float dt); // fixed step
+    void update(const World& world, float dt);
     // A shot or an explosion: birds within the radius fly off.
     void scare(const glm::vec3& where, float radius = 50.0f);
 

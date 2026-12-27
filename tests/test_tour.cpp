@@ -1,4 +1,5 @@
 // The guided tour without a window: its table, its cameras, its keys, and that it gives everything back.
+#include "app/FramePacer.h"
 #include "app/Tour.h"
 #include "app/TourCaption.h"
 #include "check.h"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -420,32 +422,60 @@ void testEscape()
     }
 }
 
-// The loop of the program: frames take any time, but the world and the tour move in fixed steps.
-std::vector<float> playInFrames(const std::vector<float>& frames, int steps)
+// What one sees, after every step.
+struct Moment {
+    int stop;
+    float seconds;
+    glm::vec3 eye;
+    float train; // its place on the track
+};
+
+// Some stops in the loop of the program, on a monitor with so many pictures in a second.
+std::vector<Moment> watch(double rate)
 {
-    Program p;
-    p.tour.start(2);
-    float left = 0.0f;
-    size_t frame = 0;
-    for (int done = 0; done < steps;) {
-        left += frames[frame++ % frames.size()];
-        for (; left >= kDt && done < steps; left -= kDt, ++done)
-            p.tour.update(kDt);
+    constexpr int kFirst = 7;
+    constexpr int kStops = 5;
+    Program p(tour::Cut::Short);
+    p.tour.start(kFirst);
+    FramePacer pacer;
+    std::vector<Moment> moments;
+    while (p.tour.stop() < kFirst + kStops) {
+        const FramePacer::Steps steps = pacer.next(1.0 / rate);
+        for (int i = 0; i < steps.count; ++i) {
+            p.tour.update(steps.dt);
+            moments.push_back({p.tour.stop(), p.tour.seconds(), p.eye(), p.world.train.position()});
+        }
         ImGui::NewFrame();
         p.tour.handleKeys();
         p.tour.draw(1280.0f, 720.0f);
         ImGui::EndFrame();
     }
-    return describe(p);
+    return moments;
 }
 
-void testFrameRate()
+// A faster monitor shows more pictures of the same tour, and a slow computer fewer.
+void testMonitors()
 {
-    constexpr int kSteps = 1500; // four stops
-    const std::vector<float> steady = playInFrames({kDt}, kSteps);
-    CHECK(playInFrames({1.0f / 144.0f}, kSteps) == steady);
-    CHECK(playInFrames({1.0f / 24.0f}, kSteps) == steady);
-    CHECK(playInFrames({0.05f, 0.003f, 0.021f, 0.2f}, kSteps) == steady);
+    const std::vector<Moment> steady = watch(60.0);
+    for (const double rate : {30.0, 75.0, 144.0}) {
+        const std::vector<Moment> moments = watch(rate);
+        const double steps = static_cast<double>(steady.size()) * std::max(rate / 60.0, 1.0);
+        CHECK(std::abs(static_cast<double>(moments.size()) / steps - 1.0) < 0.02);
+        size_t next = 1;
+        size_t compared = 0;
+        for (const Moment& m : moments) {
+            while (next + 1 < steady.size() && std::tie(steady[next].stop, steady[next].seconds) < std::tie(m.stop, m.seconds))
+                ++next;
+            const Moment& a = steady[next - 1];
+            const Moment& b = steady[next];
+            if (a.stop != m.stop || b.stop != m.stop || glm::distance(a.eye, b.eye) > 3.0f || std::abs(a.train - b.train) > 3.0f)
+                continue; // a cut
+            const float t = (m.seconds - a.seconds) / (b.seconds - a.seconds);
+            CHECK(glm::distance(m.eye, glm::mix(a.eye, b.eye, t)) < 0.3f && std::abs(m.train - glm::mix(a.train, b.train, t)) < 0.3f);
+            ++compared;
+        }
+        CHECK(static_cast<double>(compared) > 0.95 * static_cast<double>(moments.size()));
+    }
 }
 
 void press(Program& p, ImGuiKey key)
@@ -535,7 +565,7 @@ int main(int, char** argv)
         testTexts(brief.tour.stops());
     }
     testKeys();
-    testFrameRate();
+    testMonitors();
     testWhirlpool();
     testDrawnTrack();
     testEscape();

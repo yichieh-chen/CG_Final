@@ -18,7 +18,7 @@ void main()
     if (depth < vDepth - 3.0)
         discard;
     float r = length(vCorner);
-    float disc = smoothstep(1.0, 1.0 - fwidth(r) * 1.5, r);
+    float disc = 1.0 - smoothstep(1.0 - max(1.5 * fwidth(r), 1e-4), 1.0, r);
     float halo = halftone(gl_FragCoord.xy, 11.0, 0.55 * uLampPower * (1.0 - smoothstep(0.8, 2.5, r)));
     float cover = max(disc * uLampPower, halo);
     if (cover <= 0.0)

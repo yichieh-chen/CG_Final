@@ -120,11 +120,11 @@ vec3 cloudsOver(vec3 color, vec3 dir, vec3 sunDir)
     // Slope of the broad shape in the direction of the sun: 1 = this edge faces it.
     vec2 sunwards = vec2(sunDir.x * cos(at.x) - sunDir.z * sin(at.x), sunDir.y - dir.y * dot(dir, sunDir));
     float lit = clamp(9.0 * (cloudDensity(at, 2) - cloudDensity(at + 0.06 * sunwards, 2)), -1.0, 1.0);
-    float shade = smoothstep(0.1, -0.9, lit) * smoothstep(0.525, 0.56, density);
+    float shade = (1.0 - smoothstep(-0.9, 0.1, lit)) * smoothstep(0.525, 0.56, density);
     color = mix(color, 0.45 * cloud + vec3(0.02, 0.0, 0.05), 0.75 * halftone(gl_FragCoord.xy, 6.0, 0.6 * shade));
     color = mix(color, fringe, 0.8 * (body - skyStep(0.545 + 0.025 * lit, density)) * sunSide);
     float line = 1.0 - smoothstep(1.0, 2.0, (density - 0.52) / max(fwidth(density) * uPixelScale, 1e-6));
-    return mix(color, vec3(0.10, 0.012, 0.13), 0.7 * body * line * smoothstep(0.0, -0.4, lit) * smoothstep(0.05, 0.08, dir.y));
+    return mix(color, vec3(0.10, 0.012, 0.13), 0.7 * body * line * (1.0 - smoothstep(-0.4, 0.0, lit)) * smoothstep(0.05, 0.08, dir.y));
 }
 
 // The ceiling of the storm, seen in perspective: heavy layers in three flat tones that roll over each other,
@@ -136,7 +136,7 @@ vec4 stormClouds(vec3 dir, float sunSide)
     float middle = skyStep(0.42, thick);
     float heavy = skyStep(0.56, thick);
     vec3 color = mix(mix(vec3(0.150, 0.070, 0.235), vec3(0.080, 0.036, 0.150), middle), vec3(0.034, 0.014, 0.080), heavy);
-    float edge = min(smoothstep(0.05, 0.0, abs(thick - 0.42)) + smoothstep(0.05, 0.0, abs(thick - 0.56)), 1.0);
+    float edge = min(2.0 - smoothstep(0.0, 0.05, abs(thick - 0.42)) - smoothstep(0.0, 0.05, abs(thick - 0.56)), 1.0);
     color = mix(color, vec3(0.034, 0.014, 0.080), halftone(gl_FragCoord.xy, 6.0, 0.35 * edge));
     float rim = middle - skyStep(0.430, thick) + heavy - skyStep(0.570, thick);
     color = mix(color, vec3(0.300, 0.120, 0.330), 0.45 * rim);

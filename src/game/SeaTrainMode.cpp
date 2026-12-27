@@ -221,7 +221,7 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
         return;
     }
     m_hurtSoundIn -= dt;
-    ++m_step;
+    m_step += context.tick;
     m_aim = input.aim.direction;
     world.props.clear();
     world.dynamicMeshes.clear();
@@ -241,7 +241,8 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
     m_catch.age += dt;
     playEvents(context);
     updateHints(context.settings, input, dt);
-    emitTrails(context);
+    if (context.tick)
+        emitTrails(context);
     addProps(world);
 
     const float dash = m_rules.dashing() ? 1.0f : 0.0f;

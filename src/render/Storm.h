@@ -16,7 +16,7 @@ public:
     Storm(const Storm&) = delete;
     Storm& operator=(const Storm&) = delete;
 
-    void update(const FrameContext& frame); // fixed step
+    void update(const FrameContext& frame); // once in every step
     // Remembers which places the hills cover, so that no rain falls in tunnels. Draws only when they have changed.
     void updateShelter(const RenderList& items);
     // Between PostProcess::beginParticles() and finish(), before the particles. sceneDepth must not

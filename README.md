@@ -14,7 +14,7 @@
 
 1. 啟動程式，在標題畫面按 **T**。導覽會自動播放，依序展示每一個評分項目。
 2. 按 **Enter** 玩一局。
-3. 按 **Tab** 進入編輯模式。按 **K** 可以用滑鼠畫一條自己的軌道。
+3. 按 **Tab** 進入編輯模式（遊戲進行中要按兩次）。按 **K** 可以用滑鼠畫一條自己的軌道。
 
 文件：
 
@@ -34,7 +34,7 @@ cmake --build --preset vs2022-release
 build\vs2022\Release\SeaTrain.exe
 ```
 
-不想自己編譯時，可以從 GitHub Actions 的 `build` 執行結果下載 `SeaTrain-windows`，解壓縮後執行 `SeaTrain.exe`。
+不想自己編譯時，可以從 GitHub Actions 的 `build` 執行結果下載 `SeaTrain-windows`，解壓縮後執行 `SeaTrain.exe`。程式沒有數位簽章，如果 Windows 顯示警告視窗，請按「其他資訊」，再按「仍要執行」。
 
 也可以用 Visual Studio 開啟 `build/vs2022/SeaTrain.sln`，或直接用「開啟資料夾」。
 
@@ -55,7 +55,7 @@ cmake --build --preset release
 | `--play` | 直接開始遊戲 |
 | `--edit` | 直接進入編輯模式 |
 | `--screenshot out.png` | 模擬 2 秒，存成圖片後結束 |
-| `--benchmark` | 量測每項效能技巧和三種畫質，寫入 `benchmark.txt` |
+| `--benchmark` | 量測每項效能技巧和三種畫質，寫入 `benchmark.txt`；在 Windows 上也可以連按兩下 `benchmark.bat` |
 
 `SeaTrain --help` 會列出所有的參數，使用手冊有詳細的說明。
 
@@ -65,7 +65,7 @@ cmake --build --preset release
 ctest --test-dir build/release --output-on-failure
 ```
 
-Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 38 個測試，都不需要開啟視窗。
+Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 40 個測試，執行時都不會出現視窗。
 
 ## 製作影片
 
@@ -83,7 +83,7 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 ./build/release/SeaTrain --tour --cut short --record build/video --mp4 build/video.mp4
 ```
 
-**GitHub Actions**：不想在自己的電腦錄影時，可以在 PR 加上 `video` 標籤，或在 Actions 頁面手動執行 `video`。20 台電腦會各錄一段，再接成一支短版導覽。完成後從執行結果下載 `SeaTrain-video`，裡面有每秒 60 張的 `SeaTrain.mp4`（約 530 MB）和每秒 30 張的 `SeaTrain-small.mp4`（不到 100 MB）。
+**GitHub Actions**：不想在自己的電腦錄影時，可以在 PR 加上 `video` 標籤，或在 Actions 頁面手動執行 `video`。20 台電腦會各錄一段，再接成一支短版導覽。完成後從執行結果下載 `SeaTrain.mp4`（每秒 60 張，約 530 MB）或 `SeaTrain-small.mp4`（每秒 30 張，不到 100 MB）。
 
 影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 8 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
 

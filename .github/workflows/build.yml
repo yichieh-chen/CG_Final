@@ -22,6 +22,7 @@ jobs:
           name: SeaTrain-windows
           path: |
             build/vs2022/Release/SeaTrain.exe
+            build/vs2022/Release/benchmark.bat
             build/vs2022/Release/assets
       - run: .github/run_program.ps1
         shell: pwsh

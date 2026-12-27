@@ -100,7 +100,7 @@ float pixelStep(Footprint pixel, vec2 direction)
 float thinLine(float x, float halfWidth, float pixel)
 {
     float drawn = max(halfWidth, 0.5 * pixel);
-    return halfWidth / drawn * smoothstep(drawn + 0.5 * pixel, drawn - 0.5 * pixel, x);
+    return halfWidth / drawn * (1.0 - smoothstep(drawn - 0.5 * pixel, drawn + 0.5 * pixel, x));
 }
 
 // The swell without the waves that are too short for the pixels here: height, slopes and the second

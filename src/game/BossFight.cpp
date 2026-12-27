@@ -216,9 +216,9 @@ BossFight::StepResult BossFight::update(GameContext& context, const Terrain& ter
     moveTentacles(context, terrain, dt);
     if (m_logic.state() == State::Rising || m_logic.state() == State::Diving || m_logic.state() == State::Dying)
         emitUpheaval(context, dt);
-    if (m_logic.wave().running)
+    if (m_logic.wave().running && context.tick)
         emitWave(context);
-    if (m_logic.brakingTrain()) {
+    if (m_logic.brakingTrain() && context.tick) {
         const TrainCarPose engine = world.train.carPose(world.track, 0);
         for (const float side : {-2.5f, 2.5f})
             context.particles.sparks(transformed(engine.frontBogie, {side, 0.0f, 0.0f}), -glm::vec3(engine.body[2]), 1);
@@ -338,7 +338,7 @@ void BossFight::emitUpheaval(GameContext& context, float dt)
     if (!dying)
         return;
 
-    if (progress > 0.10f && progress < 0.85f) {
+    if (progress > 0.10f && progress < 0.85f && context.tick) {
         const glm::mat4 head = m_logic.headTransform();
         const glm::vec3 colors[] = {kSkin * 1.6f, kSkin * 2.5f, kFin, kBelly};
         for (int i = 0; i < 4; ++i) {

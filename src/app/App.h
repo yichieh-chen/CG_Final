@@ -2,8 +2,10 @@
 
 #include "app/AimPointer.h"
 #include "app/Camera.h"
+#include "app/KeyGuard.h"
 #include "app/Recorder.h"
 #include "core/Picking.h"
+#include "core/Ticker.h"
 #include "game/GameMode.h"
 #include "game/Settings.h"
 #include "render/PostProcess.h"
@@ -68,7 +70,7 @@ private:
     void initUi();
     void shutdown();
 
-    // What the player did since the last fixed step, which may be several frames ago.
+    // What the player did since the last step, which may be some pictures ago.
     struct PendingInput {
         bool pressed = false;
         bool released = false;
@@ -105,7 +107,7 @@ private:
     void lookAtShowcase();
     void lookAtDeviation(); // where evenly spaced samples cut a bend short the most
     void lookAt(const glm::vec3& target, float yaw, float pitch, float distance); // from the world view, beside the panel
-    void update(float dt); // called at a fixed 60 Hz
+    void update(float dt); // at most 1/60 s
     void simulate(float dt); // one step of the world
     void startTour(int stop);
     void endTour();
@@ -149,6 +151,7 @@ private:
     GLFWcursor* m_noCursor = nullptr; // a transparent picture
     bool m_captured = false;
     AimPointer m_crosshair;
+    std::unique_ptr<KeyGuard> m_keys; // while somebody plays
     bool m_focused = true;
     bool m_hadFocus = false;
     float m_uiScale = 1.0f;
@@ -184,4 +187,6 @@ private:
     int m_pointBelow = -1;    // what a second click on a stack of control points selects
     double m_cpuMilliseconds = 0.0;
     float m_steamTimer = 0.0f;
+    Ticker m_ticker; // for what is thrown all the time
+    bool m_tick = true;
 };

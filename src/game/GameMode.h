@@ -17,6 +17,7 @@ struct GameContext {
     PostSettings& post;
     Audio& audio;
     Settings& settings; // of the player
+    bool tick = true;   // this step completes a sixtieth of a second: what is thrown all the time is thrown only then
 };
 
 struct GameInput {
@@ -38,6 +39,6 @@ public:
 
     virtual void enter(GameContext& context) = 0;
     virtual void leave(GameContext& context) = 0;
-    virtual void update(GameContext& context, const GameInput& input, float dt) = 0; // fixed 60 Hz
+    virtual void update(GameContext& context, const GameInput& input, float dt) = 0; // at most 1/60 s
     virtual void drawHud(const GameContext& context, float width, float height) = 0; // Dear ImGui calls only
 };

@@ -21,7 +21,7 @@ public:
     void jumpTo(Mood mood);                 // at once
     Mood mood() const { return m_mood; }
 
-    void update(float dt); // fixed step
+    void update(float dt);
 
     float dusk() const { return m_dusk; }   // 0 = the golden evening, 1 = the last light; also during a storm
     float storm() const { return m_storm; } // 0..1

@@ -2,6 +2,7 @@
 
 #include "app/Audio.h"
 #include "app/Benchmark.h"
+#include "app/FramePacer.h"
 #include "app/Tour.h"
 #include "app/TourCaption.h"
 #include "app/WindowIcon.h"
@@ -52,9 +53,7 @@
 
 namespace {
 
-constexpr float kFixedDt = 1.0f / 60.0f;
-// After a stall, drop time instead of running a long burst of catch-up steps.
-constexpr double kMaxFrameTime = 0.1;
+constexpr float kFixedDt = Ticker::kTick; // of pictures and films, which are the same every time
 constexpr float kMinPointPixels = 9.0f; // radius of a control point in the world view, however far away
 constexpr float kTanHalfFov = 0.466f; // of the world view
 
@@ -265,6 +264,7 @@ void App::createWindow()
     m_noCursor = glfwCreateCursor(&nothing, 0, 0);
     setWindowIcon(m_window);
     if (m_options.interactive()) {
+        m_keys = std::make_unique<KeyGuard>(m_window);
         fitWindow();
         setFullscreen(m_settings.fullscreen);
     }
@@ -306,6 +306,7 @@ void App::shutdown()
         ImGui::DestroyContext();
         m_uiReady = false;
     }
+    m_keys.reset();
     if (m_window) {
         glfwDestroyWindow(m_window);
         m_window = nullptr;
@@ -321,9 +322,12 @@ void App::watchWindow()
 {
     if (!m_options.screenshotPath.empty())
         return;
+    const bool inFront = glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    if (m_keys)
+        m_keys->watch(inFront);
     // A window that never gets the focus, as without a window manager, cannot lose it either.
-    m_hadFocus = m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
-    const bool focused = !m_hadFocus || glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    m_hadFocus = m_hadFocus || inFront;
+    const bool focused = inFront || !m_hadFocus;
     if (m_focused && !focused && m_playing && !m_tour->running())
         m_scene->game.setPaused(true);
     m_focused = focused;
@@ -528,18 +532,16 @@ void App::run()
     }
 
     double previous = glfwGetTime();
-    double accumulator = 0.0;
+    FramePacer pacer;
     while (!glfwWindowShouldClose(m_window)) {
         glfwPollEvents();
         watchWindow();
         const double now = glfwGetTime();
-        accumulator += std::min(now - previous, kMaxFrameTime);
+        const FramePacer::Steps steps = pacer.next(now - previous);
         watchSpeed(now - previous);
         previous = now;
-        while (accumulator >= kFixedDt) {
-            update(kFixedDt);
-            accumulator -= kFixedDt;
-        }
+        for (int i = 0; i < steps.count; ++i)
+            update(steps.dt);
         render();
         m_cpuMilliseconds += 0.1 * (1000.0 * (glfwGetTime() - now) - m_cpuMilliseconds);
         glfwSwapBuffers(m_window);
@@ -752,7 +754,7 @@ void App::findQuality(double workMilliseconds, double seconds)
 GameContext App::gameContext()
 {
     Scene& s = *m_scene;
-    return {s.world, s.water, s.particles, m_post, s.audio, m_settings};
+    return {s.world, s.water, s.particles, m_post, s.audio, m_settings, m_tick};
 }
 
 void App::setPlaying(bool playing)
@@ -793,7 +795,10 @@ void App::handleKeys()
     // panel with it, and the field would then swallow all keys.
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
     const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
-    if (escape || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+    const bool tab = ImGui::IsKeyPressed(ImGuiKey_Tab, false);
+    if (tab && m_playing && !m_scene->game.usesPointer())
+        m_scene->game.setPaused(true); // Shift is near: a slip must not end the round, so its menu has to be left too
+    else if (escape || tab)
         setPlaying(!m_playing);
     else if (m_playing)
         handlePlayKeys();
@@ -1277,6 +1282,7 @@ void App::endTour()
 
 void App::simulate(float dt)
 {
+    m_tick = m_ticker.step(dt);
     if (m_playing && m_scene->game.wantsToQuit())
         glfwSetWindowShouldClose(m_window, GLFW_TRUE);
     if (m_playing && m_scene->game.wantsTour())

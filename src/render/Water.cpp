@@ -1,6 +1,7 @@
 #include "render/Water.h"
 
 #include "core/Frustum.h"
+#include "core/Ticker.h"
 #include "gfx/Mesh.h"
 #include "render/FocusArea.h"
 #include "render/GlStateScope.h"
@@ -171,6 +172,7 @@ struct Water::Impl {
     };
 
     WaterSim ripples;
+    Ticker ticker; // for the ripples
     Wall wall;
     HeightMapSequence heightMap;
     std::optional<IndexGrid> surfaceGrid; // these four as fit() makes them
@@ -362,16 +364,18 @@ void Water::calm()
 
 void Water::update(float dt)
 {
-    m_impl->ripples.step(dt, settings.rippleDamping);
-    if (!exact)
-        m_impl->ripples.forgetOldSteps();
     Impl::Wall& wall = m_impl->wall;
+    if (m_impl->ticker.step(dt)) { // their equation needs steps of one length
+        m_impl->ripples.step(Ticker::kTick, settings.rippleDamping);
+        if (!exact)
+            m_impl->ripples.forgetOldSteps();
+        // The damping acts on the speed, in which a wave has half its energy.
+        wall.hump *= std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f));
+    }
     if (wall.width == 0.0f)
         return;
     wall.age += dt;
     wall.crest += WaterSim::kWaveSpeed * dt * wall.direction;
-    // The damping acts on the speed, in which a wave has half its energy.
-    wall.hump *= std::sqrt(glm::clamp(settings.rippleDamping, 0.0f, 1.0f));
     if (wall.hump < 0.1f && wall.age > wall.breaks + kWallFoamFade)
         wall = Impl::Wall();
 }
@@ -391,7 +395,7 @@ void Water::prepare(const FrameContext& frame, const DrawSceneFn& drawScene)
     Impl& impl = *m_impl;
     impl.triangles = impl.drawCalls = 0;
     impl.fit(frame.budget);
-    impl.ripples.updateSurface();
+    impl.ripples.updateSurface(impl.ticker.part());
     impl.heightMap.update(frame.time);
     impl.renderCaustics(settings, frame);
     if (frame.width <= 0 || frame.height <= 0)

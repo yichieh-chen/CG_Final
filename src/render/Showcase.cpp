@@ -79,6 +79,7 @@ float Showcase::halfWidth() const
 void Showcase::update(float dt, ParticleSystem& particles)
 {
     m_time += dt;
+    const bool tick = m_ticker.step(dt);
     if (m_shatterTime < 0.0f)
         return;
     m_shatterTime += dt;
@@ -89,7 +90,7 @@ void Showcase::update(float dt, ParticleSystem& particles)
         return;
     }
     settings.dissolve = back > 0.0f ? 1.0f - back : std::min(m_shatterTime / kBreakTime, 1.0f);
-    if (!settings.visible || m_shatterTime > 0.85f * kBreakTime)
+    if (!settings.visible || m_shatterTime > 0.85f * kBreakTime || !tick)
         return;
     const std::vector<Exhibit> row = exhibits(0);
     const int chips = std::max(9 / static_cast<int>(row.size()), 4);

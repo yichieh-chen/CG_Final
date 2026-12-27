@@ -125,7 +125,7 @@ void WaterSim::run(const Step& step)
     }
 }
 
-void WaterSim::updateSurface()
+void WaterSim::updateSurface(float part)
 {
     catchUp();
     const GlStateScope restore;
@@ -136,6 +136,7 @@ void WaterSim::updateSurface()
     m_surfaceShader.use();
     m_surfaceShader.set("uState", 0);
     m_surfaceShader.set("uTexelSize", kTexelSize);
+    m_surfaceShader.set("uPart", part);
     state().bind(0);
     drawFullscreenTriangle();
     m_surface.color().bind(0);

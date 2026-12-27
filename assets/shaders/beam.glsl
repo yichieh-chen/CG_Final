@@ -59,8 +59,8 @@ float beamLight(vec3 point, vec3 normal)
         float s = dot(way, axis);
         vec3 off = way - s * axis;
         float radius = 1.0 + BEAM_SPREAD * s;
-        float cone = smoothstep(0.2, -0.2, length(off) - radius);
-        float curtain = smoothstep(0.2, -0.2, length(off.xz) - radius) * step(off.y, 0.0);
+        float cone = 1.0 - smoothstep(-0.2, 0.2, length(off) - radius);
+        float curtain = (1.0 - smoothstep(-0.2, 0.2, length(off.xz) - radius)) * step(off.y, 0.0);
         float left = clamp(1.0 - s / BEAM_LENGTH, 0.0, 1.0);
         float facing = smoothstep(0.0, 0.05, -dot(normal, way) / max(length(way), 1e-3));
         light += max(cone, 0.45 * curtain) * ceil(4.0 * left) / 4.0 * facing;

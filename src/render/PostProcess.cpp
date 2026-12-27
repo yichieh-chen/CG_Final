@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace {
 constexpr int kBloomDivisor = 4;
@@ -18,7 +19,8 @@ glm::vec4 depthToViewConstants(const glm::mat4& projection)
 PostProcess::PostProcess()
     : m_outlineShader("fullscreen.vert", "post_outline.frag"), m_brightShader("fullscreen.vert", "post_bright.frag"),
       m_blurShader("fullscreen.vert", "post_blur.frag"), m_finalShader("fullscreen.vert", "post_final.frag"),
-      m_fxaaShader("fullscreen.vert", "post_fxaa.frag"), m_enlargeShader("fullscreen.vert", "post_enlarge.frag")
+      m_fxaaShader("fullscreen.vert", "post_fxaa.frag"), m_enlargeShader("fullscreen.vert", "post_enlarge.frag"),
+      m_pageShader("fullscreen.vert", "post_page.frag")
 {
     glGenFramebuffers(1, &m_colorOnly);
 }
@@ -60,6 +62,8 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     m_particlesBegun = true;
     glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
     glViewport(0, 0, m_scene.width(), m_scene.height());
+    if (settings.look.paper > 0.0f || settings.look.page > 0.0f)
+        drawPage(frame, settings.look);
     if (!settings.outline)
         return;
     glDisable(GL_DEPTH_TEST);
@@ -80,6 +84,42 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     m_scene.color(1).bind(1);
     drawFullscreenTriangle();
     glDisable(GL_BLEND);
+}
+
+void PostProcess::drawPage(const FrameContext& frame, const PageLook& look)
+{
+    constexpr size_t kMostSpots = 48;
+    if (m_colored.width() != m_scene.width() || m_colored.height() != m_scene.height())
+        m_colored = Framebuffer(m_scene.width(), m_scene.height(), {GL_R11F_G11F_B10F}, 0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    m_colored.bind();
+    m_enlargeShader.use(); // copies it
+    m_enlargeShader.set("uPicture", 0);
+    m_enlargeShader.set("uDither", 0);
+    m_scene.color(0).bind(0);
+    drawFullscreenTriangle();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
+    glViewport(0, 0, m_scene.width(), m_scene.height());
+    const Shader& s = m_pageShader;
+    s.use();
+    s.set("uScene", 0);
+    s.set("uDepth", 1);
+    s.set("uToWorld", glm::inverse(frame.camera.projection * frame.camera.view));
+    s.set("uEye", frame.camera.eye);
+    s.set("uPaper", look.paper);
+    s.set("uPage", look.page);
+    s.set("uSkyInk", look.skyInk);
+    const size_t count = std::min(look.spots.size(), kMostSpots);
+    s.set("uSpotCount", static_cast<int>(count));
+    for (size_t i = 0; i < count; ++i)
+        s.set(("uSpots[" + std::to_string(i) + "]").c_str(), look.spots[i]);
+    s.set("uDotScale", frame.pixelScale());
+    s.set("uPageTime", frame.time);
+    m_colored.color().bind(0);
+    m_scene.depth().bind(1);
+    drawFullscreenTriangle();
 }
 
 void PostProcess::drawBloom(const PostSettings& settings)
@@ -132,6 +172,11 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     s.set("uDash", settings.dash ? glm::clamp(settings.dashStrength, 0.0f, 1.0f) : 0.0f);
     s.set("uTime", frame.time);
     s.set("uAspect", static_cast<float>(m_scene.width()) / static_cast<float>(m_scene.height()));
+    s.set("uDark", settings.look.dark);
+    s.set("uLight", glm::vec3(settings.look.light, settings.look.lightRadius));
+    s.set("uImpact", settings.look.impact);
+    s.set("uFlash", settings.look.flash);
+    s.set("uDotScale", frame.pixelScale());
     m_scene.color(0).bind(0);
     m_bloom[0].color().bind(1);
     drawFullscreenTriangle();

@@ -30,6 +30,12 @@ struct GameInput {
     bool brake = false;
     bool dash = false;
     bool mouseOverUi = false;
+    // For the rides of the park
+    glm::vec2 pointer{0.0f};     // 720 is the height of the picture, (0, 0) its top left corner
+    bool action = false;         // space bar, this step
+    bool actionHeld = false;
+    bool left = false;           // held
+    bool right = false;
 };
 
 // One set of rules. A new kind of play is a new class; track, water and rendering stay as they are.

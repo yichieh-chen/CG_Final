@@ -10,6 +10,7 @@
 #include "world/Weather.h"
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 struct IslandSite {
@@ -35,6 +36,8 @@ struct Prop {
     glm::vec4 tint{1.0f};
     float dissolve = 0.0f; // 0 = intact, 1 = gone
     bool emissive = false;
+    std::shared_ptr<const MeshData> mesh; // instead of the model; must not change while it is in use
+    bool creature = false; // with a mesh: gets a line of light along its edges after sunset
 };
 
 // Everything that exists in the scene, without any drawing.

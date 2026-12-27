@@ -599,8 +599,24 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     if (settings.boats)
         addBoats(world, settings);
 
+    constexpr int kForgetAfter = 600;
+    for (auto it = m_propMeshes.begin(); it != m_propMeshes.end();)
+        it = ++it->second.unused > kForgetAfter ? m_propMeshes.erase(it) : std::next(it);
     for (const Prop& prop : world.props) {
         glm::mat4 transform = prop.transform;
+        if (prop.mesh) {
+            PropMesh& own = m_propMeshes[prop.mesh.get()]; // the items may keep pointers: a map does not move its elements
+            if (!own.data) {
+                own.data = prop.mesh;
+                own.mesh = Mesh(*prop.mesh);
+            }
+            own.unused = 0;
+            RenderItem& item = add(own.mesh, transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
+            item.dissolve = prop.dissolve;
+            item.creature = prop.creature;
+            item.castShadow = !prop.emissive;
+            continue;
+        }
         if (settings.onlooker && prop.model == ModelId::Bullet) {
             const float size = glm::smoothstep(10.0f, 50.0f, glm::distance(settings.eye, glm::vec3(transform[3])));
             if (size < 0.01f)

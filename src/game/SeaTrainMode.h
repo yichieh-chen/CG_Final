@@ -8,6 +8,7 @@
 #include "game/SeaTrainHud.h"
 #include "game/SeaTrainRules.h"
 #include "game/SettingsPage.h"
+#include "park/ParkMode.h"
 
 #include <optional>
 #include <string>
@@ -29,22 +30,30 @@ public:
     void drawHud(const GameContext& context, float width, float height) override;
 
     // The camera with which the picture under the HUD is drawn.
-    void setView(const PassView& view) { m_view = view; }
-    PassView chaseView(float aspect) const { return m_camera.view(aspect); }
+    void setView(const PassView& view)
+    {
+        m_view = view;
+        m_park.setView(view);
+    }
+    PassView chaseView(float aspect) const { return m_inPark ? m_park.view(aspect) : m_camera.view(aspect); }
     PassView titleView(float aspect) const;
 
     const glm::vec3& aim() const { return m_aim; } // direction of the crosshair
 
     bool atTitle() const { return m_title; }
     bool settingsOpen() const { return m_settingsOpen; }
-    bool paused() const { return m_paused; }
+    bool paused() const { return m_inPark ? m_park.paused() : m_paused; }
+    // The campaign of the lost park, which has rules, camera and pages of its own.
+    void playPark(GameContext& context, std::optional<park::RideId> ride = std::nullopt); // ride: straight into that game
+    bool inPark() const { return m_inPark; }
+    float timeScale() const { return m_inPark ? m_park.timeScale() : 1.0f; } // of the world in the next step
     void setPaused(bool paused);
     bool goBack(); // one step towards the editor: the pause menu, the title; false when it is already there
     bool wantsToLeave() const { return m_wantsToLeave; }
     bool wantsToQuit() const { return m_wantsToQuit; }
     bool takeSettingsChange() { return std::exchange(m_settingsChanged, false); } // the player has changed them since the last call
     bool wantsTour() const { return m_wantsTour; }
-    bool usesPointer() const { return m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
+    bool usesPointer() const { return m_inPark || m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
 
     GameInput autoplay(); // input of the automatic player
     const BossFight& boss() const { return m_boss; }
@@ -58,6 +67,7 @@ private:
         Weather::Mood mood = Weather::Mood::Sunset;
     };
 
+    void restoreTrack(World& world);
     void showTitle(GameContext& context);
     void startRound(GameContext& context);
     void prepareTrain(World& world) const;
@@ -108,4 +118,7 @@ private:
     bool m_wantsToLeave = false;
     bool m_wantsToQuit = false;
     bool m_wantsTour = false;
+    ParkMode m_park;
+    bool m_inPark = false;
+    bool m_toPark = false;
 };

@@ -208,7 +208,10 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             setPlaying(true);
         if (options.start == StartScreen::Game) {
             GameContext context = gameContext();
-            m_scene->game.play(context, Difficulty::Normal);
+            if (options.park)
+                m_scene->game.playPark(context, options.ride);
+            else
+                m_scene->game.play(context, Difficulty::Normal);
         }
         Scene& s = *m_scene;
         m_tourStage = std::make_unique<TourStage>(*this);
@@ -796,7 +799,9 @@ void App::handleKeys()
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
     const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
     const bool tab = ImGui::IsKeyPressed(ImGuiKey_Tab, false);
-    if (tab && m_playing && !m_scene->game.usesPointer())
+    if (tab && m_playing && m_scene->game.inPark())
+        m_scene->game.goBack();
+    else if (tab && m_playing && !m_scene->game.usesPointer())
         m_scene->game.setPaused(true); // Shift is near: a slip must not end the round, so its menu has to be left too
     else if (escape || tab)
         setPlaying(!m_playing);
@@ -808,6 +813,11 @@ void App::handleKeys()
 
 void App::handlePlayKeys()
 {
+    if (m_scene->game.inPark()) { // where the rides have the keys
+        m_chaseView = true;
+        m_pending.action |= ImGui::IsKeyPressed(ImGuiKey_Space, false);
+        return;
+    }
     const auto view = [this](CameraMode mode) {
         m_chaseView = false;
         m_camera.mode = mode;
@@ -1153,6 +1163,11 @@ GameInput App::gameInput()
     input.grabReleased = std::exchange(m_pending.released, false);
     input.fire = ImGui::IsMouseDown(ImGuiMouseButton_Left);
     input.vertical = io.KeyCtrl;
+    input.pointer = pointer() * (720.0f / windowSize().y);
+    input.action = std::exchange(m_pending.action, false);
+    input.actionHeld = ImGui::IsKeyDown(ImGuiKey_Space);
+    input.left = ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_LeftArrow);
+    input.right = ImGui::IsKeyDown(ImGuiKey_D) || ImGui::IsKeyDown(ImGuiKey_RightArrow);
     input.accelerate = ImGui::IsKeyDown(ImGuiKey_W);
     input.brake = ImGui::IsKeyDown(ImGuiKey_S);
     input.dash = ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift);
@@ -1167,6 +1182,7 @@ WorldViewSettings App::editView(const PassView& camera, float height) const
     view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride && !m_scene->stickerTool.active();
     view.samplePoints = m_view.samplePoints && !m_playing;
     view.onlooker = m_playing && !m_chaseView;
+    view.boats = m_view.boats && !m_scene->game.inPark(); // they would sail through the rides
     return view;
 }
 
@@ -1333,18 +1349,19 @@ void App::updatePlayMode(float dt)
 {
     Scene& s = *m_scene;
     const bool running = !s.game.paused();
+    const float slowed = dt * s.game.timeScale(); // the world may run slower than the player
     if (running) {
-        s.world.time += dt;
-        s.world.train.update(s.world.track, dt);
+        s.world.time += slowed;
+        s.world.train.update(s.world.track, slowed);
     }
     GameContext context = gameContext();
     s.game.update(context, gameInput(), dt); // also while paused, for a restart
     if (running) {
-        s.world.flock.update(s.world, dt);
-        updateBoats(dt);
-        s.water.update(dt);
-        s.particles.update(dt);
-        emitSteam(dt);
+        s.world.flock.update(s.world, slowed);
+        updateBoats(slowed);
+        s.water.update(slowed);
+        s.particles.update(slowed);
+        emitSteam(slowed);
     }
 }
 
@@ -1489,7 +1506,7 @@ FrameContext App::frameContext() const
     if (m_view.boats)
         for (const Boat& boat : world.boats.boats())
             frame.wakes.emplace_back(boat.position - 0.45f * models::kBoatLength * glm::vec2(std::sin(boat.heading), std::cos(boat.heading)), boat.velocity);
-    frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle();
+    frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle() && !m_scene->game.inPark();
     frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;
 }

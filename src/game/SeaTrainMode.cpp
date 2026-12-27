@@ -46,7 +46,7 @@ SeaTrainHud::Callout bonusCallout(Bonuses::Kind kind)
 
 } // namespace
 
-SeaTrainMode::SeaTrainMode(const World& world, std::string scoreFile) : m_rules(world), m_best(std::move(scoreFile))
+SeaTrainMode::SeaTrainMode(const World& world, std::string scoreFile) : m_rules(world), m_best(std::move(scoreFile)), m_park(world)
 {
 }
 
@@ -56,6 +56,20 @@ void SeaTrainMode::enter(GameContext& context)
     m_saved = Saved{world.track.points(), world.track.revision(), world.track.curveType(), world.train, world.weather.mood()};
     m_wantsToLeave = m_wantsToQuit = m_wantsTour = false;
     showTitle(context);
+}
+
+void SeaTrainMode::playPark(GameContext& context, std::optional<park::RideId> ride)
+{
+    m_boss.stop(context);
+    m_title = m_paused = m_restart = m_toTitle = m_toPark = m_settingsOpen = false;
+    m_inPark = true;
+    context.particles.clear();
+    context.water.calm();
+    context.post.dashStrength = 0.0f;
+    if (ride)
+        m_park.enterRide(context, *ride);
+    else
+        m_park.enter(context);
 }
 
 void SeaTrainMode::play(GameContext& context, Difficulty difficulty)
@@ -96,6 +110,12 @@ void SeaTrainMode::prepareTrain(World& world) const
 void SeaTrainMode::showTitle(GameContext& context)
 {
     World& world = context.world;
+    if (std::exchange(m_inPark, false)) {
+        m_park.leave(context);
+        restoreTrack(world);
+        if (m_saved)
+            world.train = m_saved->train;
+    }
     m_boss.stop(context);
     prepareTrain(world);
     world.train.boost = 0.0f;
@@ -144,8 +164,19 @@ void SeaTrainMode::startRound(GameContext& context)
     addProps(world);
 }
 
+void SeaTrainMode::restoreTrack(World& world)
+{
+    if (!m_saved || world.track.revision() == m_saved->trackRevision)
+        return;
+    world.track.setCurveType(m_saved->curveType);
+    world.track.setPoints(m_saved->points);
+    m_saved->trackRevision = world.track.revision();
+}
+
 void SeaTrainMode::leave(GameContext& context)
 {
+    if (std::exchange(m_inPark, false))
+        m_park.leave(context);
     m_boss.stop(context);
     World& world = context.world;
     world.props.clear();
@@ -153,10 +184,7 @@ void SeaTrainMode::leave(GameContext& context)
     world.ink.clear();
     world.gapBegin = world.gapEnd = 0.0f;
     if (m_saved) {
-        if (world.track.revision() != m_saved->trackRevision) {
-            world.track.setCurveType(m_saved->curveType);
-            world.track.setPoints(m_saved->points);
-        }
+        restoreTrack(world);
         world.train = m_saved->train;
         world.weather.jumpTo(m_saved->mood);
         m_saved.reset();
@@ -170,12 +198,20 @@ void SeaTrainMode::leave(GameContext& context)
 
 void SeaTrainMode::setPaused(bool paused)
 {
+    if (m_inPark) {
+        m_park.setPaused(paused);
+        return;
+    }
     if (!m_settingsOpen) // which one leaves first
         m_paused = paused && !m_title && m_rules.act() != SeaTrainRules::Act::Results;
 }
 
 bool SeaTrainMode::goBack()
 {
+    if (m_inPark) {
+        m_park.goBack();
+        return true;
+    }
     if (m_settingsOpen) {
         m_settingsOpen = false;
         return true;
@@ -205,8 +241,14 @@ PassView SeaTrainMode::titleView(float aspect) const
 
 void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt)
 {
-    if (m_toTitle)
+    if (m_toTitle || (m_inPark && m_park.wantsTitle()))
         showTitle(context);
+    if (m_toPark)
+        playPark(context);
+    if (m_inPark) {
+        m_park.update(context, input, dt);
+        return;
+    }
     if (m_restart)
         startRound(context);
     if (m_paused)
@@ -646,6 +688,10 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
             m_settingsOpen = false;
         return;
     }
+    if (m_inPark) {
+        m_park.drawHud(context, width, height);
+        return;
+    }
     SeaTrainHud::State state(m_rules, m_view, m_popups);
     state.aimDirection = m_aim;
     if (m_boss.active()) {
@@ -675,6 +721,9 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
     case SeaTrainHud::Action::Restart:
         m_restart = true;
         break;
+    case SeaTrainHud::Action::Park:
+        m_toPark = true;
+        break;
     case SeaTrainHud::Action::Resume:
         m_paused = false;
         break;
@@ -701,6 +750,8 @@ void SeaTrainMode::drawHud(const GameContext& context, float width, float height
 
 GameInput SeaTrainMode::autoplay()
 {
+    if (m_inPark)
+        return m_park.autoplay();
     m_autoplayed = true;
     if (m_boss.active() && m_boss.trackBroken() && m_boss.hint())
         return mendTrack(*m_boss.hint());

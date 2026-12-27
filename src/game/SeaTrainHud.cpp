@@ -612,23 +612,25 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
         const char* label;
         Action action;
     };
-    constexpr Entry kEntries[] = {{"TOUR (T)", Action::Tour}, {"EDIT TRACK (Tab)", Action::Leave}, {"SETTINGS", Action::Settings}, {"QUIT", Action::Quit}};
+    constexpr Entry kEntries[] = {{"THE LOST PARK (P)", Action::Park}, {"TOUR (T)", Action::Tour}, {"EDIT TRACK (Tab)", Action::Leave}, {"SETTINGS", Action::Settings}, {"QUIT", Action::Quit}};
     float y = 436.0f * u;
     const float half = 235.0f * u;
     bool second = false;
     for (size_t i = 0; i < std::size(kEntries); ++i) {
         const bool whole = i == 0 && std::size(kEntries) % 2 == 1;
-        if (hudButton(kEntries[i].label, ImVec2(second ? left + half + 14.0f * u : left, y), ImVec2(whole ? 2.0f * half + 14.0f * u : half, 48.0f * u), 23.0f * u, kTeal))
+        if (hudButton(kEntries[i].label, ImVec2(second ? left + half + 14.0f * u : left, y), ImVec2(whole ? 2.0f * half + 14.0f * u : half, 42.0f * u), (whole ? 27.0f : 23.0f) * u, whole ? kPink : kTeal))
             action = kEntries[i].action;
         if (whole || second)
-            y += 60.0f * u;
+            y += 50.0f * u;
         second = !whole && !second;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_T, false))
         action = Action::Tour;
+    if (ImGui::IsKeyPressed(ImGuiKey_P, false))
+        action = Action::Park;
 
     for (size_t i = 0; i < std::size(kControls); ++i)
-        c.keyLine(left + (i % 2 ? half + 14.0f * u : 0.0f), y + (24.0f + 44.0f * static_cast<float>(i / 2)) * u, 20.0f * u, kPaper, kControls[i]);
+        c.keyLine(left + (i % 2 ? half + 14.0f * u : 0.0f), y + (18.0f + 36.0f * static_cast<float>(i / 2)) * u, 18.0f * u, kPaper, kControls[i]);
     c.text(c.width - 18.0f * u, c.height - 32.0f * u, 18.0f * u, kPaper, state.titleNote.c_str(), Canvas::Align::Right);
     return action;
 }

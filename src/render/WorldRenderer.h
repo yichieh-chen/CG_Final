@@ -8,7 +8,9 @@
 #include "world/World.h"
 
 #include <array>
+#include <memory>
 #include <optional>
+#include <unordered_map>
 
 struct WorldViewSettings {
     bool controlPoints = true;
@@ -135,6 +137,12 @@ private:
     std::array<InstanceGroup, 4> m_boatParts; // hulls and sails of the boats, buoys and their lamps
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
+    struct PropMesh {
+        std::shared_ptr<const MeshData> data; // keeps its address from being used again
+        Mesh mesh;
+        int unused = 0;                       // pictures
+    };
+    std::unordered_map<const MeshData*, PropMesh> m_propMeshes;
     std::vector<Mesh> m_dynamic;
     MarchingCubes m_inkSurface;
     Mesh m_ink;

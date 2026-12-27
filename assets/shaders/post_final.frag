@@ -17,6 +17,11 @@ uniform int uDashStyle;
 uniform float uDash; // 0..1
 uniform float uTime;
 uniform float uAspect;
+uniform float uDark;     // 0..1: night, except for a round light
+uniform vec3 uLight;     // its middle in uv and its radius as a share of the height
+uniform float uImpact;   // 1 = a frame in black, paper and red
+uniform vec4 uFlash;     // colour and strength
+uniform float uDotScale; // pixels per 1/720 of the height
 
 vec3 radialBlur(vec2 fromCenter)
 {
@@ -78,6 +83,27 @@ vec3 linearToSrgb(vec3 c)
     return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
+// The edge of the light is made of dots, as everything in the shade.
+vec3 night(vec3 color)
+{
+    vec2 d = (vUv - uLight.xy) * vec2(uAspect, 1.0);
+    vec2 grid = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / (6.0 * uDotScale);
+    float dots = length(fract(grid) - 0.5);
+    float inside = 1.0 - smoothstep(0.82 * uLight.z, 1.18 * uLight.z, length(d));
+    float lit = uLight.z > 0.0 ? smoothstep(dots * 1.4 - 0.12, dots * 1.4 + 0.12, inside) : 0.0;
+    vec3 shade = color * vec3(0.10, 0.09, 0.20) + vec3(0.006, 0.004, 0.018);
+    return mix(color, mix(shade, color * vec3(1.35, 1.25, 1.0), lit), uDark);
+}
+
+vec3 impact(vec3 color)
+{
+    float light = dot(color, vec3(0.3, 0.55, 0.15));
+    vec3 frame = light > 0.16 ? vec3(0.96, 0.90, 0.78) : vec3(0.02, 0.01, 0.03);
+    if (color.r > 0.35 && color.r > 2.2 * max(color.g, color.b))
+        frame = vec3(0.86, 0.03, 0.06);
+    return mix(color, frame, uImpact);
+}
+
 void main()
 {
     vec2 fromCenter = vUv - 0.5;
@@ -96,5 +122,10 @@ void main()
         color = tonemap(color);
     if (uDash > 0.0 && uDashStyle == DASH_SPEED_LINES)
         color = mix(color, vec3(1.0), 0.9 * speedLines(fromCenter));
+    if (uDark > 0.0)
+        color = night(color);
+    if (uImpact > 0.0)
+        color = impact(color);
+    color = mix(color, uFlash.rgb, uFlash.a);
     oColor = vec4(dither(linearToSrgb(clamp(color, 0.0, 1.0))), 1.0);
 }

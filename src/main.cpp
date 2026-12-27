@@ -18,6 +18,8 @@ What to begin with
   --title                  the title page (this is the default)
   --edit                   the track editor
   --play                   a round on Normal
+  --park [RIDE]            the lost park, or at once one of its rides: rockets, ship, wheel, coaster,
+                           ghosts, circle, dragon
   --tour [STOP]            the guided tour, from this stop on
   --cut short|full         the tour in 160 seconds, for a video, or all of it (default)
 
@@ -131,6 +133,19 @@ int main(int argc, char** argv)
                 return usage();
         } else if (arg == "--play") {
             start = StartScreen::Game;
+        } else if (arg == "--park") {
+            start = StartScreen::Game;
+            options.park = true;
+            if (left >= 1 && argv[i + 1][0] != '-') {
+                const std::string ride = argv[++i];
+                constexpr const char* kNames[] = {"rockets", "ship", "wheel", "coaster", "ghosts", "circle", "dragon"};
+                for (int k = 0; k < park::kStops; ++k) {
+                    if (ride == kNames[k])
+                        options.ride = static_cast<park::RideId>(k);
+                }
+                if (!options.ride)
+                    return usage();
+            }
         } else if (arg == "--tour") {
             options.tour = 0;
             if (left >= 1 && argv[i + 1][0] != '-')

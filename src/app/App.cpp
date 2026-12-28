@@ -564,6 +564,7 @@ void App::record()
     Scene& s = *m_scene;
     const RecordOptions& options = *m_options.record;
     m_settings = Settings();
+    m_settings.style = m_options.style.value_or(m_settings.style);
     m_settings.dynamicResolution = false;
     applySettings();
     s.world.train.running = true;

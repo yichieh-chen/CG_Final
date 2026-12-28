@@ -14,6 +14,8 @@
 
 表格的「在哪裡看」先寫導覽的站名（大寫英文），再寫編輯模式的開關。按 Tab 就能進入編輯模式（遊戲進行中要按兩次）。最後一欄是本文件說明原理的章節。
 
+「失落的樂園」不在導覽裡。它的項目寫的是啟動參數，例如 `SeaTrain --park battle`；也可以在標題畫面按 P 進入，在地圖上選擇設施。
+
 ### 基本軌道系統（Basic Spline System）
 
 | 評分項目 | 我們做了什麼 | 在哪裡看 | 程式位置 | 說明 |
@@ -52,6 +54,8 @@
 | Really cool shaders 5 | 燈塔的體積光束 | FROM DUSK TO STORM；`Dusk`、`Lighthouse beams` | `beam.glsl`、`beam.frag` | 14 |
 | Really cool shaders 6 | 準星周圍的網點開口 | 在遊戲中把準星移到自己的車廂上 | `style.glsl`、`scene.frag` | 12 |
 | Really cool shaders 7 | 寫實的海、天空和材質（PBR） | `Style` 選 `Realistic` | `realistic.glsl`、`water.frag` | 12 |
+| Really cool shaders 8 | 沒有顏色的漫畫頁：紙、網點和墨色，顏色從一圈一圈的墨水中回來 | `--park`；讓火車出發，看火車經過的海面 | `post_page.frag`、`ParkMode::updateLook` | 27 |
+| Really cool shaders 9 | 只有一圈燈光的黑夜，以及只有黑、紙色和紅色的衝擊畫面 | `--park ghosts`；`--park battle` 的最後一擊 | `post_final.frag` | 27 |
 | Hack rendering and performance tricks 1 | Instancing | SAME PICTURE, LESS WORK；`Instancing` | `src/gfx/Mesh.cpp` | 24 |
 | Hack rendering 2 | 視錐剔除 | 同上；`Frustum culling` | `src/core/Frustum.cpp`、`SceneRenderer::draw` | 24 |
 | Hack rendering 3 | 靜態陰影快取 | 同上；`Cached static shadows` | `src/render/SceneRenderer.cpp` | 24 |
@@ -83,6 +87,7 @@
 | Other Modeling Methods 4 | 自適應取樣 | SWEPT ALONG THE CURVE；`Show rail samples`、`Compare with even spacing` | `Track::sampleAdaptive`、`src/render/SampleMarks.cpp` | 8 |
 | Other Modeling Methods 5 | 手繪線條的曲線擬合 | DRAW YOUR OWN TRACK；按 K | `src/world/CurveFit.cpp`、`src/world/SketchTrack.cpp` | 9 |
 | Other Modeling Methods 6 | 會避開軌道的支架 | 載入 `spiral.txt` | `src/world/TrackSupports.cpp` | 8 |
+| Other Modeling Methods 7 | 依照玩家選的設施規劃鐵路，經過每一站，並避開其他設施 | `--park`；在地圖上點選一到三個設施 | `src/park/Route.cpp` | 27 |
 
 ### 進階項目：動畫（Animation Techniques）
 
@@ -99,6 +104,8 @@
 | Technique 5 | 海龍的表情：眼睛、眼皮、眉毛和下巴 | 海龍戰；`Showcase` 的 `Boss head` | `src/game/BossFace.cpp` | 18 |
 | Technique 6 | 飛魚群：水下的路徑、跳躍和攻擊 | DEFEND THE TRAIN | `src/game/FlyingFish.cpp` | 18 |
 | Technique 7 | 隨風擺動的棕櫚樹和旗子 | FROM DUSK TO STORM；`Wind` | `wind.glsl` | 14 |
+| Technique 8 | 慢動作和瞬間停格，只影響遊戲世界，不影響鏡頭和介面 | `--park rockets`；第一回合依序點擊弱點 | `src/park/ParkMode.cpp`、`App::updatePlayMode` | 27 |
+| Technique 9 | 離開鐵軌飛行和翻轉的車廂 | `--park coaster` 的第三回合 LEAP OF FAITH! | `src/park/Coaster.cpp` | 27 |
 
 ### 進階項目：其他
 
@@ -112,11 +119,15 @@
 | Something cool 6 | 程式合成的音樂和音效，有混音和限制器 | 進行遊戲 | `src/core/Synth*.cpp`、`src/app/Mixer.cpp` | 22 |
 | Something cool 7 | 不會翻轉的座標框架，一鍵插入垂直迴圈 | 載入 `sea_loop.txt`；`Insert loop` | `Track::rebuildUps`、`Track::insertLoop` | 3、5 |
 | Something cool 8 | 用滑鼠替火車貼貼紙，也可以用自己的圖片 | 按 C；把 PNG 或 JPG 檔案拖進視窗 | `src/ui/StickerTool.cpp`、`src/render/StickerBook.cpp` | 13 |
+| Something cool 9 | 時間停住時，用滑鼠在海面畫圈，畫出的圈變成漩渦 | `--park circle` 的第一回合 ROUND UP | `src/park/InkCircle.cpp` | 27 |
+| Something cool 10 | 修好的設施在最後一戰幫忙攻擊和防守 | `--park battle`；量表滿了以後按空白鍵 | `src/park/Rescue.cpp`、`src/park/LastBattle.cpp` | 27 |
 | Artistic points 1 | 統一的色盤，三種天氣 | GUIDED TOUR、FROM DUSK TO STORM | `style.glsl`、`sky.glsl` | 12 |
 | Artistic points 2 | 漫畫的線條、網點和速度線 | DRAWN LIKE A COMIC | `post_outline.frag`、`style.glsl` | 12 |
 | Artistic points 3 | 自製的火車、海龍、海怪、飛魚和船 | GUIDED TOUR；`Showcase` | `src/core/Models*.cpp` | 16 |
 | Artistic points 4 | 漫畫風格的標題、介面和導覽字幕 | 標題畫面 | `src/ui/ComicStyle.cpp`、`src/game/HudCanvas.cpp` | |
-| Make it a game | 三幕、三種難度、海龍的三個階段、飛魚、道具、連擊、評等、提示和最高分 | DEFEND THE TRAIN；按 Enter 開始遊戲 | `src/game` | 19 |
+| Artistic points 5 | 約 32 秒的開場動畫，由遊戲引擎即時演出 | `--park intro`，或地圖上的 `STORY` | `src/park/Opening.cpp` | 27 |
+| Make it a game 1 | 三幕、三種難度、海龍的三個階段、飛魚、道具、連擊、評等、提示和最高分 | DEFEND THE TRAIN；按 Enter 開始遊戲 | `src/game` | 19 |
+| Make it a game 2 | 戰役「失落的樂園」：地圖、六個設施和海龍的城堡各有三個回合、設施之間的四種路程，以及最後一戰 | 標題畫面按 P；`--park` | `src/park` | 27 |
 
 ### 影片的時間表
 
@@ -156,6 +167,7 @@
 | `src/world` | 場景狀態：軌道、火車、支架、島嶼、天氣、船和海鷗。 |
 | `src/render` | 各個繪圖 pass、水面、天空、粒子、天氣效果和後處理。 |
 | `src/game` | 遊戲規則、海怪、飛魚、海龍、道具和遊戲介面。 |
+| `src/park` | 戰役「失落的樂園」：設施、鐵路的規劃、路程、開場動畫和最後一戰。 |
 | `src/ui`、`src/app` | 編輯面板、視窗、主迴圈、鏡頭、導覽、錄影和混音。 |
 
 `src/world` 不知道自己如何被繪製。`WorldRenderer` 每個 frame 把場景轉成一份繪圖清單（`RenderList`），陰影、反射、折射和主畫面都使用同一份清單。
@@ -1125,7 +1137,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 7. 更新高度圖和焦散，再繪製反射影像和折射影像。
 8. 把不透明的場景和天空畫進 HDR framebuffer。第一張貼圖儲存線性 HDR 顏色，第二張儲存世界座標的法線。
 9. 繪製水面。
-10. 用深度和法線繪製描邊。
+10. 在樂園裡，先把沒有顏色的地方換成漫畫紙（[第 27 節](#27-失落的樂園)）。接著用深度和法線繪製描邊。
 11. 繪製燈塔的光束、閃電和雨，再繪製粒子。描邊在粒子之前，所以煙會蓋住後方的線條。
 12. 計算 bloom，再執行衝刺效果、tone mapping 和 sRGB 轉換。
 13. 執行 FXAA，需要時放大到視窗的大小，最後加上 dithering。
@@ -1212,7 +1224,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。
 
-一共有 41 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
+一共有 53 個測試，執行時都不會出現視窗。`test_park_opening` 和 `test_park_battle` 需要 OpenGL，所以會建立一個隱藏的視窗；電腦沒有螢幕或 OpenGL 時，會略過需要它的部分。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
 
 | 範圍 | 測試 | 檢查的內容 |
 | --- | --- | --- |
@@ -1225,6 +1237,8 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 | 鏡頭 | `test_camera`、`test_chase_camera` | 鏡頭不低於地面，追蹤鏡頭能通過隧道。 |
 | 編輯器 | `test_picking`、`test_editor`、`test_stickers` | 選取、復原和重做、量測報表，以及貼紙的裁切、拖曳和存檔。 |
 | 遊戲 | `test_game`、`test_boss`、`test_boss_view`、`test_round`、`test_ink_bombs`、`test_bonus`、`test_rank`、`test_hints`、`test_pointer` | 規則、海龍的位置和攻擊、道具、評等、提示、滑鼠瞄準，以及用電腦玩家玩完整局。 |
+| 樂園的設施 | `test_park_Rockets`、`test_park_PirateShip`、`test_park_FerrisWheel`、`test_park_Coaster`、`test_park_GhostHouse`、`test_park_InkCircle`、`test_park_Dragon` | 電腦玩家能完成三個回合、不操作會失去愛心或分數很低、扣愛心時真的有東西碰到玩家，以及模型不互相穿過。 |
+| 樂園的其他部分 | `test_park_route`、`test_park_journey`、`test_park_solid`、`test_park_opening`、`test_park_battle` | 每一種設施組合的鐵路、路程的時間和墨水、碰撞方塊、開場動畫，以及最後一戰。 |
 | 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_keys`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、Windows 不攔截遊戲的按鍵、導覽的每一站，以及錄影的時間和分工。 |
 | 聲音 | `test_synth` | 合成的聲音不會破音，音量在限制之內。 |
 
@@ -1256,3 +1270,165 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 很短的軌道沒有空間打開漩渦，例如 `loop0.txt` 和 `reset.txt`。海龍會改用其他攻擊。
 - 在 `spiral.txt` 上，軌道的高度變化很大，海龍休息時，機槍大約只有一半的時間打得到牠張開的嘴。
 - 難度的數值由電腦玩家測試，不等於真人的感受。
+
+## 27. 失落的樂園
+
+程式位置：`src/park`。
+
+「失落的樂園」（THE LOST PARK）是另一個遊戲模式。海龍喝光了樂園的顏色，玩家開火車到各個設施，贏得遊戲，把顏色帶回來。流程由 `ParkMode` 管理：
+
+1. 地圖。選擇一到三個設施，程式規劃一條鐵路。
+2. 路程（`Journey`）。火車開到下一站，沿路收集墨水。墨水收滿時，下一個設施多一顆愛心。路程有四種：傾斜火車收集瓶子並跳過木桶、用滑鼠替灰色的燈籠上色、點擊海鷗、衝刺穿過圓環。去城堡的路上一定是最後一種。
+3. 設施。三個回合，愛心用完就失敗。
+4. 至少修好三個設施之後，可以挑戰海龍的城堡。
+5. 贏了城堡，海龍逃到鐵路上，進入最後一戰（`LastBattle`）。
+
+`--park` 直接打開地圖，`--park NAME` 直接進入一個項目。`NAME` 是 `rockets`、`ship`、`wheel`、`coaster`、`ghosts`、`circle`、`dragon`、`battle` 或 `intro`。
+
+### 設施的結構
+
+程式位置：`src/park/Attraction.h`。
+
+每個設施是一個繼承 `Attraction` 的類別，有自己的操作和三個回合：
+
+| 參數 | 設施 | 三個回合 |
+| --- | --- | --- |
+| `rockets` | ROCKET RANGE | CHAIN SALVO、WHAT'S INSIDE?、THE BIG ONE |
+| `ship` | PIRATE SHIP | HEAVE HO!、ALL HANDS ON DECK、SHIP AWAY! |
+| `wheel` | FERRIS WHEEL | RAINING PASSENGERS、WRONG COLOUR!、RUNAWAY WHEEL |
+| `coaster` | RUNAWAY COASTER | NO BRAKEMAN!、LOW BRIDGE!、LEAP OF FAITH! |
+| `ghosts` | GHOST HOUSE | LIGHTS OUT、DON'T BLINK、THE HOST |
+| `circle` | INK CIRCLE | ROUND UP、DRAW THE LINE、LIVING PICTURE |
+| `dragon` | THE DRAGON（海龍的城堡） | WAKE IT UP、IT DRINKS THE LIGHT、THE WHOLE PARK |
+
+- `ParkMode` 對每個回合呼叫 `begin()`，再每一步呼叫 `update()`，直到 `over()` 是 `true`。`quality()` 回傳 0 到 1 的表現，0.5 以上是兩顆星，0.8 以上是三顆星。
+- `addBuilding()` 畫建築物，參數 `restored` 從 0 的廢墟到 1 的完整設施。`addActors()` 畫回合裡的角色。`shot()` 決定鏡頭。
+- 設施透過 `Stage` 取得場景、亂數、難度和自己的位置。`Stage::pad` 是設施的座標系，所以設施的程式都用自己的座標，放在哪裡都可以。
+- 規則不直接播放特效，而是呼叫 `Fx`，例如 `slowMotion`、`shake`、`hurt` 和 `sound`。`Fx` 的函式預設是空的，所以測試不需要畫面和聲音。
+
+難度只改變數值。設施用 `stage.pick(easy, normal, hard)` 選出三個數值之一，例如反應的時間、同時出現的敵人數量。一般設施有 3 顆愛心，海龍的城堡有 5 顆；Easy 多一顆，連續輸兩次以後也多一顆。
+
+### 規劃鐵路
+
+程式位置：`src/park/Route.cpp`。測試：`tests/test_park_route.cpp`。
+
+設施的位置固定，但是鐵路依照玩家的選擇產生。火車要依序經過每一站，兩站之間最好是 800 單位（大約 25 秒），而且不能穿過任何設施。
+
+1. **兩站之間的走法。** 在間隔 95 單位的格點上，選出 0 到 2 個中途點（只選一個設施時是 2 或 3 個）。每一種走法的成本包含長度和目標的差距、急彎、太靠近設施，以及經過設施後方的畫面。每一對車站保留成本最低的 12 種（只選一個設施時是 36 種）。
+2. **組合。** 把各段的走法兩兩相接，再加上路線交叉、共用中途點，以及進站方向的成本。鐵路應該從設施旁邊經過，而不是朝著它開。
+3. **變成軌道。** 用平滑的封閉曲線通過這些點，再交給[第 9 節](#9-用滑鼠畫軌道)的 `sketch::trackAlong`，得到 B-spline 控制點、高度、傾斜和交叉的地方。
+4. **檢查。** 沿著完成的軌道每隔 3 單位取一點，找出每一站停車的位置，再計算真正的成本。最多試 18 種組合，成本低於 15 就停止，否則使用最好的一種。
+
+規劃在另一個執行緒進行（`std::async`），所以地圖不會停頓。玩家在規劃時改變選擇，程式會再規劃一次。
+
+測試檢查全部 157 種選擇（包含順序）。鐵路離每個停車點最多 14 單位，離每個設施的中心至少 26 單位，兩站之間是 726 到 948 單位，平均 810 單位。
+
+最後一戰使用另一條固定的路線，是通過樂園中間的一圈（`RoutePlanner::lastRide`）。
+
+### 沒有顏色的世界
+
+程式位置：`assets/shaders/post_page.frag`、`PostProcess::drawPage`、`ParkMode::updateLook`。
+
+樂園一開始是一張沒有上色的漫畫。這個效果是一個全螢幕的 pass，在描邊和粒子之前執行，所以墨線、煙和碎片保留原來的樣子。
+
+Shader 用深度把每個像素還原成世界座標 $P$。有顏色的地方是海面上的許多圓，每個圓有中心 $c_i$ 和半徑 $r_i$：
+
+$$
+d=\max_i\bigl(r_i-\lVert P_{xz}-c_i\rVert\bigr)+n(P_{xz})
+$$
+
+$n$ 是兩層雜訊，讓邊緣像暈開的墨水。$d>0$ 的地方保留顏色，$d$ 在 0 到 1.2 之間漸變，外側再加一圈深色的邊。天空沒有世界座標，所以改用視線的高度：修好的設施越多，顏色從地平線爬得越高。
+
+沒有顏色的地方依照亮度分成紙、網點和墨色。寫實畫風沒有描邊，所以改成老照片的色調。
+
+| 來源 | 圓的半徑 |
+| --- | --- |
+| 修好的設施 | 62，用約 1.8 秒張開 |
+| 正在玩、還沒修好的設施 | 40，海龍的城堡是 70 |
+| 火車經過的海面 | 24 到 44，墨水越多越大，每 30 單位留下一個 |
+| 路上經過的景物 | 景物的大小加 13 |
+
+Shader 一次最多接受 96 個圓。路程中只送出離鏡頭目標最近的，地圖上則從整條路徑中平均挑選。打敗海龍後，圓從海龍沉沒的位置擴大，整個世界恢復顏色。
+
+同一個 shader 的 `uPage` 可以讓整張畫面暫時變成漫畫頁，例如 INK CIRCLE 裡時間停住的時候。
+
+`post_final.frag` 另外有三種效果，四種畫風都能使用：
+
+- **黑夜。** 畫面變暗，只留下一圈燈光，光的邊緣由網點組成。GHOST HOUSE 的燈光跟著滑鼠。
+- **衝擊畫面。** 亮的地方變成紙色，暗的地方變成黑色，明顯的紅色保留。它只出現 0.05 到 0.22 秒。
+- **閃光。** 混合一個顏色，再淡出。
+
+### 時間
+
+程式位置：`ParkMode::LiveFx`、`App::updatePlayMode`。
+
+程式把時間分成玩家的時間和世界的時間。每一步的世界時間是 $\Delta t'=k\,\Delta t$。火車、海浪、粒子和設施使用 $\Delta t'$，鏡頭、介面、震動和提示使用 $\Delta t$。
+
+- **慢動作。** `slowMotion(scale, seconds)` 設定 $k$，範圍是 0.05 到 1。時間到了以後，$k$ 以每秒 3.5 的速度回到 1。
+- **停格。** `hitStop(seconds)` 讓 $k=0$，最多 0.2 秒，用來強調命中。停格時按下的按鍵會保留到下一步，不會遺失。
+
+INK CIRCLE 在玩家畫線時放慢世界，第一回合只剩 0.05 倍，幾乎停住。RUNAWAY COASTER 飛越缺口時，兩節車廂不使用軌道的座標框架，而是由程式直接指定姿勢（`Train::loose`）：位置是起跳點和落地點之間的 cubic Hermite 曲線，翻滾時繞著車身的中心轉動。
+
+### 碰撞
+
+程式位置：`src/park/Solid.cpp`。測試：`tests/test_park_solid.cpp`。
+
+`Solid` 是可以旋轉的方盒。兩個方盒用分離軸定理判斷：檢查兩邊各 3 個面的方向，以及邊和邊外積的 9 個方向，只要有一個方向能把兩者分開，就沒有碰到。方盒和球用球心到方盒的最短距離判斷。
+
+`trainSolids()` 替每節車廂產生一個方盒，會跟著車廂傾斜。路上的瓶子和木桶、RUNAWAY COASTER 的障礙物都用它判斷，所以傾斜車身真的可以躲開障礙。目標是只有畫面上真的碰到時才扣愛心。
+
+### 最後一戰
+
+程式位置：`src/park/LastBattle.cpp`、`src/park/Rescue.cpp`。
+
+最後一戰使用[第 19 節](#19-遊戲規則和鏡頭)海龍戰的規則（`SeaTrainRules`、`BossFight`），在樂園中間的鐵路上進行。設施的位置記在 `World::buildings`，所以海龍、炸彈和漩渦會避開它們，子彈也打不穿。
+
+`Rescue` 管理設施的幫忙。量表隨時間和命中增加，滿了以後按空白鍵，修好的設施依固定的順序輪流出場：
+
+| 設施 | 效果 |
+| --- | --- |
+| ROCKET RANGE、PIRATE SHIP | 5 枚火箭或 6 顆砲彈，每一發扣海龍 2 % 的血量，最後一發讓弱點打開 6 秒 |
+| FERRIS WHEEL | 三個車廂繞著火車，各擋下一顆炸彈，並修理火車 |
+| RUNAWAY COASTER | 10 秒內衝刺不消耗能量，斷掉的鐵軌自動接上 |
+| GHOST HOUSE、INK CIRCLE | 定住海龍 5.5 秒，嘴巴張開 |
+
+攻擊和定住海龍的幫忙會等海龍浮出海面才開始，另外兩種立刻開始。軌道斷掉時，世界變慢（Normal 是 0.77 倍），玩家有比較多時間拖曳控制點。
+
+| 項目 | Easy | Normal | Hard |
+| --- | ---: | ---: | ---: |
+| 海龍的血量 | 30 | 47 | 60 |
+| 時間限制（秒） | 260 | 220 | 197 |
+| 量表自己充滿的時間（秒） | 20 | 24 | 30 |
+| 打掉一顆墨汁炸彈的子彈數 | 1 | 3 | 4 |
+
+最後一擊使用停格、衝擊畫面和 0.12 倍的慢動作，接著修好的設施輪流向下沉的海龍開火。
+
+### 開場動畫
+
+程式位置：`src/park/Opening.cpp`。測試：`tests/test_park_opening.cpp`。
+
+開場動畫長 32 秒，有 12 個場景，全部用遊戲的模型和 shader 即時畫出來。程式每次執行時，第一次從標題畫面進入樂園會自動播放。按滑鼠左鍵、空白鍵或 Esc 可以略過，在地圖上按 `STORY` 可以重看。
+
+鏡頭的位置依照設施、島嶼和鐵路的位置計算。程式從想要的角度開始，往兩側尋找，直到視線不被島、其他設施或鐵軌擋住。海龍吸走顏色的畫面使用同一個 `post_page.frag`，只是圓往海龍的方向縮小。結束時，鏡頭直接升到地圖的位置。
+
+### 用電腦玩家測試
+
+程式位置：`tests/park_player.h`、`tests/park_clip.h`。
+
+每個設施有一個 `autoplay()`，從畫面看得到的資訊決定按鍵。`playRide()` 用它玩完三個回合，不需要視窗。測試也使用其他玩家：
+
+- **不操作的人。** 表現必須很差，但是每個回合仍然會結束。
+- **亂按的人。** 不能靠亂按得到好成績。
+- **像真人的玩家。** `personPlaying()` 把好玩家的輸入延後，讓滑鼠晃動，偶爾放開按鍵：
+
+| 玩家 | 延遲（秒） | 滑鼠的誤差 | 放開按鍵的時間 |
+| --- | ---: | ---: | ---: |
+| `kSkilled` | 0.05 | 4 | 2 % |
+| `kAverage` | 0.12 | 9 | 7 % |
+| `kBeginner` | 0.25 | 18 | 15 % |
+
+滑鼠誤差的單位是畫面高度的 1/720。`standing()` 讓同一種玩家玩很多場，算出平均失去的愛心，用來調整難度。
+
+`park_clip.h` 計算兩個網格互相插入多深。測試用它確認角色不會穿過建築物。扣愛心的那一刻，測試也會檢查畫面上真的有東西碰到玩家。
+
+`test_park_battle` 玩完城堡和最後一戰，也檢查輸掉、重試和中途離開。離開以後，軌道、火車和天氣要和進入之前相同。

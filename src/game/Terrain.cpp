@@ -66,7 +66,7 @@ bool Terrain::solid(const glm::vec3& p) const
         if (p.y < island.towerTop && glm::dot(d, d) < island.towerRadius * island.towerRadius)
             return true;
     }
-    return false;
+    return std::any_of(m_buildings.begin(), m_buildings.end(), [&p](const Building& b) { return p.y < b.height && glm::distance(glm::vec2(p.x, p.z), b.at) < b.radius; });
 }
 
 bool Terrain::clearLine(const glm::vec3& from, const glm::vec3& to) const

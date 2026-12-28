@@ -18,6 +18,8 @@ constexpr std::array<glm::vec2, kStops> kPads{{{118.0f, -68.0f}, {78.0f, 118.0f}
                                               {-178.0f, 118.0f}, {-22.0f, -206.0f}, {178.0f, -150.0f}}};
 constexpr std::array<glm::vec2, kStops> kFacing{{{-0.93f, 0.36f}, {-0.45f, -0.9f}, {0.5f, -0.87f}, {0.85f, 0.53f},
                                                {0.9f, -0.43f}, {0.12f, 0.99f}, {-0.8f, 0.6f}}};
+// So high that they hide what is behind them.
+constexpr std::array<float, kStops> kHeights{30.0f, 26.0f, 42.0f, 40.0f, 34.0f, 48.0f, 34.0f};
 constexpr glm::vec2 kStation{62.0f, 26.0f};
 
 glm::vec2 padAt(RideId id) { return kPads[static_cast<size_t>(id)]; }
@@ -52,6 +54,14 @@ glm::mat4 padOf(RideId id)
     return pad;
 }
 
+std::vector<Building> buildings()
+{
+    std::vector<Building> all;
+    for (size_t i = 0; i < kStops; ++i)
+        all.push_back({kPads[i], 28.0f, 13.0f, kHeights[i]});
+    return all;
+}
+
 glm::vec3 stopOf(RideId id)
 {
     const glm::vec2 p = padAt(id) + kStopDistance * facing(id);
@@ -66,6 +76,27 @@ RoutePlanner::RoutePlanner(const World& world)
         if (site.lighthouseHeight > 0.0f)
             m_map.towers.push_back({{site.position.x, site.position.z}, 9.0f + 0.2f * site.lighthouseHeight});
     }
+}
+
+Route RoutePlanner::through(const std::vector<glm::vec2>& places) const
+{
+    sketch::Map map = m_map;
+    for (const glm::vec2& pad : kPads)
+        map.towers.push_back({pad, 28.0f});
+    Route route;
+    route.points = sketch::trackAlong(loopThrough(places), map).points;
+    if (!route.points.empty()) {
+        Track track;
+        track.setCurveType(CurveType::BSpline);
+        track.setPoints(route.points);
+        route.length = track.length();
+    }
+    return route;
+}
+
+Route RoutePlanner::lastRide() const
+{
+    return through({{120.0f, -10.0f}, {60.0f, 75.0f}, {-30.0f, 85.0f}, {-55.0f, 0.0f}, {-60.0f, -60.0f}, {-17.0f, -155.0f}, {80.0f, -130.0f}, {75.0f, -50.0f}});
 }
 
 Route RoutePlanner::plan(const std::vector<RideId>& rides) const

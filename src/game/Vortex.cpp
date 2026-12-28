@@ -41,7 +41,8 @@ bool openWater(const World& world, const glm::vec2& p)
     return std::max(std::abs(p.x), std::abs(p.y)) < kArea &&
            std::none_of(world.sites.begin(), world.sites.end(), [&](const IslandSite& site) {
                return glm::distance(p, flat(site.position)) < 1.3f * site.params.radius + Vortex::kRadius;
-           });
+           }) &&
+           std::none_of(world.buildings.begin(), world.buildings.end(), [&p](const Building& b) { return glm::distance(p, b.at) < b.reach + Vortex::kRadius; });
 }
 
 // No hill in between, and the gun not in a tunnel.

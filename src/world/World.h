@@ -21,6 +21,14 @@ struct IslandSite {
     int rocks = 0;
 };
 
+// Something large that a game mode has put into the sea.
+struct Building {
+    glm::vec2 at{0.0f};
+    float reach = 28.0f;  // no creature, bomb or bonus comes closer to its middle
+    float radius = 0.0f;  // of what stops bullets and looks
+    float height = 0.0f;
+};
+
 // Meshes that gameplay may place without knowing about rendering.
 enum class ModelId {
     SeaMonster, FlyingFish, FlyingFishWing,
@@ -53,6 +61,8 @@ struct World {
     std::vector<IslandSite> sites;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;
+
+    std::vector<Building> buildings; // empty but in the last battle of the park
 
     // Rebuilt by the active game mode every step.
     std::vector<Prop> props;

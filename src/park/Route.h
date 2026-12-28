@@ -9,6 +9,7 @@
 namespace park {
 
 glm::mat4 padOf(RideId id);     // see Stage::pad
+std::vector<Building> buildings(); // all rides, for World::buildings
 glm::vec3 stopOf(RideId id);    // where the railway should pass, on the map
 
 struct Route {
@@ -26,6 +27,8 @@ class RoutePlanner {
 public:
     explicit RoutePlanner(const World& world);
     Route plan(const std::vector<RideId>& rides) const; // in this order as far as the sea allows it
+    Route lastRide() const; // of the battle with the dragon: a long loop through the middle of the park
+    Route through(const std::vector<glm::vec2>& places) const; // without stops
 
 private:
     sketch::Map m_map;

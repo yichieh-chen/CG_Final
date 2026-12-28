@@ -101,6 +101,11 @@ public:
 
     void start(World& world, std::uint32_t seed, Difficulty difficulty = Difficulty::Normal);
     void skipTo(Act act) { beginAct(act); } // right after start(), to show a later part
+    // Right after start(): only the boss, who stays for so long, and a train that can take that many times the damage.
+    void fightBoss(float seconds, float armour, float railRepair); // railRepair: health from a chest on the rails
+    void mend(float share) { m_health = std::min(m_health + share, 1.0f); } // of the train
+    void fillEnergy() { m_energy = 1.0f; }
+    float bossTime() const { return m_bossTime; } // until it gets away
     void step(World& world, const WaterSettings& water, const GameInput& input, const BossLink& boss, float dt);
 
     // Reported by the owner of the boss.
@@ -215,6 +220,9 @@ private:
     float m_roundTime = 0.0f;
     float m_endingIn = 0.0f; // counts down once the round is decided
     float m_health = 1.0f;
+    float m_armour = 1.0f;
+    float m_bossTime = 0.0f;
+    float m_railRepair = 0.0f;
     float m_energy = 1.0f;
     bool m_dashing = false;
     float m_reload = 0.0f;

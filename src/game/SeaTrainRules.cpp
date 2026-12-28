@@ -110,7 +110,10 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     m_events.clear();
     m_outcome = Outcome::Lost;
     m_roundTime = m_endingIn = 0.0f;
-    m_health = m_energy = 1.0f;
+    m_health = m_energy = m_armour = 1.0f;
+    m_bossTime = kBossActTime;
+    m_railRepair = kRailRepair;
+    m_terrain.build(world.buildings);
     m_dashing = false;
     m_reload = 0.0f;
     m_score = m_combo = m_shotsHit = m_shotsFree = m_treasuresTaken = m_monstersBeaten = m_fishShot = 0;
@@ -126,6 +129,15 @@ void SeaTrainRules::start(World& world, std::uint32_t seed, Difficulty difficult
     world.train.boost = 0.0f;
     updateCars(world);
     beginAct(Act::Treasure);
+}
+
+void SeaTrainRules::fightBoss(float seconds, float armour, float railRepair)
+{
+    m_events.clear(); // of the first act
+    m_bossTime = seconds;
+    m_armour = armour;
+    m_railRepair = railRepair;
+    beginAct(Act::Boss);
 }
 
 void SeaTrainRules::updateCars(const World& world)
@@ -445,7 +457,8 @@ std::optional<glm::vec3> SeaTrainRules::findSeaSpot(const World& world, float ne
         if (std::max(std::abs(flat.x), std::abs(flat.y)) > kSpawnLimit)
             continue;
 
-        bool open = world.boats.awayFromBuoys(flat, 14.0f);
+        bool open = world.boats.awayFromBuoys(flat, 14.0f) &&
+                    std::none_of(world.buildings.begin(), world.buildings.end(), [&flat](const Building& b) { return glm::distance(flat, b.at) < b.reach + 6.0f; });
         for (const glm::vec2& d : {glm::vec2(0.0f), glm::vec2(8.0f, 0.0f), glm::vec2(-8.0f, 0.0f), glm::vec2(0.0f, 8.0f), glm::vec2(0.0f, -8.0f)})
             open = open && m_terrain.height(flat.x + d.x, flat.y + d.y) < -4.0f;
         for (const Monster& other : m_monsters)
@@ -515,7 +528,7 @@ void SeaTrainRules::updateTreasures(const World& world, const WaterSettings& wat
         if (ending())
             return true;
         ++m_treasuresTaken;
-        m_health = std::min(m_health + kRailRepair, 1.0f);
+        m_health = std::min(m_health + m_railRepair, 1.0f);
         m_energy = std::min(m_energy + 0.3f, 1.0f);
         award(Event::Type::TreasureTaken, treasure.position, 50);
         return true;
@@ -795,7 +808,7 @@ void SeaTrainRules::updateAct(const World& world, const BossLink& boss, float dt
     case Act::Boss: {
         // Do not cut off a repair, but do not wait for it forever either.
         const bool gap = world.gapBegin != world.gapEnd;
-        if (!boss.dying && m_actTime > (gap ? 1.3f : 1.0f) * kBossActTime)
+        if (!boss.dying && m_actTime > (gap ? 1.3f : 1.0f) * m_bossTime)
             beginEnding(Outcome::Escaped, 1.5f);
         break;
     }
@@ -865,7 +878,7 @@ void SeaTrainRules::hurtTrain(Event::Type type, const glm::vec3& position, float
     if (ending())
         return;
     m_combo = 0;
-    m_health = std::max(m_health - damage / settings().trainHealth, 0.0f);
+    m_health = std::max(m_health - damage / (m_armour * settings().trainHealth), 0.0f);
 }
 
 std::vector<SeaTrainRules::Event> SeaTrainRules::takeEvents()

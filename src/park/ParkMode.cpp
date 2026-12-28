@@ -1,5 +1,7 @@
 #include "park/ParkMode.h"
 
+#include "park/Solid.h"
+
 #include "app/Audio.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -17,6 +19,8 @@ using namespace park;
 namespace {
 
 constexpr float kCardTime = 3.2f;
+constexpr float kHandOverTime = 6.5f;
+constexpr int kExtraAfter = 2; // defeats in a row, then there is a heart more
 constexpr float kStopSpeed = 6.0f;
 constexpr float kTravelSpeed = 44.0f;
 constexpr float kDashSpeed = 74.0f;
@@ -184,7 +188,7 @@ private:
     ParkMode& m_mode;
 };
 
-ParkMode::ParkMode(const World& world) : m_terrain(world.sites), m_planner(world), m_fx(std::make_unique<LiveFx>(*this))
+ParkMode::ParkMode(const World& world) : m_terrain(world.sites), m_planner(world), m_fx(std::make_unique<LiveFx>(*this)), m_battle(world), m_lastRoute(m_planner.lastRide())
 {
     const auto restored = [this](RideId id) { return m_stars[static_cast<size_t>(id)] > 0; };
     for (int i = 0; i < kStops; ++i)
@@ -203,7 +207,7 @@ void ParkMode::go(Phase phase)
     m_phase = phase;
     m_phaseTime = 0.0f;
     m_keptPressed = m_keptAction = m_keptReleased = false;
-    m_onwards = m_again = m_go = false;
+    m_onwards = m_again = m_go = m_toMap = false;
 }
 
 void ParkMode::enter(GameContext& context)
@@ -239,10 +243,24 @@ void ParkMode::enterRide(GameContext& context, RideId ride)
     m_shot = m_rides[static_cast<size_t>(ride)]->shot(stageOf(context, ride));
 }
 
+void ParkMode::enterBattle(GameContext& context)
+{
+    enter(context);
+    m_single = true;
+    for (size_t i = 0; i < kRides; ++i) {
+        m_stars[i] = 2;
+        m_restored[i] = 1.0f;
+    }
+    m_dragonStars = 2;
+    handOver(context);
+}
+
 void ParkMode::leave(GameContext& context)
 {
     m_fx->context = &context;
-    if (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost) {
+    if (m_battle.active())
+        m_battle.stop(context);
+    if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost)) {
         Stage stage = stageOf(context, m_ride);
         m_rides[static_cast<size_t>(m_ride)]->end(stage);
     }
@@ -258,7 +276,7 @@ void ParkMode::leave(GameContext& context)
     context.world.dynamicMeshes.clear();
     context.world.ink.clear();
     m_popups.clear();
-    m_paused = m_wantsTitle = false;
+    m_inBattle = m_paused = m_wantsTitle = false;
     go(Phase::Map);
 }
 
@@ -272,6 +290,14 @@ Stage ParkMode::stageOf(const GameContext& context, RideId ride)
 void ParkMode::showMap(GameContext& context)
 {
     World& world = context.world;
+    if (m_battle.active())
+        m_battle.stop(context);
+    if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card)) { // left in the middle
+        Stage stage = stageOf(context, m_ride);
+        m_rides[static_cast<size_t>(m_ride)]->end(stage);
+    }
+    m_inBattle = false;
+    world.train.boost = 0.0f;
     go(Phase::Map);
     m_chosen.clear();
     m_bottles.clear();
@@ -302,7 +328,10 @@ void ParkMode::choose(GameContext& context, RideId ride)
         m_chosen.push_back(ride);
     }
     context.audio.play(Sound::Pickup, 0.6f);
-    m_route = m_planner.plan(m_chosen);
+    if (dragonWaits() && !m_chosen.empty() && ride == RideId::Dragon)
+        m_route = m_lastRoute;
+    else
+        m_route = m_planner.plan(m_chosen);
     if (m_route.points.empty())
         return;
     World& world = context.world;
@@ -316,6 +345,10 @@ void ParkMode::depart(GameContext& context)
 {
     if (m_chosen.empty() || m_route.points.empty())
         return;
+    if (m_chosen.front() == RideId::Dragon && dragonWaits()) {
+        handOver(context);
+        return;
+    }
     ++m_trips;
     m_nextStop = 0;
     m_bottlesTaken = 0;
@@ -372,8 +405,11 @@ float ParkMode::travelled(const World& world) const
 void ParkMode::beginRide(GameContext& context, RideId ride)
 {
     m_ride = ride;
+    m_inBattle = false;
     m_round = 0;
-    m_hearts = ride == RideId::Dragon ? 5 : 3;
+    const bool easy = m_difficulty == Difficulty::Easy;
+    m_mostHearts = (ride == RideId::Dragon ? 5 : 3) + (easy ? 1 : 0) + (losses() >= kExtraAfter ? 1 : 0);
+    m_hearts = m_mostHearts;
     m_rideScore = 0;
     m_row = 0;
     m_popups.clear();
@@ -398,17 +434,77 @@ void ParkMode::finishRide(GameContext& context)
     Stage stage = stageOf(context, m_ride);
     const float quality = m_rides[i]->quality();
     m_rides[i]->end(stage);
-    m_stars[i] = std::max(m_stars[i], starsFor(quality));
+    losses() = 0;
+    if (m_ride != RideId::Dragon)
+        m_stars[i] = std::max(m_stars[i], starsFor(quality));
+    else
+        m_dragonStars = std::max(m_dragonStars, starsFor(quality));
     m_rideScore = 10 * static_cast<int>(std::lround(1000.0f * quality)); // every ride counts the same
     m_score += m_rideScore;
+    if (m_ride == RideId::Dragon) { // it has fled to the railway
+        handOver(context);
+        return;
+    }
     m_fx->flash(glm::vec3(1.0f, 0.93f, 0.75f), 0.5f);
     m_fx->shake(0.7f);
     m_fx->splash(glm::vec3(stage.pad[3]), 5.0f);
     context.audio.play(Sound::Win);
     context.audio.setMusic(Audio::Music::Calm);
-    go(m_ride == RideId::Dragon ? Phase::Finale : Phase::Restored);
-    if (m_ride == RideId::Dragon)
+    go(Phase::Restored);
+}
+
+void ParkMode::handOver(GameContext& context)
+{
+    m_ride = RideId::Dragon;
+    m_inBattle = m_dragonHurt = true;
+    m_popups.clear();
+    m_fx->clear();
+    m_battle.prepare(context, m_lastRoute);
+    m_terrain.follow(context.world.track);
+    context.audio.play(Sound::BossRoar);
+    go(Phase::HandOver);
+    m_shot = travelShot(context.world);
+    m_shot.cut = true;
+}
+
+void ParkMode::beginBattle(GameContext& context)
+{
+    LastBattle::Setup setup;
+    setup.difficulty = m_difficulty;
+    for (size_t i = 0; i < kRides; ++i)
+        setup.restored[i] = m_stars[i] > 0;
+    setup.help = losses() >= kExtraAfter;
+    setup.seed = ++m_battles;
+    m_popups.clear();
+    m_fx->clear();
+    m_battle.begin(context, setup);
+    context.audio.play(Sound::Whistle);
+    go(Phase::Battle);
+}
+
+void ParkMode::updateBattle(GameContext& context, const GameInput& input, float playerDt, float dt)
+{
+    const bool gun = m_battle.fromGun();
+    m_battle.update(context, *m_fx, input, playerDt, dt);
+    if (gun && !m_battle.fromGun())
+        m_shot.cut = true;
+    if (m_battle.state() == LastBattle::State::Lost) {
+        ++losses();
+        context.audio.play(Sound::Lose);
+        go(Phase::Lost);
+    } else if (m_battle.state() == LastBattle::State::Won) {
+        losses() = 0;
+        m_dragonHurt = false;
+        const size_t i = static_cast<size_t>(RideId::Dragon);
+        m_stars[i] = std::max(m_stars[i], std::max(m_dragonStars, starsFor(m_battle.quality())));
+        m_score += m_battle.rules().score();
+        m_fx->flash(glm::vec3(1.0f, 0.93f, 0.75f), 0.8f);
+        m_fx->shake(0.7f);
+        context.audio.play(Sound::Win);
+        context.audio.setMusic(Audio::Music::Calm);
         context.world.weather.goTo(Weather::Mood::Sunset);
+        go(Phase::Finale);
+    }
 }
 
 void ParkMode::nextStop(GameContext& context)
@@ -451,6 +547,10 @@ void ParkMode::addScore(int points, const glm::vec3& where)
 void ParkMode::update(GameContext& context, const GameInput& input, float dt)
 {
     m_fx->context = &context;
+    if (std::exchange(m_toMap, false)) {
+        m_paused = m_single = false;
+        showMap(context);
+    }
     if (m_paused)
         return;
     Input in;
@@ -471,9 +571,12 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
     m_phaseTime += dt;
     m_worldTime += slowed;
     World& world = context.world;
-    world.props.clear();
-    world.dynamicMeshes.clear();
-    world.ink.clear();
+    const bool stands = m_phase == Phase::Battle && m_scale <= 0.0f; // a hit stop: the dragon has put its own props there
+    if (!stands) {
+        world.props.clear();
+        world.dynamicMeshes.clear();
+        world.ink.clear();
+    }
     if (m_scale > 0.0f) // in a hit stop the picture stays as it is
         m_fx->beginStep();
     for (Popup& p : m_popups)
@@ -500,8 +603,30 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
             m_keptReleased = in.released;
         }
         break;
+    case Phase::HandOver:
+        if (m_phaseTime > (m_auto ? 3.5f : kHandOverTime) || (m_phaseTime > 1.0f && (in.pressed || in.action)))
+            beginBattle(context);
+        else
+            m_battle.update(context, *m_fx, input, dt, slowed);
+        break;
+    case Phase::Battle: {
+        GameInput now = input;
+        now.action = in.action;
+        now.firePressed = in.pressed;
+        now.grabReleased = in.released;
+        if (stands) {
+            m_keptPressed = in.pressed;
+            m_keptAction = in.action;
+            m_keptReleased = in.released;
+        } else {
+            updateBattle(context, now, dt, slowed);
+        }
+        break;
+    }
     case Phase::Restored:
     case Phase::Finale: {
+        if (m_battle.active())
+            m_battle.update(context, *m_fx, input, dt, slowed);
         const size_t i = static_cast<size_t>(m_ride);
         m_restored[i] = std::min(m_restored[i] + 0.55f * dt, 1.0f);
         const int before = static_cast<int>((m_phaseTime - dt) / 0.45f), now = static_cast<int>(m_phaseTime / 0.45f);
@@ -522,7 +647,15 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
         break;
     }
     case Phase::Lost:
-        if (m_again || (in.action && m_phaseTime > 0.8f) || (m_auto && m_phaseTime > 3.0f)) {
+        if (m_battle.active())
+            m_battle.update(context, *m_fx, input, dt, slowed);
+        if (m_inBattle && (m_again || (in.action && m_phaseTime > 0.8f) || (m_auto && m_phaseTime > 3.0f))) {
+            m_battle.prepare(context, m_lastRoute);
+            beginBattle(context);
+        } else if (m_inBattle && m_onwards) {
+            m_single = false;
+            showMap(context);
+        } else if (m_again || (in.action && m_phaseTime > 0.8f) || (m_auto && m_phaseTime > 3.0f)) {
             beginRide(context, m_ride);
         } else if (m_onwards) {
             nextStop(context);
@@ -530,7 +663,8 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
         break;
     }
 
-    addProps(world);
+    if (!stands)
+        addProps(world);
     updateCamera(dt, world);
     updateLook(context, dt);
     m_scale = m_fx->advance(dt);
@@ -584,13 +718,17 @@ void ParkMode::updateTravel(GameContext& context, const Input& input, float dt)
     m_lean += (0.42f * static_cast<float>(lane) - m_lean) * std::min(9.0f * dt, 1.0f);
     train.lean = -m_lean; // the x axis of a car points to the left of its driver
 
-    const int side = m_lean > 0.16f ? 1 : m_lean < -0.16f ? -1 : 0;
+    // What the cars touch in the picture; a bottle that they only just miss counts as well.
+    constexpr float kBottleReach = 2.3f, kRockReach = 1.4f;
+    const std::vector<Solid> cars = trainSolids(world);
     for (Bottle& b : m_bottles) {
-        if (b.gone || std::abs(b.place - gone) > 2.5f || b.lane != side)
+        if (b.gone || std::abs(b.place - gone) > 30.0f)
             continue;
-        b.gone = true;
         const Frame frame = world.track.frameAt(m_route.start + b.place);
         const glm::vec3 p = frame.position + 5.0f * frame.up + kLane * static_cast<float>(b.lane) * glm::normalize(glm::cross(frame.tangent, frame.up));
+        if (std::none_of(cars.begin(), cars.end(), [&](const Solid& car) { return touch(car, p, b.rock ? kRockReach : kBottleReach); }))
+            continue;
+        b.gone = true;
         if (b.rock) {
             m_fx->explosion(p, 1.2f);
             m_fx->shake(0.5f);
@@ -626,6 +764,7 @@ void ParkMode::updateRide(GameContext& context, const Input& input, float dt)
     ride.update(stage, input, dt);
     if (m_hearts <= 0) {
         ride.end(stage);
+        ++losses();
         context.audio.play(Sound::Lose);
         go(Phase::Lost);
         return;
@@ -645,9 +784,13 @@ void ParkMode::addProps(World& world)
         const RideId id = static_cast<RideId>(i);
         if (id == RideId::Dragon && !dragonOpen() && m_ride != id)
             continue;
+        if (id == RideId::Dragon && m_inBattle && m_phase != Phase::Finale)
+            continue; // the dragon is not at home
         const float t = m_restored[static_cast<size_t>(i)];
         m_rides[static_cast<size_t>(i)]->addBuilding(world, stageOf(context, id), t * t * (3.0f - 2.0f * t));
     }
+    if (m_battle.active())
+        m_battle.addProps(world, m_phaseTime);
     if (m_phase == Phase::Card || m_phase == Phase::Ride)
         m_rides[static_cast<size_t>(m_ride)]->addActors(world, stageOf(context, m_ride));
     if (m_phase != Phase::Travel)
@@ -701,11 +844,26 @@ void ParkMode::updateCamera(float dt, const World& world)
         wish.follow = 3.0f;
         break;
     case Phase::Travel:
+    case Phase::HandOver:
         wish = travelShot(world);
+        break;
+    case Phase::Battle:
+        if (m_battle.fromGun())
+            return; // see view()
+        wish = m_battle.endShot();
         break;
     case Phase::Card:
     case Phase::Ride:
     case Phase::Lost:
+        if (m_inBattle) { // the train that stands still
+            const glm::vec3 train = world.train.carPose(world.track, 1).center;
+            const glm::vec3 side = glm::normalize(glm::vec3(world.train.carPose(world.track, 1).body[2]));
+            wish.eye = train + glm::vec3(38.0f * side.x - 14.0f * side.z, 17.0f, 38.0f * side.z + 14.0f * side.x);
+            wish.eye.y = std::max(wish.eye.y, m_terrain.height(wish.eye.x, wish.eye.z) + 6.0f);
+            wish.target = train;
+            wish.follow = 3.0f;
+            break;
+        }
         wish = m_rides[static_cast<size_t>(m_ride)]->shot(stageOf(*m_fx->context, m_ride));
         if (m_phase == Phase::Card)
             wish.follow = 2.6f;
@@ -721,7 +879,15 @@ void ParkMode::updateCamera(float dt, const World& world)
         break;
     }
     case Phase::Finale: {
-        if (m_phaseTime < 5.0f) { // first what the dragon has given back
+        if (m_battle.active() && m_phaseTime < 4.5f) { // the colour spreads from where the dragon went down
+            const glm::vec3 from = m_battle.dragon();
+            const glm::vec3 out = glm::normalize(glm::vec3(m_shot.eye.x - from.x, 0.0f, m_shot.eye.z - from.z) + glm::vec3(1e-3f, 0.0f, 0.0f));
+            wish.eye = from + 150.0f * out + glm::vec3(0.0f, 105.0f, 0.0f);
+            wish.target = from - 30.0f * out;
+            wish.follow = 1.1f;
+            break;
+        }
+        if (!m_battle.active() && m_phaseTime < 5.0f) { // first what the dragon has given back
             const glm::mat4 pad = padOf(RideId::Dragon);
             wish.eye = glm::vec3(pad * glm::vec4(-46.0f + 5.0f * m_phaseTime, 20.0f, -52.0f, 1.0f));
             wish.target = glm::vec3(pad[3]) + glm::vec3(0.0f, 20.0f, 0.0f);
@@ -753,8 +919,18 @@ void ParkMode::updateLook(GameContext& context, float dt)
     const float all = static_cast<float>(restoredCount()) / static_cast<float>(kRides);
     const float won = m_restored[static_cast<size_t>(RideId::Dragon)];
     look.paper = 1.0f - won;
-    look.skyInk = std::max(0.62f * all, won) + (m_phase == Phase::Ride && m_ride == RideId::Dragon ? 0.0f : 0.0f);
+    look.skyInk = std::max(0.62f * all, won);
     look.spots.clear();
+    if (m_battle.active()) {
+        const glm::vec3 dragon = m_battle.dragon();
+        if (m_phase == Phase::Finale && m_phaseTime < 5.0f) {
+            look.paper = 1.0f - glm::smoothstep(3.2f, 4.6f, m_phaseTime);
+            look.skyInk = std::max(0.62f * all, 1.0f - look.paper);
+            look.spots.emplace_back(dragon.x, dragon.z, 58.0f + 26.0f * m_phaseTime * m_phaseTime);
+        } else if (m_phase == Phase::Battle) {
+            look.spots.emplace_back(dragon.x, dragon.z, 58.0f); // the player has to see both
+        }
+    }
     for (int i = 0; i < kStops; ++i) {
         const float t = m_restored[static_cast<size_t>(i)];
         if (t > 0.0f) {
@@ -763,8 +939,8 @@ void ParkMode::updateLook(GameContext& context, float dt)
         }
     }
     const glm::vec3 train = context.world.train.carPose(context.world.track, 0).center;
-    look.spots.emplace_back(train.x, train.z, kTrainInk);
-    if ((m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost) && m_restored[static_cast<size_t>(m_ride)] <= 0.0f) {
+    look.spots.emplace_back(train.x, train.z, m_phase == Phase::Battle ? 52.0f : kTrainInk);
+    if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost) && m_restored[static_cast<size_t>(m_ride)] <= 0.0f) {
         const glm::mat4 pad = padOf(m_ride); // the player has to see what is going on
         look.spots.emplace_back(pad[3].x, pad[3].z, m_ride == RideId::Dragon ? 70.0f : 40.0f);
     }
@@ -780,7 +956,7 @@ void ParkMode::updateLook(GameContext& context, float dt)
     look.impact = m_fx->impactFor > 0.0f ? 1.0f : 0.0f;
     look.flash = m_fx->flashNow;
     context.post.dashStrength += (m_fx->lines - context.post.dashStrength) * std::min(10.0f * dt, 1.0f);
-    if (!m_fx->stirred && context.water.whirlpool.strength > 0.0f)
+    if (!m_fx->stirred && !m_battle.fromGun() && context.water.whirlpool.strength > 0.0f)
         context.water.whirlpool.strength = std::max(context.water.whirlpool.strength - 1.2f * dt, 0.0f);
 }
 
@@ -789,6 +965,12 @@ PassView ParkMode::view(float aspect) const
     Shot shot = m_shot;
     const float t = m_phaseTime;
     const float amount = m_paused ? 0.0f : m_fx->trauma * m_fx->trauma;
+    if (m_phase == Phase::Battle && m_battle.fromGun()) {
+        PassView gun = m_battle.view(aspect);
+        const float turn = 0.022f * amount;
+        gun.view = glm::rotate(glm::rotate(glm::mat4(1.0f), turn * std::sin(43.0f * t), glm::vec3(0.0f, 0.0f, 1.0f)), turn * std::sin(57.0f * t), glm::vec3(1.0f, 0.0f, 0.0f)) * gun.view;
+        return gun;
+    }
     const float reach = 0.035f * glm::distance(shot.eye, shot.target);
     const glm::vec3 off(std::sin(61.0f * t) + std::sin(37.0f * t), std::sin(53.0f * t + 1.0f) + std::sin(29.0f * t), std::sin(47.0f * t + 2.0f));
     shot.eye += 0.6f * amount * reach * off;
@@ -800,6 +982,8 @@ PassView ParkMode::view(float aspect) const
 GameInput ParkMode::autoplay()
 {
     m_auto = true;
+    if (m_phase == Phase::Battle)
+        return m_battle.autoplay();
     GameInput input;
     if (m_phase != Phase::Ride)
         return input;

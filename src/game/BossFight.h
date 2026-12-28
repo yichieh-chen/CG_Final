@@ -16,7 +16,7 @@
 // scoring and the train's health itself from the values returned.
 class BossFight {
 public:
-    void start(GameContext& context, float health);
+    void start(GameContext& context, float health, bool exact = false); // see BossLogic::start()
     void stop(GameContext& context); // removes everything it added and restores the player's track
     void retreat() { m_logic.retreat(); }
     bool active() const { return m_logic.state() != BossLogic::State::Inactive; }
@@ -34,6 +34,10 @@ public:
 
     // Tests a bullet. Returns the points that it is worth, or 0 when it missed everything.
     int hit(GameContext& context, const glm::vec3& position, float radius, float damage);
+    // Help from outside: a hit by something larger than the gun, and what BossLogic offers.
+    void blast(GameContext& context, const glm::vec3& position, float damage);
+    BossLogic& rules() { return m_logic; }
+    float fullHealth() const { return m_logic.fullHealth(); }
     void addInk(std::vector<Metaball>& ink, float time) const;
     const std::vector<InkBombs::Bomb>& bombs() const { return m_logic.bombs().flying(); }
 

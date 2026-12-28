@@ -84,6 +84,15 @@ void ParkMode::drawHud(const GameContext& context, float width, float height)
     case Phase::Lost:
         drawLost(c);
         break;
+    case Phase::HandOver:
+        drawHandOver(c);
+        break;
+    case Phase::Battle:
+        m_battle.drawHud(c, m_view, width, height, m_paused);
+        drawPopups(c);
+        if (fromGun())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        break;
     case Phase::Finale:
         drawFinale(c);
         break;
@@ -144,6 +153,7 @@ void ParkMode::drawMap(const Canvas& c)
         const RideId id = static_cast<RideId>(i);
         const Attraction& ride = *m_rides[static_cast<size_t>(i)];
         const bool open = id != RideId::Dragon || dragonOpen();
+        const bool last = id == RideId::Dragon && dragonWaits();
         const hud::ScreenPoint at = c.project(glm::vec3(padOf(id)[3]) + glm::vec3(0.0f, 24.0f, 0.0f));
         const ImVec2 p(at.position.x, at.position.y - 20.0f * u);
         const auto chosen = std::find(m_chosen.begin(), m_chosen.end(), id);
@@ -163,9 +173,10 @@ void ParkMode::drawMap(const Canvas& c)
         } else {
             c.text(p.x, p.y - 20.0f * u, 40.0f * u, hud::kPaper, "!", Canvas::Align::Center);
         }
-        c.text(p.x, p.y + radius + 7.0f * u, 21.0f * u, open ? hud::kPaper : IM_COL32(170, 160, 180, 255), open ? ride.name() : "RESTORE 3 RIDES", Canvas::Align::Center);
+        const float below = id == RideId::Dragon ? p.y - radius - 54.0f * u : p.y + radius + 7.0f * u; // above it: another ride lies close below
+        c.text(p.x, below, 21.0f * u, open ? hud::kPaper : IM_COL32(170, 160, 180, 255), !open ? "RESTORE 3 RIDES" : last ? "THE LAST TRAIN" : ride.name(), Canvas::Align::Center);
         if (open)
-            c.text(p.x, p.y + radius + 29.0f * u, 16.0f * u, ride.color(), ride.verb(), Canvas::Align::Center);
+            c.text(p.x, below + 22.0f * u, 16.0f * u, ride.color(), last ? "finish the fight" : ride.verb(), Canvas::Align::Center);
         if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().WantCaptureMouse)
             m_clicked = id;
     }
@@ -176,12 +187,19 @@ void ParkMode::drawMap(const Canvas& c)
     std::snprintf(buffer, sizeof(buffer), "%d / 6 RIDES    %d POINTS", restoredCount(), m_score);
     c.text(c.width - 34.0f * u, 26.0f * u, 27.0f * u, hud::kPaper, buffer, Canvas::Align::Right);
     if (dragonOpen())
-        c.text(c.width - 34.0f * u, 60.0f * u, 21.0f * u, hud::kRed, "The dragon can be challenged!", Canvas::Align::Right);
+        c.text(c.width - 34.0f * u, 60.0f * u, 21.0f * u, hud::kRed, dragonWaits() ? "The dragon is wounded. Finish it!" : "The dragon can be challenged!", Canvas::Align::Right);
     const bool ready = !m_chosen.empty() && !m_route.points.empty();
     if (hud::hudButton(ready ? "ALL ABOARD! (Enter)" : "PICK A RIDE", ImVec2(0.5f * c.width - 190.0f * u, c.height - 84.0f * u), ImVec2(380.0f * u, 60.0f * u), 32.0f * u,
                        ready ? hud::kOrange : IM_COL32(150, 128, 160, 255)) ||
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
         m_go = ready;
+    constexpr const char* kLevels[] = {"EASY", "NORMAL", "HARD"};
+    c.text(c.width - 211.0f * u, c.height - 104.0f * u, 18.0f * u, hud::kPaper, "DIFFICULTY", Canvas::Align::Center);
+    for (int i = 0; i < 3; ++i) {
+        const bool chosen = m_difficulty == static_cast<Difficulty>(i);
+        if (hud::hudButton(kLevels[i], ImVec2(c.width - (388.0f - 120.0f * static_cast<float>(i)) * u, c.height - 76.0f * u), ImVec2(112.0f * u, 42.0f * u), 19.0f * u, chosen ? hud::kGold : IM_COL32(150, 128, 160, 255)))
+            m_difficulty = static_cast<Difficulty>(i);
+    }
     if (hud::hudButton("TITLE (Esc)", ImVec2(34.0f * u, c.height - 76.0f * u), ImVec2(170.0f * u, 46.0f * u), 22.0f * u, hud::kTeal))
         m_wantsTitle = true;
 }
@@ -203,8 +221,7 @@ void ParkMode::drawTravel(const Canvas& c) const
 void ParkMode::drawRideStatus(const Canvas& c) const
 {
     const float u = c.u;
-    const int most = m_ride == RideId::Dragon ? 5 : 3;
-    for (int i = 0; i < most; ++i)
+    for (int i = 0; i < m_mostHearts; ++i)
         heart(c, ImVec2((44.0f + 42.0f * static_cast<float>(i)) * u, 42.0f * u), 17.0f * u, i < m_hearts);
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%d", m_rideScore);
@@ -272,12 +289,47 @@ void ParkMode::drawRestored(const Canvas& c)
         m_again = true;
 }
 
+const char* ParkMode::advice() const
+{
+    if (m_inBattle) {
+        constexpr const char* kAdvice[] = {"[MOUSE] shoot into the open mouth: 5 times the damage", "[SPACE] call a ride as soon as its bar is full", "[SHIFT] dash out from under the ink bombs",
+                                           "[DRAG] pull the glowing point back before the train comes"};
+        return kAdvice[static_cast<size_t>(std::max(losses(), 0)) % 4];
+    }
+    if (m_phase == Phase::Travel)
+        return "[A] [D] lean for the ink   [SHIFT] dash";
+    return m_rides[static_cast<size_t>(m_ride)]->rounds()[static_cast<size_t>(std::min(m_round, 2))].how;
+}
+
+// The dragon has fled from its ride: what comes now.
+void ParkMode::drawHandOver(const Canvas& c) const
+{
+    const float u = c.u, t = m_phaseTime;
+    const float in = hud::easeOutBack(std::min(t / 0.4f, 1.0f));
+    const float x = (in - 1.0f) * c.width, y = 0.2f * c.height, h = 236.0f * u;
+    c.slab(x - 70.0f * u, y - 8.0f * u, c.width + 140.0f * u, h + 16.0f * u, hud::kInk);
+    c.slab(x - 70.0f * u, y, c.width + 140.0f * u, h, hud::kRed);
+    for (int row = 0; row < 6; ++row) {
+        for (int k = 0; k < 18; ++k)
+            c.list->AddCircleFilled(ImVec2(x + c.width - (12.0f + 24.0f * static_cast<float>(k) + (row % 2 ? 12.0f : 0.0f)) * u, y + (20.0f + 39.0f * static_cast<float>(row)) * u), (9.0f - 0.5f * static_cast<float>(k)) * u,
+                                    hud::withAlpha(hud::kInk, 0.28f), 14);
+    }
+    c.text(x + 0.5f * c.width, y + 14.0f * u, 27.0f * u, hud::kPaper, "The dragon is wounded and wants to tear up the railway!", Canvas::Align::Center);
+    if (t > 0.5f)
+        c.text(0.5f * c.width, y + 48.0f * u, 104.0f * hud::easeOutBack(std::min((t - 0.5f) / 0.3f, 1.0f)) * u, hud::kGold, "THE LAST TRAIN", Canvas::Align::Center);
+    const char* how = "[MOUSE] shoot its open mouth   [SHIFT] dash   [SPACE] call a ride";
+    c.keyLine(x + 0.5f * (c.width - c.keyLineWidth(how, 27.0f * u)), y + 194.0f * u, 27.0f * u, hud::kPaper, how, t);
+}
+
 void ParkMode::drawLost(const Canvas& c)
 {
     const float u = c.u;
     c.list->AddRectFilled(ImVec2(0, 0), ImVec2(c.width, c.height), IM_COL32(28, 12, 40, 120));
-    c.text(0.5f * c.width, 0.26f * c.height, 96.0f * hud::easeOutBack(std::min(m_phaseTime / 0.3f, 1.0f)) * u, hud::kRed, "OUT OF INK!", Canvas::Align::Center);
-    c.text(0.5f * c.width, 0.26f * c.height + 104.0f * u, 27.0f * u, hud::kPaper, "The ride stays grey. One more try?", Canvas::Align::Center);
+    c.text(0.5f * c.width, 0.26f * c.height, 96.0f * hud::easeOutBack(std::min(m_phaseTime / 0.3f, 1.0f)) * u, hud::kRed, !m_inBattle ? "OUT OF INK!" : m_battle.escaped() ? "IT GOT AWAY!" : "TRAIN LOST!", Canvas::Align::Center);
+    c.text(0.5f * c.width, 0.26f * c.height + 104.0f * u, 27.0f * u, hud::kPaper, m_inBattle ? "The dragon is still out there, and it is hurt." : "The ride stays grey. One more try?", Canvas::Align::Center);
+    c.keyLine(0.5f * (c.width - c.keyLineWidth(advice(), 26.0f * u)), 0.26f * c.height + 168.0f * u, 26.0f * u, hud::kGold, advice(), m_phaseTime);
+    if (losses() >= 2)
+        c.text(0.5f * c.width, 0.26f * c.height + 194.0f * u, 24.0f * u, hud::kPink, m_inBattle ? "The next train has thicker plates: a third more health." : "The next try comes with one extra heart.", Canvas::Align::Center);
     if (hud::hudButton("TRY AGAIN (Space)", ImVec2(0.5f * c.width - 180.0f * u, 0.58f * c.height), ImVec2(360.0f * u, 60.0f * u), 30.0f * u, hud::kOrange))
         m_again = true;
     if (hud::hudButton("LEAVE IT", ImVec2(0.5f * c.width - 110.0f * u, 0.58f * c.height + 78.0f * u), ImVec2(220.0f * u, 46.0f * u), 22.0f * u, hud::kTeal))
@@ -306,11 +358,14 @@ void ParkMode::drawPause(const Canvas& c)
     const float u = c.u;
     c.list->AddRectFilled(ImVec2(0, 0), ImVec2(c.width, c.height), IM_COL32(28, 12, 40, 150));
     c.text(0.5f * c.width, 0.2f * c.height, 96.0f * u, hud::kPaper, "PAUSED", Canvas::Align::Center);
+    c.keyLine(0.5f * (c.width - c.keyLineWidth(advice(), 26.0f * u)), 0.2f * c.height + 138.0f * u, 26.0f * u, hud::kPaper, advice(), m_phaseTime);
     const auto button = [&](const char* label, float y, ImU32 color) {
-        return hud::hudButton(label, ImVec2(0.5f * c.width - 150.0f * u, 0.44f * c.height + y * u), ImVec2(300.0f * u, 56.0f * u), 25.0f * u, color);
+        return hud::hudButton(label, ImVec2(0.5f * c.width - 150.0f * u, 0.5f * c.height + y * u), ImVec2(300.0f * u, 56.0f * u), 25.0f * u, color);
     };
     if (button("RESUME (Esc)", 0.0f, hud::kGold))
         m_paused = false;
-    if (button("TITLE", 72.0f, hud::kTeal))
+    if (button("TO THE MAP", 72.0f, hud::kOrange))
+        m_toMap = true;
+    if (button("TITLE", 144.0f, hud::kTeal))
         m_wantsTitle = true;
 }

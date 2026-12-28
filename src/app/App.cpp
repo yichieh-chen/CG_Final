@@ -210,7 +210,9 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             setPlaying(true);
         if (options.start == StartScreen::Game) {
             GameContext context = gameContext();
-            if (options.park)
+            if (options.lastBattle)
+                m_scene->game.playLastBattle(context);
+            else if (options.park)
                 m_scene->game.playPark(context, options.ride);
             else
                 m_scene->game.play(context, Difficulty::Normal);
@@ -1508,7 +1510,7 @@ FrameContext App::frameContext() const
     if (m_view.boats)
         for (const Boat& boat : world.boats.boats())
             frame.wakes.emplace_back(boat.position - 0.45f * models::kBoatLength * glm::vec2(std::sin(boat.heading), std::cos(boat.heading)), boat.velocity);
-    frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle() && !m_scene->game.inPark();
+    frame.fromGun = m_playing && m_chaseView && m_scene->game.fromGun();
     frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
     return frame;
 }

@@ -251,7 +251,7 @@ SeaTrainHud::Action SeaTrainHud::draw(const State& state, Difficulty& difficulty
     drawStatus(c, state);
     drawBonuses(c, state);
     if (state.paused)
-        return drawPause(c);
+        return state.park ? Action::None : drawPause(c);
     drawBanner(c, state);
     drawCallout(c, state);
     if (!state.rules.ending())
@@ -474,11 +474,13 @@ void SeaTrainHud::drawBonuses(const Canvas& c, const State& state) const
 void SeaTrainHud::drawBanner(const Canvas& c, const State& state) const
 {
     const SeaTrainRules& rules = state.rules;
+    const bool won = rules.outcome() == SeaTrainRules::Outcome::Won;
+    if (state.park && (won || !rules.ending()))
+        return;
     if (!rules.ending()) {
         drawActName(c, rules.act(), rules.actTime());
         return;
     }
-    const bool won = rules.outcome() == SeaTrainRules::Outcome::Won;
     const bool lost = rules.outcome() == SeaTrainRules::Outcome::Lost;
     const float u = c.u;
     const float slide = (easeOutBack(state.endingTime / 0.3f) - 1.0f) * c.width;

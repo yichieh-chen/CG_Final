@@ -3,6 +3,7 @@
 #include "game/GameMode.h"
 #include "game/Terrain.h"
 #include "park/Attraction.h"
+#include "park/LastBattle.h"
 #include "park/Route.h"
 
 #include <optional>
@@ -18,6 +19,7 @@ public:
 
     void enter(GameContext& context) override; // to the map
     void enterRide(GameContext& context, park::RideId ride); // straight into that game
+    void enterBattle(GameContext& context); // the last one, with all rides restored
     void leave(GameContext& context) override; // the caller gives back track, train and weather
     void update(GameContext& context, const GameInput& input, float dt) override; // dt of the player
     void drawHud(const GameContext& context, float width, float height) override;
@@ -28,12 +30,20 @@ public:
     bool paused() const { return m_paused; }
     void setPaused(bool paused) { m_paused = paused && m_phase != Phase::Map; }
     void goBack(); // Esc
+    bool atFinale() const { return m_phase == Phase::Finale; }
+    bool atLoss() const { return m_phase == Phase::Lost; }
+    bool atMap() const { return m_phase == Phase::Map; }
+    int starsOf(park::RideId ride) const { return m_stars[static_cast<size_t>(ride)]; }
+    const LastBattle& battle() const { return m_battle; }
     bool wantsTitle() const { return m_wantsTitle; }
     void setDifficulty(Difficulty difficulty) { m_difficulty = difficulty; } // of the rides that begin from now on
+    Difficulty difficulty() const { return m_difficulty; } // the player may have changed it on the map
+    bool fromGun() const { return m_phase == Phase::Battle && !m_paused && m_battle.fromGun(); } // the pointer is a crosshair
+    const glm::vec3& aim() const { return m_battle.aim(); }
     GameInput autoplay();
 
 private:
-    enum class Phase { Map, Travel, Card, Ride, Restored, Lost, Finale };
+    enum class Phase { Map, Travel, Card, Ride, Restored, Lost, HandOver, Battle, Finale };
     class LiveFx;
     struct Popup {
         glm::vec3 where{0.0f};
@@ -59,6 +69,13 @@ private:
     void beginRound(GameContext& context);
     void finishRide(GameContext& context);
     void nextStop(GameContext& context);
+    void handOver(GameContext& context); // from the ride of the dragon to the last battle
+    void beginBattle(GameContext& context);
+    void updateBattle(GameContext& context, const GameInput& input, float playerDt, float dt);
+    bool dragonWaits() const { return m_dragonHurt; } // it has fled from its ride and is not beaten yet
+    int& losses() { return m_losses[m_inBattle ? kBattle : static_cast<size_t>(m_ride)]; }
+    int losses() const { return m_losses[m_inBattle ? kBattle : static_cast<size_t>(m_ride)]; }
+    const char* advice() const; // what to do now, for the pages
     void updateMap(GameContext& context, const park::Input& input);
     void updateTravel(GameContext& context, const park::Input& input, float dt);
     void updateRide(GameContext& context, const park::Input& input, float dt);
@@ -78,10 +95,13 @@ private:
     void drawCard(const hud::Canvas& c) const;
     void drawRideStatus(const hud::Canvas& c) const;
     void drawRestored(const hud::Canvas& c);
+    void drawHandOver(const hud::Canvas& c) const;
     void drawLost(const hud::Canvas& c);
     void drawFinale(const hud::Canvas& c);
     void drawPause(const hud::Canvas& c);
     void drawPopups(const hud::Canvas& c) const;
+
+    static constexpr size_t kBattle = park::kStops; // in m_losses
 
     Terrain m_terrain;
     park::RoutePlanner m_planner;
@@ -90,6 +110,13 @@ private:
     std::array<std::unique_ptr<park::Attraction>, park::kStops> m_rides;
     std::array<float, park::kStops> m_restored{}; // 0..1
     std::array<int, park::kStops> m_stars{};
+    LastBattle m_battle;
+    park::Route m_lastRoute; // its railway
+    bool m_inBattle = false; // also on its pages
+    bool m_dragonHurt = false;
+    int m_dragonStars = 0;   // of its ride; they count when it is beaten
+    std::array<int, park::kStops + 1> m_losses{}; // since the last success
+    std::uint32_t m_battles = 0;
     std::vector<glm::vec3> m_trail; // ink that the train has left: x, z, radius
 
     Difficulty m_difficulty = Difficulty::Normal;
@@ -101,6 +128,7 @@ private:
     park::RideId m_ride = park::RideId::Rockets;
     int m_round = 0;
     int m_hearts = 3;
+    int m_mostHearts = 3;
     int m_score = 0;
     int m_rideScore = 0;
     int m_row = 0;       // hits without a miss
@@ -126,5 +154,6 @@ private:
     bool m_go = false;
     bool m_again = false;
     bool m_onwards = false;
+    bool m_toMap = false;
     float m_lean = 0.0f;
 };

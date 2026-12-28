@@ -212,6 +212,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             GameContext context = gameContext();
             if (options.lastBattle)
                 m_scene->game.playLastBattle(context);
+            else if (options.opening)
+                m_scene->game.playOpening(context);
             else if (options.park)
                 m_scene->game.playPark(context, options.ride);
             else

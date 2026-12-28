@@ -72,6 +72,13 @@ void SeaTrainMode::playPark(GameContext& context, std::optional<park::RideId> ri
         m_park.enter(context);
 }
 
+void SeaTrainMode::playOpening(GameContext& context)
+{
+    playPark(context);
+    m_park.playOpening(context);
+    m_sawOpening = true;
+}
+
 void SeaTrainMode::playLastBattle(GameContext& context, Difficulty difficulty)
 {
     m_difficulty = difficulty;
@@ -251,7 +258,9 @@ void SeaTrainMode::update(GameContext& context, const GameInput& input, float dt
 {
     if (m_toTitle || (m_inPark && m_park.wantsTitle()))
         showTitle(context);
-    if (m_toPark)
+    if (m_toPark && !m_sawOpening)
+        playOpening(context);
+    else if (m_toPark)
         playPark(context);
     if (m_inPark) {
         m_park.update(context, input, dt);

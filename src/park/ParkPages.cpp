@@ -58,9 +58,17 @@ void ParkMode::drawHud(const GameContext& context, float width, float height)
     const Canvas c(m_view, width, height);
     m_aspect = width / height;
     switch (m_phase) {
-    case Phase::Map:
-        drawMap(c);
+    case Phase::Opening:
+        drawPopups(c);
+        m_opening.drawHud(c);
         break;
+    case Phase::Map: {
+        const int first = c.list->VtxBuffer.Size;
+        drawMap(c);
+        if (m_unfolds && m_phaseTime < 0.5f)
+            c.transform(first, {0.0f, 0.0f}, {0.0f, 0.0f}, 1.0f, m_phaseTime / 0.5f);
+        break;
+    }
     case Phase::Travel:
         drawTravel(c);
         drawPopups(c);
@@ -202,6 +210,8 @@ void ParkMode::drawMap(const Canvas& c)
     }
     if (hud::hudButton("TITLE (Esc)", ImVec2(34.0f * u, c.height - 76.0f * u), ImVec2(170.0f * u, 46.0f * u), 22.0f * u, hud::kTeal))
         m_wantsTitle = true;
+    if (hud::hudButton("STORY", ImVec2(226.0f * u, c.height - 76.0f * u), ImVec2(104.0f * u, 46.0f * u), 22.0f * u, hud::kPink))
+        m_film = true;
 }
 
 void ParkMode::drawTravel(const Canvas& c) const
@@ -291,6 +301,8 @@ void ParkMode::drawRestored(const Canvas& c)
 
 const char* ParkMode::advice() const
 {
+    if (m_phase == Phase::Opening)
+        return "[SPACE] skip the film";
     if (m_inBattle) {
         constexpr const char* kAdvice[] = {"[MOUSE] shoot into the open mouth: 5 times the damage", "[SPACE] call a ride as soon as its bar is full", "[SHIFT] dash out from under the ink bombs",
                                            "[DRAG] pull the glowing point back before the train comes"};

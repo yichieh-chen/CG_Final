@@ -38,6 +38,7 @@ struct AppOptions {
     bool park = false; // with Game: the lost park, beginning with this ride or with its map
     std::optional<park::RideId> ride;
     bool lastBattle = false; // or with its end
+    bool opening = false;    // or with the film before the map
     std::string track; // file name in assets/tracks; empty = the default track
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere

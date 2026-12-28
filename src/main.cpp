@@ -19,7 +19,7 @@ What to begin with
   --edit                   the track editor
   --play                   a round on Normal
   --park [RIDE]            the lost park, or at once one of its rides: rockets, ship, wheel, coaster,
-                           ghosts, circle, dragon, battle
+                           ghosts, circle, dragon, battle; intro is the film that tells the story
   --tour [STOP]            the guided tour, from this stop on
   --cut short|full         the tour in 160 seconds, for a video, or all of it (default)
 
@@ -144,7 +144,8 @@ int main(int argc, char** argv)
                         options.ride = static_cast<park::RideId>(k);
                 }
                 options.lastBattle = ride == "battle";
-                if (!options.ride && !options.lastBattle)
+                options.opening = ride == "intro";
+                if (!options.ride && !options.lastBattle && !options.opening)
                     return usage();
             }
         } else if (arg == "--tour") {

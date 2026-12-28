@@ -46,6 +46,7 @@ public:
     // The campaign of the lost park, which has rules, camera and pages of its own.
     void playPark(GameContext& context, std::optional<park::RideId> ride = std::nullopt); // ride: straight into that game
     void playLastBattle(GameContext& context, Difficulty difficulty = Difficulty::Normal); // its end
+    void playOpening(GameContext& context); // the same with the film before the map
     bool inPark() const { return m_inPark; }
     bool fromGun() const { return m_inPark ? m_park.fromGun() : !m_title; } // the view and the pointer are those of the gun
     float timeScale() const { return m_inPark ? m_park.timeScale() : 1.0f; } // of the world in the next step
@@ -123,4 +124,5 @@ private:
     ParkMode m_park;
     bool m_inPark = false;
     bool m_toPark = false;
+    bool m_sawOpening = false; // in this run of the program
 };

@@ -334,6 +334,14 @@ void ParkMode::drawLost(const Canvas& c)
         m_again = true;
     if (hud::hudButton("LEAVE IT", ImVec2(0.5f * c.width - 110.0f * u, 0.58f * c.height + 78.0f * u), ImVec2(220.0f * u, 46.0f * u), 22.0f * u, hud::kTeal))
         m_onwards = true;
+    if (m_difficulty == Difficulty::Easy)
+        return;
+    const bool hard = m_difficulty == Difficulty::Hard;
+    if (hud::hudButton(hard ? "TRY ON NORMAL (E)" : "TRY ON EASY (E)", ImVec2(0.5f * c.width - 150.0f * u, 0.58f * c.height + 142.0f * u), ImVec2(300.0f * u, 46.0f * u), 22.0f * u, hud::kPink)
+        || ImGui::IsKeyPressed(ImGuiKey_E, false)) {
+        m_difficulty = hard ? Difficulty::Normal : Difficulty::Easy;
+        m_again = true;
+    }
 }
 
 void ParkMode::drawFinale(const Canvas& c)

@@ -88,7 +88,7 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
 
 void PostProcess::drawPage(const FrameContext& frame, const PageLook& look)
 {
-    constexpr size_t kMostSpots = 48;
+    constexpr size_t kMostSpots = 96;
     if (m_colored.width() != m_scene.width() || m_colored.height() != m_scene.height())
         m_colored = Framebuffer(m_scene.width(), m_scene.height(), {GL_R11F_G11F_B10F}, 0);
     glDisable(GL_DEPTH_TEST);

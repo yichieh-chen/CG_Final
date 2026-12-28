@@ -3,9 +3,12 @@
 #include "game/GameMode.h"
 #include "game/Terrain.h"
 #include "park/Attraction.h"
+#include "park/Journey.h"
 #include "park/LastBattle.h"
 #include "park/Route.h"
+#include "park/Sights.h"
 
+#include <future>
 #include <optional>
 #include <string>
 #include <vector>
@@ -54,17 +57,21 @@ private:
         bool star = false;
         float turn = 0.0f;
     };
-    struct Bottle {
-        float place = 0.0f; // arc length from the start of the route
-        int lane = 0;       // -1, 0, 1
-        bool rock = false;  // hurts the row
-        bool gone = false;
+    struct Drop { // of ink that the train has left on the sea
+        glm::vec3 spot{0.0f}; // x, z, radius
+        float age = 0.0f;
     };
 
     void go(Phase phase);
     void showMap(GameContext& context);
     void choose(GameContext& context, park::RideId ride);
+    void planRoute(GameContext& context); // for m_chosen, on another thread; updateMap() takes it over
+    void takeRoute(GameContext& context, park::Route route);
     void depart(GameContext& context);
+    void beginJourney(GameContext& context, float from); // to m_nextStop
+    park::Journey::Scene journeyOf(const GameContext& context);
+    void moveSea(GameContext& context); // the detailed part of it, to where something goes on
+    void leaveInk(const glm::vec3& at, float radius);
     void beginRide(GameContext& context, park::RideId ride);
     void beginRound(GameContext& context);
     void finishRide(GameContext& context);
@@ -77,21 +84,18 @@ private:
     int losses() const { return m_losses[m_inBattle ? kBattle : static_cast<size_t>(m_ride)]; }
     const char* advice() const; // what to do now, for the pages
     void updateMap(GameContext& context, const park::Input& input);
-    void updateTravel(GameContext& context, const park::Input& input, float dt);
+    void updateTravel(GameContext& context, const park::Input& input, float dt, float playerDt);
     void updateRide(GameContext& context, const park::Input& input, float dt);
     void updateLook(GameContext& context, float dt);
     void updateCamera(float dt, const World& world);
     void addProps(World& world);
-    void scatterBottles();
     park::Stage stageOf(const GameContext& context, park::RideId ride);
-    park::Shot travelShot(const World& world) const;
     int restoredCount() const;
     bool dragonOpen() const { return restoredCount() >= 3; }
-    float travelled(const World& world) const;
     void addScore(int points, const glm::vec3& where);
 
     void drawMap(const hud::Canvas& c);
-    void drawTravel(const hud::Canvas& c) const;
+    void drawTravel(const hud::Canvas& c);
     void drawCard(const hud::Canvas& c) const;
     void drawRideStatus(const hud::Canvas& c) const;
     void drawRestored(const hud::Canvas& c);
@@ -117,13 +121,17 @@ private:
     int m_dragonStars = 0;   // of its ride; they count when it is beaten
     std::array<int, park::kStops + 1> m_losses{}; // since the last success
     std::uint32_t m_battles = 0;
-    std::vector<glm::vec3> m_trail; // ink that the train has left: x, z, radius
+    std::vector<Drop> m_trail;
+    std::vector<park::Sight> m_sights;
+    std::vector<char> m_seen; // by the train, for each of them
 
     Difficulty m_difficulty = Difficulty::Normal;
     Phase m_phase = Phase::Map;
     float m_phaseTime = 0.0f; // of the player
     std::vector<park::RideId> m_chosen;
     park::Route m_route;
+    std::future<park::Route> m_planning;
+    std::vector<park::RideId> m_planned; // what that is for
     size_t m_nextStop = 0;
     park::RideId m_ride = park::RideId::Rockets;
     int m_round = 0;
@@ -134,8 +142,9 @@ private:
     int m_row = 0;       // hits without a miss
     int m_trips = 0;
     bool m_single = false; // entered with enterRide()
-    std::vector<Bottle> m_bottles;
-    int m_bottlesTaken = 0;
+    park::Journey m_journey;
+    int m_journeys = 0;
+    bool m_tankHeart = false; // the tank was full: the next ride has a heart more
     std::vector<Popup> m_popups;
     float m_scale = 1.0f;
     float m_worldTime = 0.0f;
@@ -155,5 +164,4 @@ private:
     bool m_again = false;
     bool m_onwards = false;
     bool m_toMap = false;
-    float m_lean = 0.0f;
 };

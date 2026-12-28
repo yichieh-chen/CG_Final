@@ -63,6 +63,7 @@ struct FrameContext {
     PassView camera;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;
+    glm::vec2 seaCenter{0.0f}; // World::seaCenter
     int width = 0;         // of the picture that is drawn
     int height = 0;
     int outputWidth = 0;   // of the window, which it may be enlarged to
@@ -98,5 +99,5 @@ using DrawSceneFn = std::function<void(const PassView&)>;
 
 constexpr float kWaterLevel = 0.0f;
 constexpr float kSeaFloorY = -18.0f;
-constexpr float kWaterHalfSize = 400.0f; // drawn water plane, centred on the origin
+constexpr float kWaterHalfSize = 400.0f; // drawn water plane, around World::seaCenter
 constexpr float kRippleHalfSize = 200.0f; // area covered by the wave-equation simulation

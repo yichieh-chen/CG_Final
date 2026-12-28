@@ -173,7 +173,7 @@ void ParkMode::drawMap(const Canvas& c)
         } else {
             c.text(p.x, p.y - 20.0f * u, 40.0f * u, hud::kPaper, "!", Canvas::Align::Center);
         }
-        const float below = id == RideId::Dragon ? p.y - radius - 54.0f * u : p.y + radius + 7.0f * u; // above it: another ride lies close below
+        const float below = p.y + radius + 7.0f * u;
         c.text(p.x, below, 21.0f * u, open ? hud::kPaper : IM_COL32(170, 160, 180, 255), !open ? "RESTORE 3 RIDES" : last ? "THE LAST TRAIN" : ride.name(), Canvas::Align::Center);
         if (open)
             c.text(p.x, below + 22.0f * u, 16.0f * u, ride.color(), last ? "finish the fight" : ride.verb(), Canvas::Align::Center);
@@ -187,9 +187,9 @@ void ParkMode::drawMap(const Canvas& c)
     std::snprintf(buffer, sizeof(buffer), "%d / 6 RIDES    %d POINTS", restoredCount(), m_score);
     c.text(c.width - 34.0f * u, 26.0f * u, 27.0f * u, hud::kPaper, buffer, Canvas::Align::Right);
     if (dragonOpen())
-        c.text(c.width - 34.0f * u, 60.0f * u, 21.0f * u, hud::kRed, dragonWaits() ? "The dragon is wounded. Finish it!" : "The dragon can be challenged!", Canvas::Align::Right);
+        c.text(c.width - 34.0f * u, 60.0f * u, 21.0f * u, hud::kRed, dragonWaits() ? "It is wounded. Finish it!" : "The dragon can be challenged!", Canvas::Align::Right);
     const bool ready = !m_chosen.empty() && !m_route.points.empty();
-    if (hud::hudButton(ready ? "ALL ABOARD! (Enter)" : "PICK A RIDE", ImVec2(0.5f * c.width - 190.0f * u, c.height - 84.0f * u), ImVec2(380.0f * u, 60.0f * u), 32.0f * u,
+    if (hud::hudButton(ready ? "ALL ABOARD! (Enter)" : m_chosen.empty() ? "PICK A RIDE" : "LAYING RAILS...", ImVec2(0.5f * c.width - 190.0f * u, c.height - 84.0f * u), ImVec2(380.0f * u, 60.0f * u), 32.0f * u,
                        ready ? hud::kOrange : IM_COL32(150, 128, 160, 255)) ||
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
         m_go = ready;
@@ -204,25 +204,27 @@ void ParkMode::drawMap(const Canvas& c)
         m_wantsTitle = true;
 }
 
-void ParkMode::drawTravel(const Canvas& c) const
+void ParkMode::drawTravel(const Canvas& c)
 {
     const float u = c.u;
-    char buffer[96];
-    std::snprintf(buffer, sizeof(buffer), "NEXT: %s", m_rides[static_cast<size_t>(m_route.stops[m_nextStop].ride)]->name());
-    c.text(0.5f * c.width, 22.0f * u, 38.0f * u, hud::kPaper, buffer, Canvas::Align::Center);
-    std::snprintf(buffer, sizeof(buffer), "INK %d", m_bottlesTaken);
-    c.text(34.0f * u, 22.0f * u, 34.0f * u, hud::kGold, buffer);
+    const Attraction& ride = *m_rides[static_cast<size_t>(m_route.stops[m_nextStop].ride)];
+    m_journey.drawHud(c, {ride.name(), ride.color()}, m_paused);
+    char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "%d", m_score);
-    c.text(c.width - 34.0f * u, 22.0f * u, 38.0f * u, hud::kPaper, buffer, Canvas::Align::Right);
-    if (m_phaseTime < 7.0f)
-        c.keyLine(0.5f * c.width - 0.5f * c.keyLineWidth("[A] [D] lean for the ink   [SHIFT] dash", 25.0f * u), c.height - 54.0f * u, 25.0f * u, hud::kPaper, "[A] [D] lean for the ink   [SHIFT] dash", m_phaseTime);
+    c.text(34.0f * u, 26.0f * u, 32.0f * u, hud::kPaper, buffer);
 }
 
 void ParkMode::drawRideStatus(const Canvas& c) const
 {
     const float u = c.u;
+    // Beside three of them some rides count something: more have to share that room.
+    const bool narrow = m_mostHearts > 3 && m_ride != RideId::Dragon;
+    const float step = narrow ? 90.0f / static_cast<float>(m_mostHearts - 1) : 42.0f;
+    const float first = narrow ? 39.0f : 44.0f;
     for (int i = 0; i < m_mostHearts; ++i)
-        heart(c, ImVec2((44.0f + 42.0f * static_cast<float>(i)) * u, 42.0f * u), 17.0f * u, i < m_hearts);
+        heart(c, ImVec2((first + step * static_cast<float>(i)) * u, 42.0f * u), std::min(17.0f, 0.47f * step) * u, i < m_hearts);
+    if (m_tankHeart && m_phase == Phase::Card && m_round == 0)
+        c.text((first + step * static_cast<float>(m_mostHearts - 1) + 26.0f) * u, 27.0f * u, 25.0f * u, hud::kGold, "+1 FROM THE FULL TANK!");
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%d", m_rideScore);
     c.text(c.width - 34.0f * u, 18.0f * u, 40.0f * u, hud::kPaper, buffer, Canvas::Align::Right);
@@ -297,7 +299,7 @@ const char* ParkMode::advice() const
         return kAdvice[static_cast<size_t>(std::max(losses(), 0)) % 4];
     }
     if (m_phase == Phase::Travel)
-        return "[A] [D] lean for the ink   [SHIFT] dash";
+        return Journey::how(m_journey.kind());
     return m_rides[static_cast<size_t>(m_ride)]->rounds()[static_cast<size_t>(std::min(m_round, 2))].how;
 }
 

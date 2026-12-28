@@ -550,7 +550,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     };
     const glm::mat4 identity(1.0f);
 
-    add(m_seaFloor, identity, Material::Terrain).castShadow = false;
+    add(m_seaFloor, glm::translate(identity, {world.seaCenter.x, 0.0f, world.seaCenter.y}), Material::Terrain).castShadow = false;
     for (size_t i = 0; i < m_islandMeshes.size(); ++i)
         add(m_islandMeshes[i], glm::translate(identity, world.sites[i].position), Material::Terrain);
     updateDetail(settings.eye, settings.levelOfDetail);

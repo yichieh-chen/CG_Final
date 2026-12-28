@@ -446,7 +446,8 @@ void SceneRenderer::renderShadowMap(const RenderList& items, const FrameContext&
     const int size = frame.budget.shadowSize;
     m_farShadow.resize(size);
     m_nearShadow.resize(size);
-    m_farShadow.matrix = fitLightMatrix(frame.sunDirection, kSceneLo, kSceneHi, size, m_farShadow.texelWorld);
+    const glm::vec3 middle(frame.seaCenter.x, 0.0f, frame.seaCenter.y);
+    m_farShadow.matrix = fitLightMatrix(frame.sunDirection, kSceneLo + middle, kSceneHi + middle, size, m_farShadow.texelWorld);
     m_nearShadow.matrix = fitLightMatrix(frame.sunDirection, lo, hi, size, m_nearShadow.texelWorld);
 
     std::vector<const RenderItem*> casters;

@@ -5,7 +5,7 @@
 in vec2 vUv;
 out vec4 oColor;
 
-const int MOST_SPOTS = 48;
+const int MOST_SPOTS = 96;
 
 uniform sampler2D uScene;
 uniform sampler2D uDepth;

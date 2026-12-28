@@ -17,6 +17,7 @@ struct WaterSettings {
     float heightMapStrength = 0.8f;
     float rippleDamping = 0.996f;
     float refractiveIndex = 1.33f;
+    glm::vec2 center{0.0f}; // of the detailed sea; see Water::moveTo()
     float storm = 0.0f; // 0..1, from the weather; it raises the waves
 
     // Performance tricks, with switches for comparison.
@@ -71,6 +72,9 @@ public:
     };
     Crest bigWave(const glm::vec2& xz) const;
 
+    // The fine grid, the swell and the ripples lie around this place: the origin, or where something goes on in
+    // the lost park, which is larger. In coarse steps; ripples keep their places. Returns the new middle.
+    glm::vec2 moveTo(const glm::vec2& xz);
     void calm(); // no ripples, no wall of water and no whirlpool
 
     void update(float dt);

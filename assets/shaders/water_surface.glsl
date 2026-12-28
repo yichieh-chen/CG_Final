@@ -3,7 +3,9 @@
 
 const int WAVE_COUNT = 6; // kWaveCount in Water.cpp
 uniform vec4 uWaves[WAVE_COUNT]; // direction * wavenumber, angular speed, amplitude
-uniform vec2 uSwellFade;         // distances from the origin where the swell starts and ends to fade
+uniform vec2 uSwellFade;         // distances from the middle where the swell starts and ends to fade
+uniform vec2 uSeaCenter;         // of the detailed sea
+uniform vec2 uRippleCenter;      // of the ripples; a step behind it at most
 uniform float uTime;
 uniform sampler2D uHeightMap;    // current frame of the image sequence, tiling
 uniform float uHeightMapStrength;
@@ -26,7 +28,7 @@ vec3 swellSurface(vec2 xz, float spacing)
         float amplitude = uWaves[i].w * smoothstep(2.0, 4.0, samplesPerWave);
         sum += amplitude * vec3(sin(phase), k * cos(phase));
     }
-    return sum * (1.0 - smoothstep(uSwellFade.x, uSwellFade.y, length(xz)));
+    return sum * (1.0 - smoothstep(uSwellFade.x, uSwellFade.y, length(xz - uSeaCenter)));
 }
 
 vec2 detailUvA(vec2 xz) { return xz / DETAIL_TILE_A + uTime * vec2(0.011, 0.006); }
@@ -46,7 +48,7 @@ vec3 detailSurfaceLod(vec2 xz, float spacing)
                          textureLod(uHeightMap, detailUvB(xz), max(log2(texels / DETAIL_TILE_B), 0.0)).xyz);
 }
 
-vec2 rippleUv(vec2 xz) { return xz / (2.0 * uRippleHalfSize) + 0.5; }
+vec2 rippleUv(vec2 xz) { return (xz - uRippleCenter) / (2.0 * uRippleHalfSize) + 0.5; }
 
 vec3 rippleSurfaceLod(vec2 xz, float spacing)
 {

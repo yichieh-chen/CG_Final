@@ -1,7 +1,5 @@
 #include "park/ParkMode.h"
 
-#include "park/Solid.h"
-
 #include "app/Audio.h"
 #include "render/ParticleSystem.h"
 #include "render/PostProcess.h"
@@ -11,6 +9,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -21,33 +20,16 @@ namespace {
 constexpr float kCardTime = 3.2f;
 constexpr float kHandOverTime = 6.5f;
 constexpr int kExtraAfter = 2; // defeats in a row, then there is a heart more
-constexpr float kStopSpeed = 6.0f;
-constexpr float kTravelSpeed = 44.0f;
-constexpr float kDashSpeed = 74.0f;
 constexpr float kRideInk = 62.0f;   // radius of the colour around a restored ride
 constexpr float kTrainInk = 24.0f;
-constexpr float kTrailStep = 26.0f;
-constexpr size_t kMostTrail = 34;
-constexpr float kLane = 5.6f;
+constexpr float kTankInk = 20.0f;   // more with a full tank
+constexpr float kTrailStep = 30.0f;
+constexpr size_t kMostTrail = 260;
+constexpr size_t kMostSpots = 96;   // that the shader can take
 constexpr float kPopupLife = 1.1f;
 const glm::vec3 kTitleColor{1.0f, 0.75f, 0.1f};
 
-float wrapped(float s, float length)
-{
-    return length > 0.0f ? s - length * std::floor(s / length) : 0.0f;
-}
-
 int starsFor(float quality) { return quality >= 0.8f ? 3 : quality >= 0.5f ? 2 : 1; }
-
-const std::shared_ptr<const MeshData>& bottleMesh()
-{
-    static const std::shared_ptr<const MeshData> mesh = [] {
-        MeshData bottle = models::lathe({{0.0f, -1.3f}, {0.95f, -1.3f}, {1.05f, -1.0f}, {1.05f, 0.35f}, {0.45f, 0.85f}, {0.42f, 1.35f}, {0.6f, 1.4f}, {0.6f, 1.65f}, {0.0f, 1.65f}}, 12,
-                                        glm::vec3(1.0f));
-        return std::make_shared<const MeshData>(std::move(bottle));
-    }();
-    return mesh;
-}
 
 glm::vec3 inkColor(int i)
 {
@@ -220,6 +202,8 @@ void ParkMode::enter(GameContext& context)
     world.train.useArcLength = true;
     m_chosen.clear();
     m_route = {};
+    m_sights = fixedSights();
+    m_seen.assign(m_sights.size(), 0);
     showMap(context);
     m_shot.cut = true;
 }
@@ -231,13 +215,9 @@ void ParkMode::enterRide(GameContext& context, RideId ride)
     if (ride == RideId::Dragon)
         m_stars.fill(2);
     m_chosen = {ride};
-    m_route = m_planner.plan(m_chosen);
-    if (!m_route.points.empty()) {
-        context.world.track.setCurveType(CurveType::BSpline);
-        context.world.track.setPoints(m_route.points);
-        m_terrain.follow(context.world.track);
+    takeRoute(context, m_planner.plan(m_chosen));
+    if (!m_route.stops.empty())
         context.world.train.place(context.world.track, m_route.start + m_route.stops.front().place);
-    }
     m_nextStop = 0;
     beginRide(context, ride);
     m_shot = m_rides[static_cast<size_t>(ride)]->shot(stageOf(context, ride));
@@ -272,6 +252,8 @@ void ParkMode::leave(GameContext& context)
     context.water.whirlpool = {};
     context.world.train.cruiseSpeed = 25.0f;
     context.world.train.lean = 0.0f;
+    m_journey.end(context.world);
+    context.world.seaCenter = context.water.moveTo({0.0f, 0.0f});
     context.world.props.clear();
     context.world.dynamicMeshes.clear();
     context.world.ink.clear();
@@ -300,7 +282,8 @@ void ParkMode::showMap(GameContext& context)
     world.train.boost = 0.0f;
     go(Phase::Map);
     m_chosen.clear();
-    m_bottles.clear();
+    m_journey.end(world);
+    m_tankHeart = false;
     m_popups.clear();
     m_fx->clear();
     world.train.running = false;
@@ -328,10 +311,27 @@ void ParkMode::choose(GameContext& context, RideId ride)
         m_chosen.push_back(ride);
     }
     context.audio.play(Sound::Pickup, 0.6f);
-    if (dragonWaits() && !m_chosen.empty() && ride == RideId::Dragon)
-        m_route = m_lastRoute;
-    else
-        m_route = m_planner.plan(m_chosen);
+    planRoute(context);
+}
+
+void ParkMode::planRoute(GameContext& context)
+{
+    m_route = {};
+    if (m_chosen.empty())
+        return;
+    if (m_chosen.front() == RideId::Dragon && dragonWaits()) {
+        takeRoute(context, m_lastRoute);
+        return;
+    }
+    if (m_planning.valid())
+        return; // updateMap() asks again
+    m_planned = m_chosen;
+    m_planning = std::async(std::launch::async, [this, rides = m_chosen] { return m_planner.plan(rides); });
+}
+
+void ParkMode::takeRoute(GameContext& context, Route route)
+{
+    m_route = std::move(route);
     if (m_route.points.empty())
         return;
     World& world = context.world;
@@ -339,6 +339,8 @@ void ParkMode::choose(GameContext& context, RideId ride)
     world.track.setPoints(m_route.points);
     m_terrain.follow(world.track);
     world.train.place(world.track, m_route.start);
+    m_sights = sightsAlong(m_route, world.track, m_terrain);
+    m_seen.assign(m_sights.size(), 0);
 }
 
 void ParkMode::depart(GameContext& context)
@@ -351,55 +353,42 @@ void ParkMode::depart(GameContext& context)
     }
     ++m_trips;
     m_nextStop = 0;
-    m_bottlesTaken = 0;
-    scatterBottles();
     context.world.train.place(context.world.track, m_route.start);
     context.world.train.running = true;
     context.audio.play(Sound::Whistle);
     if (m_chosen.front() == RideId::Dragon)
         context.world.weather.goTo(Weather::Mood::Storm);
-    go(Phase::Travel);
-    m_shot = travelShot(context.world);
+    beginJourney(context, 0.0f);
+    m_shot = m_journey.shot(context.world, m_terrain);
     m_shot.cut = true;
 }
 
-// Every stretch between two stops has a pattern of its own.
-void ParkMode::scatterBottles()
+Journey::Scene ParkMode::journeyOf(const GameContext& context)
 {
-    m_bottles.clear();
-    float from = 40.0f;
-    int pattern = m_trips;
-    for (const Route::Stop& stop : m_route.stops) {
-        int lane = m_rng.uniform() < 0.5f ? -1 : 1;
-        int i = 0;
-        for (float s = from; s < stop.place - 45.0f; s += 13.0f, ++i) {
-            switch (pattern % 3) {
-            case 0: // long rows
-                if (i % 5 == 4) {
-                    lane = -lane;
-                    continue;
-                }
-                m_bottles.push_back({s, lane});
-                break;
-            case 1: // a slalom around rocks
-                m_bottles.push_back({s, i % 4 < 2 ? lane : -lane});
-                m_bottles.push_back({s, i % 4 < 2 ? -lane : lane, true});
-                s += 9.0f;
-                break;
-            default: // straight through the middle, then a choice
-                m_bottles.push_back({s, i % 6 < 3 ? 0 : lane});
-                if (i % 6 == 5)
-                    lane = -lane;
-            }
-        }
-        from = stop.place + 40.0f;
-        ++pattern;
-    }
+    const WaterSettings& water = context.water.settings;
+    const float time = context.world.time;
+    return {context.world, *m_fx, m_rng, m_terrain, [&water, time](const glm::vec2& p) { return sineWaveHeight(water, p, time); }, view(m_aspect), time};
 }
 
-float ParkMode::travelled(const World& world) const
+void ParkMode::beginJourney(GameContext& context, float from)
 {
-    return wrapped(world.train.position() - m_route.start, m_route.length);
+    const Route::Stop& stop = m_route.stops[m_nextStop];
+    const auto kind = stop.ride == RideId::Dragon ? Journey::Kind::Shadow : static_cast<Journey::Kind>(m_journeys++ % Journey::kKinds);
+    Journey::Scene scene = journeyOf(context);
+    m_journey.begin(scene, m_route, from, stop.place, kind, m_difficulty);
+    m_tankHeart = false;
+    m_row = 0;
+    go(Phase::Travel);
+}
+
+void ParkMode::leaveInk(const glm::vec3& at, float radius)
+{
+    const glm::vec2 p(at.x, at.z);
+    if (std::any_of(m_trail.begin(), m_trail.end(), [&](const Drop& t) { return glm::distance(glm::vec2(t.spot), p) < 4.0f && t.spot.z >= radius; }))
+        return;
+    if (m_trail.size() >= kMostTrail)
+        m_trail.erase(m_trail.begin());
+    m_trail.push_back({{p, radius}, 0.0f});
 }
 
 void ParkMode::beginRide(GameContext& context, RideId ride)
@@ -408,14 +397,14 @@ void ParkMode::beginRide(GameContext& context, RideId ride)
     m_inBattle = false;
     m_round = 0;
     const bool easy = m_difficulty == Difficulty::Easy;
-    m_mostHearts = (ride == RideId::Dragon ? 5 : 3) + (easy ? 1 : 0) + (losses() >= kExtraAfter ? 1 : 0);
+    m_mostHearts = (ride == RideId::Dragon ? 5 : 3) + (easy ? 1 : 0) + (losses() >= kExtraAfter ? 1 : 0) + (m_tankHeart ? 1 : 0);
     m_hearts = m_mostHearts;
     m_rideScore = 0;
     m_row = 0;
     m_popups.clear();
     World& world = context.world;
     world.train.running = false;
-    world.train.lean = m_lean = 0.0f;
+    world.train.lean = 0.0f;
     context.audio.setMusic(ride == RideId::Dragon ? Audio::Music::Boss : Audio::Music::Battle);
     beginRound(context);
 }
@@ -463,7 +452,7 @@ void ParkMode::handOver(GameContext& context)
     m_terrain.follow(context.world.track);
     context.audio.play(Sound::BossRoar);
     go(Phase::HandOver);
-    m_shot = travelShot(context.world);
+    m_shot = chaseShot(context.world, m_terrain, 0.0f, false);
     m_shot.cut = true;
 }
 
@@ -518,7 +507,7 @@ void ParkMode::nextStop(GameContext& context)
     context.world.train.place(context.world.track, m_route.start + m_route.stops[m_nextStop - 1].place + 4.0f);
     context.world.train.running = true;
     context.audio.play(Sound::Whistle);
-    go(Phase::Travel);
+    beginJourney(context, m_route.stops[m_nextStop - 1].place + 4.0f);
 }
 
 void ParkMode::goBack()
@@ -588,7 +577,7 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
         updateMap(context, in);
         break;
     case Phase::Travel:
-        updateTravel(context, in, slowed);
+        updateTravel(context, in, slowed, dt);
         break;
     case Phase::Card:
         if (m_phaseTime > kCardTime || (m_phaseTime > 0.7f && (in.pressed || in.action)))
@@ -663,8 +652,11 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
         break;
     }
 
+    for (Drop& drop : m_trail)
+        drop.age += dt;
     if (!stands)
         addProps(world);
+    moveSea(context);
     updateCamera(dt, world);
     updateLook(context, dt);
     m_scale = m_fx->advance(dt);
@@ -688,73 +680,65 @@ void ParkMode::updateMap(GameContext& context, const Input&)
     }
     if (m_clicked)
         choose(context, *std::exchange(m_clicked, std::nullopt));
-    if (std::exchange(m_go, false))
+    if (m_planning.valid() && (m_auto || m_planning.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        Route route = m_planning.get();
+        if (m_planned != m_chosen)
+            planRoute(context); // the player has gone on choosing
+        else
+            takeRoute(context, std::move(route));
+    }
+    if (std::exchange(m_go, false) && !m_route.points.empty())
         depart(context);
 }
 
-void ParkMode::updateTravel(GameContext& context, const Input& input, float dt)
+void ParkMode::updateTravel(GameContext& context, const Input& input, float dt, float playerDt)
 {
     World& world = context.world;
-    Train& train = world.train;
-    const float gone = travelled(world);
-    const Route::Stop& stop = m_route.stops[m_nextStop];
-    const float left = stop.place - gone;
+    const RideId ride = m_route.stops[m_nextStop].ride;
+    Journey::Scene scene = journeyOf(context);
+    const int before = m_rideScore; // on the way the points count at once
+    m_journey.update(scene, input, dt, playerDt);
+    m_score += m_rideScore - before;
+    m_rideScore = before;
 
-    const float wish = (input.dash ? kDashSpeed : input.down ? 0.6f * kTravelSpeed : kTravelSpeed);
-    train.boost = 0.0f;
-    train.cruiseSpeed = std::min(wish, std::max(1.1f * left, kStopSpeed));
-    if (input.dash && left > 60.0f)
-        m_fx->speedLines(0.8f);
-    int lane = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    if (m_auto) {
-        lane = 0;
-        for (const Bottle& b : m_bottles) {
-            if (!b.gone && !b.rock && b.place > gone - 1.0f && b.place < gone + 14.0f) {
-                lane = b.lane;
-                break;
-            }
-        }
-    }
-    m_lean += (0.42f * static_cast<float>(lane) - m_lean) * std::min(9.0f * dt, 1.0f);
-    train.lean = -m_lean; // the x axis of a car points to the left of its driver
-
-    // What the cars touch in the picture; a bottle that they only just miss counts as well.
-    constexpr float kBottleReach = 2.3f, kRockReach = 1.4f;
-    const std::vector<Solid> cars = trainSolids(world);
-    for (Bottle& b : m_bottles) {
-        if (b.gone || std::abs(b.place - gone) > 30.0f)
+    // The colour that the train brings: along the rails, and all of a sight when it comes past.
+    const glm::vec3 here = world.train.carPose(world.track, 0).center;
+    if (std::none_of(m_trail.begin(), m_trail.end(), [&](const Drop& t) { return glm::distance(glm::vec2(t.spot), {here.x, here.z}) < kTrailStep; }))
+        leaveInk(here, kTrainInk + kTankInk * m_journey.ink());
+    for (const glm::vec3& p : m_journey.takePaint())
+        leaveInk(p, 22.0f);
+    for (size_t i = 0; i < m_sights.size(); ++i) {
+        const glm::vec3& p = m_sights[i].place;
+        if (m_seen[i] || glm::distance(glm::vec2(p.x, p.z), glm::vec2(here.x, here.z)) > m_sights[i].reach() + 40.0f)
             continue;
-        const Frame frame = world.track.frameAt(m_route.start + b.place);
-        const glm::vec3 p = frame.position + 5.0f * frame.up + kLane * static_cast<float>(b.lane) * glm::normalize(glm::cross(frame.tangent, frame.up));
-        if (std::none_of(cars.begin(), cars.end(), [&](const Solid& car) { return touch(car, p, b.rock ? kRockReach : kBottleReach); }))
-            continue;
-        b.gone = true;
-        if (b.rock) {
-            m_fx->explosion(p, 1.2f);
-            m_fx->shake(0.5f);
-            m_fx->word("OUCH!", p, hud::kRed, 0.8f);
-            m_fx->soundAt(Sound::Explosion, p, 0.6f);
-            m_row = 0;
-        } else {
-            ++m_bottlesTaken;
-            const int before = m_rideScore;
-            addScore(25, p + glm::vec3(0.0f, 3.0f, 0.0f));
-            m_score += m_rideScore - before;
-            m_rideScore = before;
-            m_fx->shatter(p, 1.2f, 16, inkColor(static_cast<int>(b.place)), 1.0f);
-            m_fx->soundAt(Sound::Pickup, p, 0.6f);
-        }
+        m_seen[i] = 1;
+        leaveInk(p, m_sights[i].reach() + 13.0f);
+        m_fx->shatter(p + glm::vec3(0.0f, 14.0f, 0.0f), 7.0f, 50, inkColor(static_cast<int>(i)), 1.6f);
     }
+    if (m_journey.over()) {
+        m_tankHeart = m_journey.hearts() > 0;
+        m_journey.end(world);
+        beginRide(context, ride);
+    }
+}
 
-    const glm::vec3 here = train.carPose(world.track, 0).center;
-    const glm::vec3 drop(here.x, here.z, 19.0f);
-    if (std::none_of(m_trail.begin(), m_trail.end(), [&](const glm::vec3& t) { return glm::distance(glm::vec2(t), glm::vec2(drop)) < kTrailStep; })) {
-        if (m_trail.size() >= kMostTrail)
-            m_trail.erase(m_trail.begin());
-        m_trail.push_back(drop);
+// Ripples, the finer waves and the farther shadows do not reach over the whole park.
+void ParkMode::moveSea(GameContext& context)
+{
+    World& world = context.world;
+    glm::vec2 to(0.0f);
+    float slack = 1.0f;
+    if (m_phase == Phase::Travel) {
+        const Frame frame = world.track.frameAt(world.train.position() + 45.0f);
+        to = {frame.position.x, frame.position.z};
+        slack = 70.0f;
+    } else if (!m_inBattle && (m_phase == Phase::Card || m_phase == Phase::Ride || m_phase == Phase::Restored || m_phase == Phase::Lost)) {
+        const glm::mat4 pad = padOf(m_ride);
+        to = {pad[3].x, pad[3].z};
+        slack = 20.0f;
     }
-    if (left < 1.5f || left > m_route.length - 5.0f)
-        beginRide(context, stop.ride);
+    if (glm::distance(world.seaCenter, to) > slack)
+        world.seaCenter = context.water.moveTo(to);
 }
 
 void ParkMode::updateRide(GameContext& context, const Input& input, float dt)
@@ -793,44 +777,13 @@ void ParkMode::addProps(World& world)
         m_battle.addProps(world, m_phaseTime);
     if (m_phase == Phase::Card || m_phase == Phase::Ride)
         m_rides[static_cast<size_t>(m_ride)]->addActors(world, stageOf(context, m_ride));
-    if (m_phase != Phase::Travel)
-        return;
-    const float gone = travelled(world);
-    for (const Bottle& b : m_bottles) {
-        if (b.gone || b.place < gone - 10.0f || b.place > gone + 190.0f)
-            continue;
-        const Frame frame = world.track.frameAt(m_route.start + b.place);
-        glm::mat4 m = frame.matrix();
-        const glm::vec3 right = glm::normalize(glm::cross(frame.tangent, frame.up));
-        m[3] = glm::vec4(frame.position + 5.0f * frame.up + kLane * static_cast<float>(b.lane) * right, 1.0f);
-        m = glm::rotate(m, 2.4f * m_worldTime + b.place, glm::vec3(0.0f, 1.0f, 0.0f));
-        if (b.rock) {
-            Prop rock;
-            rock.model = ModelId::Barrel;
-            rock.transform = glm::scale(m, glm::vec3(1.3f));
-            rock.tint = glm::vec4(0.35f, 0.3f, 0.4f, 1.0f);
-            world.props.push_back(rock);
-        } else {
-            world.props.push_back(meshProp(bottleMesh(), glm::scale(m, glm::vec3(1.25f)), glm::vec4(inkColor(static_cast<int>(b.place)), 1.0f)));
-        }
+    for (const Sight& sight : m_sights) {
+        const glm::vec2 p(sight.place.x, sight.place.z);
+        if (!m_inBattle || (sight.fixed && glm::length(p) > 215.0f)) // the dragon needs the middle for itself
+            addSight(world, sight, m_phase == Phase::Map && sight.fixed ? 1.9f : 1.0f, world.time, sineWaveHeight(context.water.settings, p, world.time));
     }
-}
-
-Shot ParkMode::travelShot(const World& world) const
-{
-    const Track& track = world.track;
-    const float s = world.train.position();
-    const float inside = m_terrain.inTunnel(s - 18.0f, 26.0f, 26.0f, 24.0f);
-    const Frame behind = track.frameAt(s - glm::mix(46.0f, 34.0f, inside));
-    const Frame ahead = track.frameAt(s + 26.0f);
-    Shot shot;
-    shot.eye = behind.position + glm::vec3(0.0f, glm::mix(19.0f, 8.5f, inside), 0.0f);
-    shot.eye.y = std::max(shot.eye.y, inside > 0.5f ? shot.eye.y : m_terrain.height(shot.eye.x, shot.eye.z) + 5.0f);
-    shot.target = ahead.position + glm::vec3(0.0f, 6.0f, 0.0f);
-    shot.fov = m_fx->lines > 0.0f ? 1.15f : 0.98f;
-    shot.roll = -0.12f * m_lean;
-    shot.follow = 7.0f;
-    return shot;
+    if (m_phase == Phase::Travel)
+        m_journey.addProps(world, journeyOf(context));
 }
 
 void ParkMode::updateCamera(float dt, const World& world)
@@ -838,14 +791,16 @@ void ParkMode::updateCamera(float dt, const World& world)
     Shot wish;
     switch (m_phase) {
     case Phase::Map:
-        wish.eye = {0.0f, 395.0f, 300.0f};
-        wish.target = {0.0f, 0.0f, -8.0f};
+        wish.eye = {-14.0f, 700.0f, 520.0f};
+        wish.target = {-14.0f, 0.0f, 32.0f};
         wish.fov = 0.82f;
         wish.follow = 3.0f;
         break;
     case Phase::Travel:
+        wish = m_journey.shot(world, m_terrain);
+        break;
     case Phase::HandOver:
-        wish = travelShot(world);
+        wish = chaseShot(world, m_terrain, 0.0f, false);
         break;
     case Phase::Battle:
         if (m_battle.fromGun())
@@ -895,7 +850,7 @@ void ParkMode::updateCamera(float dt, const World& world)
             break;
         }
         const float turn = 0.09f * m_phaseTime;
-        wish.eye = {260.0f * std::sin(turn), 120.0f, 260.0f * std::cos(turn)};
+        wish.eye = {430.0f * std::sin(turn), 190.0f, 430.0f * std::cos(turn)};
         wish.target = {0.0f, 12.0f, 0.0f};
         wish.follow = 1.4f;
         break;
@@ -939,16 +894,36 @@ void ParkMode::updateLook(GameContext& context, float dt)
         }
     }
     const glm::vec3 train = context.world.train.carPose(context.world.track, 0).center;
-    look.spots.emplace_back(train.x, train.z, m_phase == Phase::Battle ? 52.0f : kTrainInk);
+    if (m_phase == Phase::Travel) { // so that what comes next shows its colour
+        const glm::vec3 ahead = context.world.track.frameAt(context.world.train.position() + 34.0f).position;
+        look.spots.emplace_back(ahead.x, ahead.z, 26.0f + 0.8f * kTankInk * m_journey.ink());
+        const std::vector<glm::vec3> seen = m_journey.colours(context.world);
+        look.spots.insert(look.spots.end(), seen.begin(), seen.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(seen.size(), 24)));
+    }
+    look.spots.emplace_back(train.x, train.z, m_phase == Phase::Battle ? 52.0f : m_phase == Phase::Travel ? kTrainInk + 4.0f + kTankInk * m_journey.ink() : kTrainInk);
     if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost) && m_restored[static_cast<size_t>(m_ride)] <= 0.0f) {
         const glm::mat4 pad = padOf(m_ride); // the player has to see what is going on
         look.spots.emplace_back(pad[3].x, pad[3].z, m_ride == RideId::Dragon ? 70.0f : 40.0f);
     }
-    for (const glm::vec3& t : m_trail)
-        look.spots.push_back(t);
+    // Of the trail what is closest, or in the picture of the map every second or third drop.
+    const auto grown = [](const Drop& d) { return glm::vec3(glm::vec2(d.spot), d.spot.z * hud::easeOutBack(std::min(d.age / 0.6f, 1.0f))); };
+    const size_t room = kMostSpots - std::min(look.spots.size(), kMostSpots);
+    if (m_phase == Phase::Map || m_phase == Phase::Finale) {
+        const size_t every = m_trail.size() / std::max<size_t>(room, 1) + 1;
+        for (size_t i = 0; i < m_trail.size(); i += every)
+            look.spots.push_back(grown(m_trail[i]));
+    } else {
+        std::vector<Drop> near = m_trail;
+        const glm::vec2 middle(m_shot.target.x, m_shot.target.z);
+        const auto far = [&middle](const Drop& d) { return glm::distance(glm::vec2(d.spot), middle); };
+        const size_t count = std::min({near.size(), room, static_cast<size_t>(56)});
+        std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end(), [&far](const Drop& a, const Drop& b) { return far(a) < far(b); });
+        for (size_t i = 0; i < count; ++i)
+            look.spots.push_back(grown(near[i]));
+    }
     const bool map = m_phase == Phase::Map; // seen from far away it still needs its lines
-    context.post.outlineFadeStart = map ? 700.0f : 220.0f;
-    context.post.outlineFadeEnd = map ? 1200.0f : 620.0f;
+    context.post.outlineFadeStart = map ? 1100.0f : 220.0f;
+    context.post.outlineFadeEnd = map ? 1900.0f : 620.0f;
     look.page = m_fx->pageNow;
     look.dark = m_fx->darkNow;
     look.light = {m_fx->darkSpot.x / (720.0f * m_aspect), 1.0f - m_fx->darkSpot.y / 720.0f};
@@ -985,10 +960,9 @@ GameInput ParkMode::autoplay()
     if (m_phase == Phase::Battle)
         return m_battle.autoplay();
     GameInput input;
-    if (m_phase != Phase::Ride)
+    if (m_phase != Phase::Ride && m_phase != Phase::Travel)
         return input;
-    const Stage stage = stageOf(*m_fx->context, m_ride);
-    const Input in = m_rides[static_cast<size_t>(m_ride)]->autoplay(stage, view(m_aspect));
+    const Input in = m_phase == Phase::Travel ? m_journey.autoplay(journeyOf(*m_fx->context)) : m_rides[static_cast<size_t>(m_ride)]->autoplay(stageOf(*m_fx->context, m_ride), view(m_aspect));
     input.aim = in.aim;
     input.pointer = in.pointer;
     input.firePressed = in.pressed;

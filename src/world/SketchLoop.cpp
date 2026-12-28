@@ -260,12 +260,12 @@ float lengthOf(const Line& line, bool closed)
     return closed && !line.empty() ? length + glm::distance(line.back(), line.front()) : length;
 }
 
-Line cleaned(const Line& stroke)
+Line cleaned(const Line& stroke, float reach)
 {
     constexpr int kPasses = 4; // each one evens out what is about as long as two steps
     Line inside = stroke;
     for (glm::vec2& p : inside)
-        p = glm::clamp(p, glm::vec2(-kReach), glm::vec2(kReach));
+        p = glm::clamp(p, glm::vec2(-reach), glm::vec2(reach));
     Line line = even(inside, false);
     for (int pass = 0; pass < kPasses; ++pass) {
         const Line before = line;
@@ -292,7 +292,7 @@ Closing closed(const Line& line)
     return result;
 }
 
-Line rounded(const Line& loop, const std::vector<Post>& posts)
+Line rounded(const Line& loop, const std::vector<Post>& posts, float reach)
 {
     constexpr int kPasses = 90;
     constexpr float kStiffness = 0.25f; // both points give way, and every point belongs to many pairs
@@ -315,6 +315,8 @@ Line rounded(const Line& loop, const std::vector<Post>& posts)
         for (size_t i = 0; i < n; ++i) {
             for (size_t j = i + half + 1; j < n && j - i + half < n; ++j) {
                 const glm::vec2 gap = line[j] - line[i];
+                if (glm::dot(gap, gap) > 1.01f * kBeside * kBeside) // nearly all of them
+                    continue;
                 const float apart = glm::length(gap);
                 if (apart >= kBeside || std::abs(cross(along(i), along(j))) > 0.5f)
                     continue;
@@ -345,7 +347,7 @@ Line rounded(const Line& loop, const std::vector<Post>& posts)
             }
         }
         for (glm::vec2& p : line)
-            p = glm::clamp(p, glm::vec2(-kReach), glm::vec2(kReach));
+            p = glm::clamp(p, glm::vec2(-reach), glm::vec2(reach));
     }
     return even(line, true);
 }
@@ -395,7 +397,7 @@ Line silhouette(const Line& line)
 {
     constexpr float kThick = 12.0f; // half the width
     constexpr float kCell = 4.0f;
-    glm::vec2 lo(kReach), hi(-kReach);
+    glm::vec2 lo(1e9f), hi(-1e9f);
     for (const glm::vec2& p : line) {
         lo = glm::min(lo, p);
         hi = glm::max(hi, p);

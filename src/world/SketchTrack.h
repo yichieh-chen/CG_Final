@@ -13,6 +13,10 @@ namespace sketch {
 struct Map {
     std::function<float(const glm::vec2&)> height; // of the ground; below the sea where there is no island
     std::vector<Post> towers;
+    // The lost park is larger than the map of the editor.
+    float reach = kReach;
+    float longest = 2600.0f; // of a track; more than its control points can follow closely
+    int mostPoints = 40;
 };
 
 // A track along a line that somebody has drawn: a closed cubic B-spline with gentle hills, high enough above

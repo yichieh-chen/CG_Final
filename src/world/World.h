@@ -61,6 +61,7 @@ struct World {
     std::vector<IslandSite> sites;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;
+    glm::vec2 seaCenter{0.0f}; // where Water::moveTo() has put it
 
     std::vector<Building> buildings; // empty but in the last battle of the park
 

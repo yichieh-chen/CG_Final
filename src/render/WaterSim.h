@@ -9,7 +9,7 @@
 #include <vector>
 
 // Wave equation on the GPU: two float textures (height, previous height) that
-// take turns as source and target, covering +-kRippleHalfSize around the origin.
+// take turns as source and target, covering +-kRippleHalfSize around a middle that may move.
 class WaterSim {
 public:
     static constexpr int kSize = 512;
@@ -21,6 +21,10 @@ public:
     void calm(); // no waves at all
     void addDrop(const glm::vec2& xz, float radius, float strength);
     void addWavefront(const glm::vec2& point, const glm::vec2& direction, float width, float strength);
+
+    void moveTo(const glm::vec2& center) { m_goal = center; } // from the next step on; whole texels only, see kStride
+    static const float kStride;
+    const glm::vec2& center() const { return m_center; } // of what surface() shows
 
     void step(float dt, float damping); // is only noted down: time that nobody looks at costs nothing
     void catchUp();       // carries out the steps
@@ -43,6 +47,7 @@ private:
         float dt;
         float damping;
         std::vector<Impulse> impulses;
+        glm::vec2 center{0.0f};
     };
     void run(const Step& step);
     void clearStates();
@@ -50,6 +55,8 @@ private:
     Framebuffer m_states[2];
     Framebuffer m_surface;
     int m_current = 0;
+    glm::vec2 m_center{0.0f};
+    glm::vec2 m_goal{0.0f};
     std::vector<Impulse> m_impulses; // of the next step
     std::deque<Step> m_steps;        // since the last picture
     bool m_flat = false;             // the states have just been cleared

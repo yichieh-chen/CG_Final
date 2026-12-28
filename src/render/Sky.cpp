@@ -35,17 +35,18 @@ Sky::~Sky()
 
 Sky::Moment Sky::momentOf(const FrameContext& frame)
 {
-    return {glm::normalize(frame.sunDirection), frame.dusk, frame.storm, frame.cloudsMove, frame.cloudsMove ? frame.time : 0.0f};
+    return {glm::normalize(frame.sunDirection), frame.dusk, frame.storm, frame.cloudsMove, frame.cloudsMove ? frame.time : 0.0f, frame.style};
 }
 
 bool Sky::same(const Moment& a, const Moment& b)
 {
-    return a.sunDirection == b.sunDirection && a.dusk == b.dusk && a.storm == b.storm && a.cloudsMove == b.cloudsMove && a.cloudTime == b.cloudTime;
+    return a.sunDirection == b.sunDirection && a.dusk == b.dusk && a.storm == b.storm && a.cloudsMove == b.cloudsMove && a.cloudTime == b.cloudTime
+        && a.style == b.style;
 }
 
 bool Sky::jumped(const Moment& a, const Moment& b)
 {
-    return a.sunDirection != b.sunDirection || a.cloudsMove != b.cloudsMove || std::abs(a.cloudTime - b.cloudTime) > 3.0f
+    return a.sunDirection != b.sunDirection || a.cloudsMove != b.cloudsMove || a.style != b.style || std::abs(a.cloudTime - b.cloudTime) > 3.0f
         || std::abs(a.dusk - b.dusk) + std::abs(a.storm - b.storm) > 0.3f;
 }
 
@@ -53,6 +54,7 @@ void Sky::setUniforms(const Shader& shader, const Moment& moment, float flash, f
 {
     shader.set("uSunDir", moment.sunDirection);
     shader.set("uMood", glm::vec4(moment.dusk, moment.storm, flash, 0.0f));
+    shader.set("uStyle", static_cast<int>(moment.style));
     shader.set("uCloudsMove", moment.cloudsMove ? 1 : 0);
     shader.set("uCloudTime", moment.cloudTime);
     shader.set("uPixelScale", pixelScale);

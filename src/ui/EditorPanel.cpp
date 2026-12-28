@@ -362,6 +362,13 @@ void EditorPanel::drawWater(Targets& t)
 void EditorPanel::drawRendering(Targets& t)
 {
     PostSettings& p = t.post;
+    const ArtStyle style = t.settings.style;
+    int chosen = static_cast<int>(style);
+    if (ImGui::Combo("Style", &chosen, "Comic\0Realistic\0Coloured pencil\0Woodblock print\0")) {
+        t.settings.style = static_cast<ArtStyle>(chosen);
+        t.settingsChanged = true;
+    }
+    tip("How the whole picture is drawn, in the editor and in the game.");
     int quality = static_cast<int>(t.settings.quality);
     if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0")) {
         t.settings.quality = static_cast<Quality>(quality);
@@ -373,11 +380,15 @@ void EditorPanel::drawRendering(Targets& t)
     tip("Draws fewer pixels while the graphics card cannot keep up with 60 pictures a second.");
     ImGui::SameLine();
     ImGui::TextDisabled("%d x %d", t.stats.pictureSize.x, t.stats.pictureSize.y);
+    ImGui::BeginDisabled(style != ArtStyle::Comic); // the other styles do without
     ImGui::Checkbox("Flat bands", &p.bands);
     ImGui::SameLine();
     ImGui::Checkbox("Halftone dots", &p.dots);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(style != ArtStyle::Comic && style != ArtStyle::Woodblock);
     ImGui::Checkbox("Ink outline", &p.outline);
     slider("Line width", p.outlineWidth, 1, 5);
+    ImGui::EndDisabled();
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Dithering", &p.dither);
     tip("Fine noise that hides the steps in the colours of the sky.");
@@ -386,9 +397,11 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Parallax rock", &t.scene.parallax);
     ImGui::SameLine();
     ImGui::Checkbox("Rock normal map", &t.scene.rockRelief);
-    int style = static_cast<int>(p.dashStyle);
-    if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
-        p.dashStyle = static_cast<DashStyle>(style);
+    ImGui::BeginDisabled(style == ArtStyle::Pencil || style == ArtStyle::Woodblock); // always speed lines
+    int dash = static_cast<int>(p.dashStyle);
+    if (ImGui::Combo("Dash effect", &dash, "Speed lines\0Radial blur\0Chromatic warp\0"))
+        p.dashStyle = static_cast<DashStyle>(dash);
+    ImGui::EndDisabled();
     tip("Hold the left Shift key while the train runs to see it.");
 }
 

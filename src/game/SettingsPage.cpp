@@ -15,7 +15,7 @@ constexpr float kLeft = 64.0f; // all sizes in units of the canvas
 constexpr float kControl = 356.0f;
 constexpr float kControlWidth = 300.0f;
 constexpr float kControlHeight = 34.0f;
-constexpr float kRowHeight = 50.0f;
+constexpr float kRowHeight = 47.0f;
 constexpr ImU32 kIdle = IM_COL32(98, 70, 116, 255);
 constexpr ImU32 kSwitchedOff = IM_COL32(176, 154, 184, 255);
 
@@ -65,7 +65,7 @@ public:
             ImGui::PopID();
             const bool active = i == value;
             c.slab(x, m_y, width, kControlHeight * c.u, active ? color : hovered ? kViolet : kIdle);
-            const float size = 21.0f * c.u;
+            const float size = (count > 3 ? 17.0f : 21.0f) * c.u;
             c.text(x + 0.5f * width, m_y + 0.5f * (kControlHeight * c.u - size), size, active ? kInk : kPaper, name, Canvas::Align::Center);
             ++i;
         }
@@ -158,7 +158,7 @@ private:
 
 SettingsPage::Result SettingsPage::draw(const Canvas& c, Settings& settings)
 {
-    constexpr int kRows = 9; // and BACK
+    constexpr int kRows = 10; // and BACK
     const float u = c.u;
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
         m_row = (m_row + 1) % (kRows + 1);
@@ -174,11 +174,16 @@ SettingsPage::Result SettingsPage::draw(const Canvas& c, Settings& settings)
     ImGui::Begin("##settings", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
     Result result;
-    Rows rows(c, 128.0f, m_row);
+    Rows rows(c, 118.0f, m_row);
     int quality = static_cast<int>(settings.quality);
     if (rows.choice("QUALITY", quality, {"LOW", "MEDIUM", "HIGH"})) {
         settings.quality = static_cast<Quality>(quality);
         settings.qualityBy = Settings::ChosenBy::Player; // the game stops trying which one is fast enough
+        result.changed = true;
+    }
+    int style = static_cast<int>(settings.style);
+    if (rows.choice("STYLE", style, {"COMIC", "REAL", "PENCIL", "PRINT"})) {
+        settings.style = static_cast<ArtStyle>(style);
         result.changed = true;
     }
     result.changed |= rows.toggle("DYNAMIC RESOLUTION", settings.dynamicResolution);

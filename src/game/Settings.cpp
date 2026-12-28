@@ -11,6 +11,7 @@ namespace {
 template <class AnySettings, class Visit> void forEachSetting(AnySettings& s, const Visit& visit)
 {
     visit("quality", s.quality, s.qualityBy);
+    visit("style", s.style);
     visit("dynamic_resolution", s.dynamicResolution);
     visit("full_screen", s.fullscreen);
     visit("volume", s.masterVolume, 0.0f, 1.0f);
@@ -29,6 +30,7 @@ struct Writer {
         if (by != Settings::ChosenBy::Nobody) // or the next start would not look for the best one any more
             out << name << ' ' << qualityName(value) << '\n';
     }
+    void operator()(const char* name, ArtStyle value) const { out << name << ' ' << artStyleName(value) << '\n'; }
     void operator()(const char* name, bool value) const { out << name << (value ? " on\n" : " off\n"); }
     void operator()(const char* name, float value, float, float) const { out << name << ' ' << value << '\n'; }
 };
@@ -46,6 +48,12 @@ struct Reader {
             result = static_cast<Quality>(i);
             by = Settings::ChosenBy::Player;
         }
+    }
+    void operator()(const char* wanted, ArtStyle& result) const
+    {
+        for (int i = 0; i < kArtStyleCount; ++i)
+            if (name == wanted && value == artStyleName(static_cast<ArtStyle>(i)))
+                result = static_cast<ArtStyle>(i);
     }
     void operator()(const char* wanted, bool& result) const
     {

@@ -29,6 +29,7 @@ public:
     void setPaused(bool paused) { m_paused = paused && m_phase != Phase::Map; }
     void goBack(); // Esc
     bool wantsTitle() const { return m_wantsTitle; }
+    void setDifficulty(Difficulty difficulty) { m_difficulty = difficulty; } // of the rides that begin from now on
     GameInput autoplay();
 
 private:
@@ -91,6 +92,7 @@ private:
     std::array<int, park::kStops> m_stars{};
     std::vector<glm::vec3> m_trail; // ink that the train has left: x, z, radius
 
+    Difficulty m_difficulty = Difficulty::Normal;
     Phase m_phase = Phase::Map;
     float m_phaseTime = 0.0f; // of the player
     std::vector<park::RideId> m_chosen;

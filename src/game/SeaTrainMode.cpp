@@ -66,6 +66,7 @@ void SeaTrainMode::playPark(GameContext& context, std::optional<park::RideId> ri
     context.particles.clear();
     context.water.calm();
     context.post.dashStrength = 0.0f;
+    m_park.setDifficulty(m_difficulty);
     if (ride)
         m_park.enterRide(context, *ride);
     else

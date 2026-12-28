@@ -4,6 +4,7 @@
 #include "game/HudCanvas.h"
 #include "core/Picking.h"
 #include "core/Rng.h"
+#include "game/Difficulty.h"
 #include "render/RenderTypes.h"
 #include "world/World.h"
 
@@ -87,7 +88,11 @@ struct Stage {
     glm::mat4 pad{1.0f};
     std::function<float(const glm::vec2&)> waterHeight; // of the swell
     float time = 0.0f; // that has passed for the world
+    Difficulty difficulty = Difficulty::Normal;
 
+    // Everything that a difficulty changes in a ride goes through this one.
+    template <typename T>
+    T pick(T easy, T normal, T hard) const { return difficulty == Difficulty::Easy ? easy : difficulty == Difficulty::Hard ? hard : normal; }
     glm::vec3 at(const glm::vec3& local) const { return glm::vec3(pad * glm::vec4(local, 1.0f)); }
     glm::vec3 along(const glm::vec3& local) const { return glm::mat3(pad) * local; }
 };

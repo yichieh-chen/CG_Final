@@ -266,7 +266,7 @@ Stage ParkMode::stageOf(const GameContext& context, RideId ride)
 {
     const WaterSettings& water = context.water.settings;
     const float time = context.world.time;
-    return {context.world, *m_fx, m_rng, padOf(ride), [&water, time](const glm::vec2& p) { return sineWaveHeight(water, p, time); }, time};
+    return {context.world, *m_fx, m_rng, padOf(ride), [&water, time](const glm::vec2& p) { return sineWaveHeight(water, p, time); }, time, m_difficulty};
 }
 
 void ParkMode::showMap(GameContext& context)

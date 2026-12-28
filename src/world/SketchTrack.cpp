@@ -25,7 +25,6 @@ constexpr float kClearance = 17.5f;  // from rail to rail: a train with its gun 
 constexpr float kNear = 11.0f;       // on the map: two trains side by side do not have room
 constexpr float kOwnTrack = 60.0f;   // along the track that belongs to one place
 constexpr size_t kSoft = 4;          // points to either side over which corners of the profile are evened out
-constexpr float kLongest = 2600.0f;  // more than 40 control points can follow closely
 
 using Row = std::vector<float>; // a height for every point of a loop
 
@@ -362,8 +361,8 @@ std::vector<ControlPoint> trackOn(const Line& loop, const Map& map)
 {
     constexpr float kTolerance = 1.6f;
     constexpr float kLowestPoint = 5.0f; // few points have to swing far for a hill, but nobody can grab one under water
-    constexpr int kLeast = 6, kMost = 40;
-    if (loop.empty() || lengthOf(loop, true) > kLongest)
+    constexpr int kLeast = 6;
+    if (loop.empty() || lengthOf(loop, true) > map.longest)
         return {};
     std::optional<std::vector<Meeting>> meetings = meetingsOf(loop);
     constexpr size_t kTooMany = 8;
@@ -376,10 +375,10 @@ std::vector<ControlPoint> trackOn(const Line& loop, const Map& map)
     for (size_t i = 0; i < loop.size(); ++i)
         line.push_back({loop[i].x, (*heights)[i], loop[i].y});
     for (float tolerance = kTolerance; tolerance > 0.3f; tolerance *= 0.6f) { // the closer, the more points to drag
-        const CurveFit fit = fitClosedBSpline(line, tolerance, kLeast, kMost);
+        const CurveFit fit = fitClosedBSpline(line, tolerance, kLeast, map.mostPoints);
         std::vector<ControlPoint> points;
         for (const glm::vec3& p : fit.controls)
-            points.push_back({Track::clampToEditArea({p.x, std::max(p.y, kLowestPoint), p.z})});
+            points.push_back({map.reach > kReach ? glm::max(p, glm::vec3(-map.reach - 40.0f, kLowestPoint, -map.reach - 40.0f)) : Track::clampToEditArea({p.x, std::max(p.y, kLowestPoint), p.z})});
         bank(points);
         Track track;
         track.setPoints(points);
@@ -402,7 +401,7 @@ glm::vec2 extentOf(const Line& line)
 }
 
 // A loop that is too short for a train grows around its middle, and stays on the map.
-Line bigEnough(Line loop)
+Line bigEnough(Line loop, float reach)
 {
     constexpr float kLeast = 240.0f;
     const float grow = kLeast / std::max(lengthOf(loop, true), 1.0f);
@@ -417,7 +416,7 @@ Line bigEnough(Line loop)
         lo = glm::min(lo, p);
         hi = glm::max(hi, p);
     }
-    const glm::vec2 shift = glm::max(-kReach - lo, glm::vec2(0.0f)) + glm::min(kReach - hi, glm::vec2(0.0f));
+    const glm::vec2 shift = glm::max(-reach - lo, glm::vec2(0.0f)) + glm::min(reach - hi, glm::vec2(0.0f));
     for (glm::vec2& p : loop)
         p += shift;
     return loop;
@@ -432,18 +431,18 @@ Result trackAlong(const Line& stroke, const Map& map)
     constexpr float kKnot = 45.0f; // a curl that is no more than a slip of the hand
     constexpr float kFaithful = 0.6f; // of the line has to be left
     constexpr size_t kMostCrossings = 12; // some of them vanish with the tightest bends
-    const Line line = cleaned(stroke);
+    const Line line = cleaned(stroke, map.reach);
     if (lengthOf(line, false) < kShortest || glm::length(extentOf(line)) < kSmallest)
         return {{}, "Too short! Draw a big loop."};
 
     // Around the lighthouses if that is possible.
     const auto build = [&](const Line& loop) {
-        const Line big = bigEnough(loop);
+        const Line big = bigEnough(loop, map.reach);
         const bool atTower = std::any_of(map.towers.begin(), map.towers.end(), [&](const Post& tower) {
             return std::any_of(big.begin(), big.end(), [&](const glm::vec2& p) { return glm::distance(p, tower.place) < tower.radius + kBend; });
         });
-        const std::vector<ControlPoint> points = trackOn(rounded(big, map.towers), map);
-        return points.empty() && atTower ? trackOn(rounded(big, {}), map) : points;
+        const std::vector<ControlPoint> points = trackOn(rounded(big, map.towers, map.reach), map);
+        return points.empty() && atTower ? trackOn(rounded(big, {}, map.reach), map) : points;
     };
     const Closing closing = closed(line);
     Line loop = closing.drawn;
@@ -452,7 +451,7 @@ Result trackAlong(const Line& stroke, const Map& map)
     const float whole = lengthOf(loop, true);
     while (lengthOf(loop, true) > kFaithful * whole) {
         const std::vector<Cross> all = crossings(loop);
-        if (all.size() <= kMostCrossings && lengthOf(loop, true) < 1.15f * kLongest) { // rounding makes it shorter
+        if (all.size() <= kMostCrossings && lengthOf(loop, true) < 1.15f * map.longest) { // rounding makes it shorter
             Result result{build(loop), ""};
             if (!result.points.empty())
                 return result;

@@ -18,6 +18,8 @@ constexpr float kMaxCourant2 = 0.5f;
 
 } // namespace
 
+const float WaterSim::kStride = 32.0f * kTexelSize;
+
 WaterSim::WaterSim()
     : m_surface(kSize, kSize, {GL_RGBA16F}, 0), m_stepShader("fullscreen.vert", "ripple_step.frag"),
       m_impulseShader("ripple_impulse.vert", "ripple_impulse.frag"),
@@ -66,7 +68,7 @@ void WaterSim::step(float dt, float damping)
 {
     if (dt <= 0.0f)
         return;
-    m_steps.push_back({dt, damping, std::move(m_impulses)});
+    m_steps.push_back({dt, damping, std::move(m_impulses), m_goal});
     m_impulses.clear();
 }
 
@@ -99,6 +101,8 @@ void WaterSim::run(const Step& step)
     m_states[1 - m_current].bind();
     m_stepShader.use();
     m_stepShader.set("uState", 0);
+    m_stepShader.set("uShift", glm::ivec2(glm::round((step.center - m_center) / kTexelSize)));
+    m_center = step.center;
     m_stepShader.set("uCourant2", std::min(courant * courant, kMaxCourant2));
     m_stepShader.set("uDamping", std::clamp(step.damping, 0.0f, 1.0f));
     m_states[m_current].color().bind(0);
@@ -114,9 +118,9 @@ void WaterSim::run(const Step& step)
     m_impulseShader.set("uTravel", kWaveSpeed * step.dt);
     for (const Impulse& impulse : step.impulses) {
         m_impulseShader.set("uShape", impulse.wavefront ? 1 : 0);
-        m_impulseShader.set("uCenter", impulse.wavefront ? glm::vec2(0.0f) : impulse.point);
+        m_impulseShader.set("uCenter", impulse.wavefront ? glm::vec2(0.0f) : impulse.point - m_center);
         m_impulseShader.set("uExtent", impulse.wavefront ? kRippleHalfSize : 3.5f * impulse.size);
-        m_impulseShader.set("uPoint", impulse.point);
+        m_impulseShader.set("uPoint", impulse.point - m_center);
         m_impulseShader.set("uDirection", impulse.direction);
         m_impulseShader.set("uSize", impulse.size);
         m_impulseShader.set("uLength", kCrestHalfLength);

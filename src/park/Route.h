@@ -10,6 +10,7 @@ namespace park {
 
 glm::mat4 padOf(RideId id);     // see Stage::pad
 std::vector<Building> buildings(); // all rides, for World::buildings
+bool inView(RideId id, const glm::vec3& p); // behind or beside a ride, from where some of its rounds are seen
 glm::vec3 stopOf(RideId id);    // where the railway should pass, on the map
 
 struct Route {

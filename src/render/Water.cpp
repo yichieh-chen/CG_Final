@@ -134,7 +134,7 @@ float sineWaveHeight(const WaterSettings& settings, const glm::vec2& xz, float t
         const WaveTerm term = waveTerm(wave, settings);
         height += term.amplitude * std::sin(glm::dot(term.k, xz) - term.speed * time);
     }
-    return height * (1.0f - glm::smoothstep(kSwellFadeStart, kSwellFadeEnd, glm::length(xz)));
+    return height * (1.0f - glm::smoothstep(kSwellFadeStart, kSwellFadeEnd, glm::distance(xz, settings.center)));
 }
 
 // The formulas and constants of whirlpool.glsl.
@@ -225,6 +225,8 @@ void Water::Impl::bindSurface(const Shader& shader, const WaterSettings& setting
         shader.set(waveUniformNames()[i].c_str(), glm::vec4(term.k, term.speed, term.amplitude));
     }
     shader.set("uSwellFade", glm::vec2(kSwellFadeStart, kSwellFadeEnd));
+    shader.set("uSeaCenter", settings.center);
+    shader.set("uRippleCenter", ripples.center());
     shader.set("uTime", time);
     shader.set("uHeightMap", 0);
     shader.set("uHeightMapStrength", settings.chop());
@@ -353,6 +355,13 @@ Water::Crest Water::bigWave(const glm::vec2& xz) const
     const glm::vec2 side(-wall.direction.y, wall.direction.x);
     const float along = glm::clamp(glm::dot(xz - wall.crest, side), -WaterSim::kCrestHalfLength, WaterSim::kCrestHalfLength);
     return {wall.crest + along * side, wall.stands()};
+}
+
+glm::vec2 Water::moveTo(const glm::vec2& xz)
+{
+    settings.center = WaterSim::kStride * glm::round(xz / WaterSim::kStride);
+    m_impl->ripples.moveTo(settings.center);
+    return settings.center;
 }
 
 void Water::calm()
@@ -517,6 +526,9 @@ void Water::draw(const FrameContext& frame)
             lo = glm::min(lo, reach * lo);
             hi = glm::max(hi, reach * hi);
         }
+        const glm::vec3 middle(settings.center.x, 0.0f, settings.center.y);
+        lo += middle;
+        hi += middle;
         return frustum.intersectsBox(lo, hi);
     });
     glDisable(GL_DEPTH_CLAMP);

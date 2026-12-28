@@ -109,7 +109,7 @@ vec4 visibleSwell(vec2 xz, vec2 travel, Footprint pixel)
 {
     vec4 sum = vec4(0.0);
     // Six waves repeat to the eye when one sees many of them at once: gusts break the pattern.
-    float gust = mix(1.0, 0.2 + valueNoise(xz * 0.012 - 0.04 * uTime * travel), smoothstep(uSwellFade.x, uSwellFade.y, length(xz)));
+    float gust = mix(1.0, 0.2 + valueNoise(xz * 0.012 - 0.04 * uTime * travel), smoothstep(uSwellFade.x, uSwellFade.y, length(xz - uSeaCenter)));
     for (int i = 0; i < WAVE_COUNT; ++i) {
         vec2 k = uWaves[i].xy;
         float number = length(k);

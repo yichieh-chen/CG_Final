@@ -20,7 +20,7 @@ constexpr float kSnap = 20.0f;    // so close to its beginning, the end of a lin
 float lengthOf(const Line& line, bool closed);
 
 // Without doubled points, at even distances and without the shaking of the hand.
-Line cleaned(const Line& stroke);
+Line cleaned(const Line& stroke, float reach = kReach);
 
 // A clean line on its way to a loop.
 struct Closing {
@@ -37,7 +37,7 @@ struct Post {
 };
 // The points of a closed loop at even distances: corners are blunted, tight bends opened, and stretches
 // that would run into each other side by side are moved apart. Empty when there is no room for that.
-Line rounded(const Line& loop, const std::vector<Post>& posts);
+Line rounded(const Line& loop, const std::vector<Post>& posts, float reach = kReach);
 
 // The places where a loop crosses itself: each between the point with this index and the next one.
 struct Cross {

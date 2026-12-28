@@ -1490,6 +1490,7 @@ FrameContext App::frameContext() const
     frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
     frame.sunDirection = world.sunDirection;
     frame.time = world.time;
+    frame.seaCenter = world.seaCenter;
     frame.dusk = weather.dusk();
     frame.storm = weather.storm();
     // A plan of the track has no sky to flash, and a paused picture must not stay lit.

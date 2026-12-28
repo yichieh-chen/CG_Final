@@ -995,6 +995,7 @@ void GhostHouse::begin(Stage& stage, int round)
         m_carrySpeed = 0.0f;
         m_batLamp = -1;
         setDolls(stage);
+        hint("In your light she cannot move. Keep it on her until she breaks!", 5.0f);
     } else {
         m_cycle = 0;
         m_wrong = 0;
@@ -1498,7 +1499,7 @@ void GhostHouse::setDolls(Stage& stage)
         return;
     m_dolls.erase(std::remove_if(m_dolls.begin(), m_dolls.end(), [](const Doll& d) { return !d.alive; }), m_dolls.end());
     const bool red = std::any_of(m_dolls.begin(), m_dolls.end(), [](const Doll& d) { return d.jester; });
-    if ((m_lit == 2 || m_lit == 3) && !red) {
+    if ((m_lit == 2 || (m_lit == 3 && stage.difficulty == Difficulty::Hard)) && !red) {
         constexpr std::array<int, 4> kSides{0, 1, 4, 5};
         Doll probe;
         probe.jester = true;
@@ -1515,12 +1516,12 @@ void GhostHouse::setDolls(Stage& stage)
             hint("RED ones walk only IN the light. Keep it off them!", 4.0f);
     }
     const int have = static_cast<int>(std::count_if(m_dolls.begin(), m_dolls.end(), [](const Doll& d) { return !d.jester; }));
-    const int wanted = (m_lit == 0 ? 2 : 3) + (m_lit > 1 ? stage.pick(-1, 0, 0) : 0) + (m_lit > 0 ? stage.pick(0, 0, 1) : 0);
+    const int wanted = m_lit == 0 ? stage.pick(1, 1, 2) : m_lit == 1 ? stage.pick(1, 2, 4) : stage.pick(2, 2, 4); // one light can watch two, not more
     for (int i = have; i < wanted; ++i) {
         const int route = freeRoute(stage);
         const glm::vec3 start = routePlace(route, 99.0f);
         const bool taken = std::any_of(m_dolls.begin(), m_dolls.end(), [&](const Doll& d) { return d.alive && glm::distance(dollPlace(d), start) < kDollRoom + 0.2f; });
-        addDoll(stage, route, kReach + routeLength(route), 0.8f + 0.7f * static_cast<float>(i - have), false);
+        addDoll(stage, route, kReach + routeLength(route), (m_lit == 0 ? stage.pick(3.0f, 2.0f, 0.8f) : 0.8f) + stage.pick(2.5f, 1.8f, 0.7f) * static_cast<float>(i - have), false);
         if (taken) { // comes later
             m_dolls.back().alive = false;
             m_dolls.back().gone = 1.5f;
@@ -1596,7 +1597,7 @@ void GhostHouse::lightLantern(Stage& stage, int index)
         stage.fx.impact(0.12f);
         return;
     }
-    m_nextFail = m_lit == 1 ? 1.0f : m_lit == 3 ? 2.2f : 0.0f;
+    m_nextFail = m_lit == 1 ? 1.0f : m_lit == 3 && stage.difficulty == Difficulty::Hard ? 2.2f : 0.0f;
     setDolls(stage);
 }
 
@@ -1718,7 +1719,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
     const glm::vec3 source = kPumpkin + glm::vec3(0.0f, kPumpkinFlame, 0.0f);
     if (!m_carrying && !finishing) {
         const float before = m_ember;
-        m_ember = std::min(m_ember + dt / 4.6f, 1.0f);
+        m_ember = std::min(m_ember + dt / stage.pick(3.0f, 3.4f, 4.6f), 1.0f);
         if (m_ember >= 1.0f && before < 1.0f) {
             stage.fx.sound(Sound::PowerUp, 0.5f);
             stage.fx.sparks(stage.at(source), stage.along(kY), 24);
@@ -1738,8 +1739,8 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
     if (m_carrying) {
         // A mouse reports in bursts, so one step alone says little.
         m_carrySpeed = approach(m_carrySpeed, glm::distance(input.pointer, m_lastPointer) / std::max(m_real, 0.004f), 14.0f, m_real);
-        const float speed = m_carrySpeed;
-        m_flame = std::min(m_flame + (speed > 1150.0f ? -std::min((speed - 1150.0f) / 420.0f, 5.0f) : 1.3f) * m_real, 1.0f);
+        const float speed = m_carrySpeed, calm = stage.pick(2200.0f, 1800.0f, 1150.0f);
+        m_flame = std::min(m_flame + (speed > calm ? -std::min((speed - calm) / 420.0f, 5.0f) : 1.3f) * m_real, 1.0f);
         if (!input.held) {
             m_carrying = false;
         } else if (m_flame <= 0.0f) {
@@ -1776,7 +1777,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         l.glow = approach(l.glow, l.lit ? 1.0f : 0.0f, 5.0f, dt);
 
     // The dolls
-    const float pace = stage.pick(0.8f, 1.72f, 1.78f) * (1.35f + 0.19f * static_cast<float>(m_lit) + 0.006f * m_age) * (m_failed ? 0.5f : m_carrying ? 0.8f : 1.0f); // they respect the fire
+    const float pace = stage.pick(0.55f, 0.85f, 1.78f) * (1.35f + 0.19f * static_cast<float>(m_lit) + 0.006f * m_age) * (m_failed ? stage.pick(0.0f, 0.25f, 0.5f) : m_carrying ? 0.8f : 1.0f); // they respect the fire
     for (Doll& d : m_dolls) {
         if (!d.alive) {
             if (d.gone > 0.0f)
@@ -1819,7 +1820,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
             d.gone = 0.001f;
             m_carrying = false;
             for (Doll& other : m_dolls) // a moment to breathe
-                driveBack(other, 4.0f);
+                driveBack(other, stage.pick(12.0f, 9.0f, 4.0f));
             continue;
         }
         if (std::any_of(m_dolls.begin(), m_dolls.end(), [](const Doll& other) { return other.alive && other.leap >= 0.0f; }))
@@ -1827,7 +1828,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         const bool walks = d.wait <= 0.0f && d.lit == d.jester;
         if (walks) {
             const float before = d.step;
-            const float way = (d.jester ? 2.3f : pace) * dt * 2.0f * std::pow(std::abs(std::sin(kPi * d.step)), 2.0f); // in jerks
+            const float way = (d.jester ? stage.pick(1.1f, 1.5f, 2.3f) : pace) * dt * 2.0f * std::pow(std::abs(std::sin(kPi * d.step)), 2.0f); // in jerks
             d.step += dt * 2.3f;
             if (dollFits(d, routePlace(d.route, std::max(d.d - way - kReach, 0.0f))))
                 d.d -= way;
@@ -1837,7 +1838,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         if (d.jester && !d.lit && d.d < d.home && dollFits(d, routePlace(d.route, d.d + 0.7f * dt - kReach)))
             d.d += 0.7f * dt; // sneaks back when nobody looks
         if (d.lit && !d.jester && !m_carrying) {
-            d.crack += m_real / stage.pick(0.9f, 1.4f, 1.4f);
+            d.crack += m_real / stage.pick(0.7f, 0.9f, 1.4f);
             if (stage.rng.uniform() < 9.0f * m_real)
                 stage.fx.sparks(stage.at(dollChest(d)), stage.along(kY), 2);
             if (d.crack >= 1.0f) {

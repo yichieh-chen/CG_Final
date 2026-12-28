@@ -210,8 +210,9 @@ int main(int, char** argv)
             CHECK(seconds > 25.0f && seconds < 80.0f);
     }
 
-    // Who does not touch a key in the lesson gets the first arm at about 10.6 s, on the middle lane. Who stays is hit once, who is
-    // beside it is not, on either side. The first hit costs a heart only on Hard, where the arm is a little sooner.
+    // Who does not touch a key in the lesson gets the first arm at about 10.2 s, on the middle lane. Who stays is hit once, who is
+    // beside it is not, on either side. The first hit costs a heart only on Hard, where the arm is a little sooner
+    // and the next one is there at 11.4 s.
     const auto firstBlow = [&with](char key, float from, Difficulty difficulty = Difficulty::Normal) {
         const auto ride = park::makeDragon(with(6));
         return watch(*ride, 9, [&ride, key, from](const park::Stage& stage, const PassView& view, int, float seconds) {
@@ -219,14 +220,14 @@ int main(int, char** argv)
             input.left = key == 'A' && seconds > from && seconds < from + 0.1f;
             input.right = key == 'D' && seconds > from && seconds < from + 0.1f;
             return input;
-        }, nullptr, 1, 11.4f, difficulty);
+        }, nullptr, 1, difficulty == Difficulty::Hard ? 10.9f : 11.4f, difficulty);
     };
     CHECK(firstBlow(0, 0.0f).freeHits == 1 && firstBlow(0, 0.0f).hurts == 0);
     CHECK(firstBlow(0, 0.0f, Difficulty::Hard).freeHits == 0 && firstBlow(0, 0.0f, Difficulty::Hard).hurts == 1);
     CHECK(firstBlow('A', 9.6f).freeHits == 0);
     CHECK(firstBlow('D', 9.6f).freeHits == 0);
-    CHECK(firstBlow('A', 10.2f).freeHits == 0);  // late, but out of the way in time
-    CHECK(firstBlow('A', 10.95f).freeHits == 1); // it has already hit
+    CHECK(firstBlow('A', 9.8f).freeHits == 0);  // late, but out of the way in time
+    CHECK(firstBlow('A', 10.55f).freeHits == 1); // it has already hit
 
     // Whatever costs a heart is at the boat in that moment, however badly somebody plays.
     for (const int kind : {0, 1, 2}) {
@@ -334,11 +335,15 @@ int main(int, char** argv)
         CHECK(result.quality > 0.6f);
     }
 
-    // How hard it is: five hearts have to be enough for nearly everybody, also on Hard.
+    // How hard it is, with five hearts: Normal is for everybody, Hard costs an average player about three, and who is good at it
+    // still gets through with nearly all.
     const auto all = [&with] { return park::makeDragon(with(6)); };
-    CHECK(parktest::standing(all, parktest::kAverage, Difficulty::Normal, 5, 4).hurts <= 0.5f);
-    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Normal, 5, 4).hurts <= 1.5f);
-    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Hard, 5, 4).hurts <= 2.75f);
+    CHECK(parktest::standing(all, parktest::kAverage, Difficulty::Normal, 5, 8).hurts <= 1.0f);
+    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Normal, 5, 8).hurts <= 4.25f);
+    CHECK(parktest::standing(all, parktest::kSkilled, Difficulty::Hard, 5, 8).hurts <= 1.0f);
+    const float hard = parktest::standing(all, parktest::kAverage, Difficulty::Hard, 5, 8).hurts;
+    CHECK(hard >= 1.75f && hard <= 4.25f);
+    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Hard, 5, 8).hurts <= 9.5f);
 
     // The same fight at every frame rate, also when it begins again after a loss in the middle of the night.
     for (const float dt : {1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 144.0f}) {

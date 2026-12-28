@@ -1117,25 +1117,25 @@ public:
         }
         m_playing = true;
         m_round = round;
-        m_tune.window = stage.pick(0.32f, 0.29f, 0.25f);
-        m_tune.tempo = stage.pick(0.86f, 0.92f, 0.98f);
-        m_tune.lazy = stage.pick(6, 4, 4);
-        m_tune.roll = stage.pick(2.0f, 1.8f, 1.6f);
-        m_tune.boom = stage.pick(2.1f, 1.8f, 1.5f);
-        m_tune.shot = stage.pick(2.4f, 2.0f, 1.7f);
-        m_tune.ballSpeed = stage.pick(8.0f, 9.5f, 11.0f);
-        m_tune.newHat = stage.pick(true, true, false);
-        m_tune.hatAfter = stage.pick(1, 3, 4);
-        m_tune.rallies = stage.pick(3, 3, 4);
-        m_tune.gap = stage.pick(1.15f, 1.0f, 0.95f);
-        m_tune.mixed = stage.pick(3, 5, 6);
-        m_tune.rally = stage.pick(2.0f, 1.8f, 1.5f);
-        m_tune.kegs = stage.pick(8.0f, 6.5f, 5.0f);
-        m_tune.flight = stage.pick(0.3f, 0.33f, 0.38f);
-        m_tune.saw = stage.pick(2.8f, 2.4f, 2.0f);
-        m_tune.green = stage.pick(6.0f, 4.5f, 3.6f);
-        m_tune.aside = stage.pick(3.5f, 4.5f, 5.5f);
-        m_tune.slap = stage.pick(1.42f, 1.4f, 1.36f);
+        m_tune.window = stage.pick(0.32f, 0.24f, 0.23f);
+        m_tune.tempo = stage.pick(0.86f, 0.96f, 1.05f);
+        m_tune.lazy = stage.pick(6, 3, 3);
+        m_tune.roll = stage.pick(2.0f, 1.35f, 1.15f);
+        m_tune.boom = stage.pick(2.1f, 1.25f, 1.05f);
+        m_tune.shot = stage.pick(2.4f, 1.6f, 1.4f);
+        m_tune.ballSpeed = stage.pick(8.0f, 10.0f, 10.5f);
+        m_tune.newHat = stage.pick(true, false, false);
+        m_tune.hatAfter = stage.pick(1, 8, 14);
+        m_tune.rallies = stage.pick(3, 5, 5);
+        m_tune.gap = stage.pick(1.15f, 0.6f, 0.5f);
+        m_tune.mixed = stage.pick(3, 10, 18);
+        m_tune.rally = stage.pick(2.0f, 1.5f, 1.5f);
+        m_tune.kegs = stage.pick(8.0f, 5.5f, 4.2f);
+        m_tune.flight = stage.pick(0.3f, 0.42f, 0.5f);
+        m_tune.saw = stage.pick(2.8f, 1.9f, 1.6f);
+        m_tune.green = stage.pick(6.0f, 3.2f, 2.3f);
+        m_tune.aside = stage.pick(3.5f, 5.5f, 6.5f);
+        m_tune.slap = stage.pick(1.42f, 1.33f, 1.31f);
         m_tune.slapHurts = stage.pick(false, true, true);
         m_tune.read = stage.pick(4.3f, 4.3f, 4.0f);
         m_note = m_nextNote = {};
@@ -1483,7 +1483,7 @@ void PirateShip::beginRhythm(const Stage& stage)
     for (const int pass : {kHoldFrom, kHoldFrom + 1, kHoldFrom + 2})
         add(pass, kHoldOn);
     using Mix = std::array<int, kLastPass - kMixFrom + 1>;
-    const Mix mix = stage.pick(Mix{kOneTap, kTwoTaps, kOneTap, kHoldOn, kOneTap}, Mix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps}, Mix{kTwoTaps, kHoldOn, kOneTap, kTwoTaps, kHoldOn});
+    const Mix mix = stage.pick(Mix{kOneTap, kTwoTaps, kOneTap, kHoldOn, kOneTap}, Mix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps}, Mix{kTwoTaps, kHoldOn, kTwoTaps, kTwoTaps, kHoldOn});
     for (size_t i = 0; i < mix.size(); ++i)
         add(kMixFrom + static_cast<int>(i), mix[i]);
     most(static_cast<float>(m_notes.size()) + 4.0f); // the last two count twice
@@ -1949,8 +1949,8 @@ void PirateShip::beginDeck(Stage& stage)
     const float gap = m_tune.gap;
     barrels(t, 1);
     explain(kBarrelLesson);
-    barrels(t += 1.8f * gap, 2);
-    barrels(t += 1.6f * gap, 2);
+    barrels(t += std::max(1.8f * gap, 1.08f), 2);
+    barrels(t += std::max(1.6f * gap, 0.96f), 2);
     float from = side(); // the boom always comes back from where it has gone
     float free = 0.0f; // it has to come to rest before
     const auto boom = [&] {

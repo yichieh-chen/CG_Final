@@ -755,7 +755,12 @@ constexpr float kLead = 2.6f;        // seconds in which one sees what comes
 enum Seg { kBreak, kSpinUp, kHops, kWind, kFerry, kRun, kFlight, kHome };
 enum Thing { kDinghy, kBuoy, kWhale };
 constexpr float kPatrol = 0.6f;      // size of the buoys
-constexpr std::array<Drop, 5> kSeaWay{{{0.3f, kDinghy}, {3.9f, kBuoy}, {7.0f, kWhale}, {11.4f, kBuoy}, {14.4f, kDinghy, 1}}};
+constexpr std::array<Drop, 7> kSeaWay{{{0.3f, kDinghy}, {3.9f, kBuoy}, {7.0f, kWhale}, {11.4f, kBuoy}, {14.4f, kDinghy, 1}, {16.6f, kBuoy, 1}, {18.8f, kWhale, 2}}};
+// How many of them come on this difficulty.
+float seaWay(const Stage& stage)
+{
+    return static_cast<float>(std::count_if(kSeaWay.begin(), kSeaWay.end(), [&](const Drop& d) { return d.level <= stage.pick(0, 1, 2); }));
+}
 constexpr float kTideSpeed = 17.0f;
 constexpr float kFallOver = 1.05f;   // radians of tilt: the end of the axle is in the water
 constexpr float kUnsteady = 0.5f;    // from here on it topples
@@ -818,7 +823,7 @@ public:
             m_lastSlow = -10.0f;
             m_style = 0.0f;
             m_tired = false;
-            m_buoys = stage.pick(kSpareBuoys, 2, 1);
+            m_buoys = stage.pick(kSpareBuoys, 1, 0);
             m_finale = 0;
             m_rings = {0.25f, 0.0f, 0.0f};
             m_hand = {0.0f, 20.0f, kCatchZ};
@@ -1290,8 +1295,8 @@ private:
     {
         Fx& fx = stage.fx;
         const bool backwards = m_nextDrop >= 10;
-        m_pace = stage.pick(1.0f, 0.9f, 0.78f);
-        m_reach = stage.pick(5.2f, 4.7f, 4.2f);
+        m_pace = stage.pick(1.0f, 0.75f, 0.61f);
+        m_reach = stage.pick(5.2f, 4.0f, 3.4f);
         // Before they cost anything: how to grab and to throw a guest, then the same with a bomb
         for (const Faller& f : m_fallers) {
             const bool bomb = f.what == kBomb;
@@ -1303,7 +1308,7 @@ private:
             if (held || f.state == Fall::Thrown || f.state == Fall::Flung)
                 teach(stage, bomb ? kThrowBomb : kThrow, held && f.age > 0.05f, !held);
         }
-        const float wanted = m_finale > 0 && !m_done ? 0.0f : m_done ? 1.1f : backwards ? stage.pick(-0.28f, -0.3f, -0.36f) : stage.pick(0.2f, 0.22f, 0.27f);
+        const float wanted = m_finale > 0 && !m_done ? 0.0f : m_done ? 1.1f : backwards ? stage.pick(-0.28f, -0.32f, -0.4f) : stage.pick(0.2f, 0.24f, 0.3f);
         m_spin += (wanted - m_spin) * std::min(1.8f * dt, 1.0f);
         m_angle += m_spin * dt;
         for (Gondola& g : m_gondolas)
@@ -1390,7 +1395,7 @@ private:
             if ((l.age += dt) > 0.6f)
                 m_pierWho[static_cast<size_t>(l.place)] = l.who;
         m_landing.erase(std::remove_if(m_landing.begin(), m_landing.end(), [](const Landing& l) { return l.age > 0.6f; }), m_landing.end());
-        const float people = stage.pick(12.0f, 12.0f, 16.0f) + static_cast<float>(kLastFall);
+        const float people = stage.pick(12.0f, 16.0f, 18.0f) + static_cast<float>(kLastFall);
         m_quality[0] = std::max((0.6f * static_cast<float>(m_saved) + 0.25f * m_style) / people + 0.15f * static_cast<float>(m_treats) / 4.0f - 0.02f * static_cast<float>(m_fumbles), 0.0f);
     }
 
@@ -1410,7 +1415,7 @@ private:
                 m_alone = false;
             if (!m_alone) // the first guest and the first bomb have the stage for themselves
                 m_rainAge += dt;
-            while (m_nextDrop < static_cast<int>(kRain.size()) && kRain[static_cast<size_t>(m_nextDrop)].level > stage.pick(0, 0, 1))
+            while (m_nextDrop < static_cast<int>(kRain.size()) && kRain[static_cast<size_t>(m_nextDrop)].level > stage.pick(0, 1, 2))
                 ++m_nextDrop;
             const bool all = m_nextDrop >= static_cast<int>(kRain.size());
             const bool firstBomb = !all && !m_bombSeen && kRain[static_cast<size_t>(m_nextDrop)].what == kBomb;
@@ -1495,7 +1500,7 @@ private:
                     m_fallers.push_back(f);
                 }
                 fx.word("HEEELP!", out(stage, m_wreck + glm::vec3(0.0f, 3.0f, 8.0f)), hud::kOrange, 0.8f);
-                slow(stage, stage.pick(0.3f, 0.36f, 0.42f), 4.5f);
+                slow(stage, stage.pick(0.3f, 0.45f, 0.6f), stage.pick(4.5f, 3.8f, 3.0f));
             }
             if (m_wreck.y < 3.6f) {
                 m_wreck.y = 3.6f;
@@ -1569,7 +1574,7 @@ private:
             stage.fx.word(f.place == 1 ? "TWO!" : "THREE!", p + glm::vec3(0.0f, 4.0f, 0.0f), hud::kOrange, 0.9f);
         }
         if (f.last && f.place < 2)
-            slow(stage, stage.pick(0.3f, 0.36f, 0.42f), 2.2f);
+            slow(stage, stage.pick(0.3f, 0.45f, 0.6f), stage.pick(2.2f, 1.8f, 1.4f));
     }
 
     // A flick throws, everything else only opens the hand.
@@ -1669,11 +1674,11 @@ private:
                 f.turn = 0.0f;
                 break;
             }
-            const float hard = f.last ? 1.0f : stage.pick(0.85f, 1.05f, 1.4f) + 0.12f * static_cast<float>(m_nextDrop) / static_cast<float>(kRain.size());
+            const float hard = f.last ? 1.0f : stage.pick(0.85f, 1.5f, 2.05f) + 0.12f * static_cast<float>(m_nextDrop) / static_cast<float>(kRain.size());
             const float most = hard * (f.what == kStrongman ? 15.5f : f.what == kUmbrella ? 4.6f : f.what == kBird ? 6.5f : f.what == kBomb ? 8.0f : f.last ? 9.0f : 10.0f);
             const float pull = f.what == kStrongman ? 22.0f : 13.0f;
             f.v.y = std::max(f.v.y - pull * dt, -most);
-            f.v.x += stage.pick(8.0f, 11.0f, 15.0f) * (f.what == kUmbrella ? 1.5f : f.what == kStrongman ? 0.5f : 1.0f) * gust() * dt;
+            f.v.x += stage.pick(8.0f, 13.0f, 19.0f) * (f.what == kUmbrella ? 1.5f : f.what == kStrongman ? 0.5f : 1.0f) * gust() * dt;
             f.v.x *= std::exp(-0.7f * dt);
             f.p += f.v * dt;
             f.p.z += (kCatchZ - f.p.z) * std::min(3.5f * dt, 1.0f);
@@ -1685,7 +1690,7 @@ private:
             if (f.p.y < 10.0f && f.v.y < 0.0f && !f.warned && f.what != kUmbrella && m_age - m_lastSlow > 3.0f) {
                 f.warned = true; // the last chance
                 m_lastSlow = m_age;
-                slow(stage, stage.pick(0.3f, 0.36f, 0.42f), 1.0f);
+                slow(stage, stage.pick(0.3f, 0.42f, 0.55f), stage.pick(1.0f, 0.85f, 0.75f));
             }
             if (f.p.y < 0.4f)
                 fallsIntoSea(stage, f);
@@ -1917,7 +1922,7 @@ private:
             }
         }
         // Lifebuoys, then the number of the saved
-        for (int i = 0; i < stage.pick(kSpareBuoys, 2, 1); ++i) {
+        for (int i = 0; i < stage.pick(kSpareBuoys, 1, 0); ++i) {
             const ImVec2 p((196.0f + 42.0f * static_cast<float>(i)) * u, 40.0f * u);
             const bool left = i < m_buoys;
             c.list->AddCircle(p, 12.0f * u, hud::kInk, 30, 15.0f * u);
@@ -1928,7 +1933,7 @@ private:
         }
         char buffer[32];
         std::snprintf(buffer, sizeof(buffer), "SAVED %d", m_saved);
-        c.text((188.0f + 42.0f * static_cast<float>(stage.pick(kSpareBuoys, 2, 1))) * u, 26.0f * u, 28.0f * u, hud::kPaper, buffer);
+        c.text((188.0f + 42.0f * static_cast<float>(stage.pick(kSpareBuoys, 1, 0))) * u, 26.0f * u, 28.0f * u, hud::kPaper, buffer);
         const float coming = gust(kGustWarning) != 0.0f ? gust(kGustWarning) : gust();
         if (coming != 0.0f) {
             const float side = glm::sign(coming), push = std::fmod(2.4f * m_age, 1.0f);
@@ -2080,7 +2085,7 @@ private:
             g.top = i >= wish.bottom;
             g.queen = wish.kind == 2;
             g.who = g.queen ? static_cast<int>(kQueen) : (m_wave * 2 + i) % kPeople;
-            g.patience = g.left = stage.pick(1.4f, 1.0f, 0.8f) * (wish.patience + (i > 0 ? 1.0f : 0.0f));
+            g.patience = g.left = stage.pick(1.4f, 0.48f, 0.38f) * (wish.patience + (i > 0 ? 1.0f : 0.0f));
             if (below != kAny) { // two at once: the first pair fits together
                 g.color = m_wave == 3 ? kOpposite[static_cast<size_t>(below)] : (kOpposite[static_cast<size_t>(below)] + 1 + static_cast<int>(stage.rng.next() % 2u)) % kColors;
             } else { // never one that is there already
@@ -2201,7 +2206,7 @@ private:
                 g.left -= dt;
             int which = 0;
             const float off = std::abs(wayTo(g.color, g.top, &which));
-            const bool fits = off < stage.pick(0.26f, 0.23f, 0.2f) && std::abs(m_spin) < kGateSpeed;
+            const bool fits = off < stage.pick(0.26f, 0.2f, 0.18f) && std::abs(m_spin) < kGateSpeed;
             if (!fits && g.left < 1.4f && off < 0.9f && !g.thrilled) { // it is coming!
                 g.thrilled = true;
                 slow(stage, 0.4f, 0.8f);
@@ -2241,7 +2246,7 @@ private:
             m_lastBoard = m_waveAge;
             g.state = g.queen ? 5 : 4;
             g.age = 0.0f;
-            g.left = g.patience = stage.pick(14.0f, 11.0f, 9.0f);
+            g.left = g.patience = stage.pick(14.0f, 8.5f, 6.5f);
             m_photo = 0.0f;
         } else if (g.state == 5) { // up with her, and hold still for the picture
             if (g.age > 1.5f)
@@ -2513,7 +2518,7 @@ private:
     {
         Fx& fx = stage.fx;
         m_segAge += dt;
-        m_hopFar = stage.pick(54.0f, 50.0f, 46.0f);
+        m_hopFar = stage.pick(54.0f, 36.0f, 32.5f);
         const bool rolling = m_seg >= kSpinUp && m_seg <= kRun;
         const glm::vec3 foot(m_hub.x, 0.0f, m_hub.z);
 
@@ -2528,7 +2533,7 @@ private:
             if (glm::length(step) < 200.0f && std::abs(bend) < 1.5f) {
                 m_turning = m_turning * 0.93f + bend;
                 if (bend * m_turning > 0.0f && std::abs(m_turning) > 0.7f && rolling)
-                    m_energy = std::min(m_energy + stage.pick(0.07f, 0.062f, 0.055f) * std::abs(bend), 1.0f);
+                    m_energy = std::min(m_energy + stage.pick(0.07f, 0.056f, 0.05f) * std::abs(bend), 1.0f);
             }
             m_heading = heading;
             m_circleFrom = input.pointer;
@@ -2537,7 +2542,7 @@ private:
         m_brakes = input.down;
         const bool braking = input.down && rolling && m_seg != kRun && !(m_seg == kFerry && m_ferry.gone); // or it would never end
         if (rolling) {
-            m_energy = std::max(m_energy - (braking ? 0.08f : stage.pick(0.02f, 0.03f, 0.04f)) * dt, 0.0f);
+            m_energy = std::max(m_energy - (braking ? 0.08f : stage.pick(0.02f, 0.035f, 0.045f)) * dt, 0.0f);
             const float wanted = braking ? (m_seg == kFerry ? 2.5f : 9.0f) : 11.0f + 15.0f * m_energy; // it only stops for the ferry
             m_speed += (wanted - m_speed) * std::min((braking ? 3.2f : 1.8f) * dt, 1.0f);
             if (braking && m_speed > 7.0f && std::fmod(m_age, 0.05f) < dt)
@@ -2580,7 +2585,7 @@ private:
         m_gap += m_gapPush * dt;
         if (rolling && m_seg != kRun) {
             const float calm = m_seg == kFerry ? 0.12f : m_seg == kWind ? 0.5f : 1.0f;
-            m_gap = std::min(m_gap + calm * (m_speed - kTideSpeed * stage.pick(0.7f, 0.85f, 0.95f)) * dt, 54.0f);
+            m_gap = std::min(m_gap + calm * (m_speed - kTideSpeed * stage.pick(0.7f, 0.95f, 1.08f)) * dt, 54.0f);
             glm::vec3 bite(0.0f);
             if (m_gap < 34.0f && m_safe <= 0.0f && tideBites(stage, bite)) {
                 m_safe = 1.6f;
@@ -2651,9 +2656,9 @@ private:
             for (const Floating& t : m_things)
                 if (!t.judged && t.over <= 0.0f)
                     teach(stage, kHop, hopIn(t) < 0.06f && m_hop <= 0.0f, m_hop > 0.0f && hopIn(t) < 0.6f);
-            while (m_nextThing < static_cast<int>(kSeaWay.size()) && kSeaWay[static_cast<size_t>(m_nextThing)].level > stage.pick(0, 0, 1))
-                ++m_nextThing, m_cleared += 1; // left out
-            if (m_nextThing < static_cast<int>(kSeaWay.size()) && m_segAge > stage.pick(1.1f, 1.0f, 0.94f) * kSeaWay[static_cast<size_t>(m_nextThing)].at) {
+            while (m_nextThing < static_cast<int>(kSeaWay.size()) && kSeaWay[static_cast<size_t>(m_nextThing)].level > stage.pick(0, 1, 2))
+                ++m_nextThing; // left out
+            if (m_nextThing < static_cast<int>(kSeaWay.size()) && m_segAge > stage.pick(1.1f, 0.84f, 0.78f) * kSeaWay[static_cast<size_t>(m_nextThing)].at) {
                 Floating t;
                 t.kind = kSeaWay[static_cast<size_t>(m_nextThing++)].what;
                 t.p.x = kLead * std::max(m_speed, 16.0f);
@@ -2676,7 +2681,7 @@ private:
         case kFlight: updateFlight(stage, dt); break;
         case kHome: break;
         }
-        m_quality[2] = std::min(m_upright + 0.3f * static_cast<float>(m_cleared) / static_cast<float>(kSeaWay.size()) + m_braked + m_finish, 1.0f);
+        m_quality[2] = std::min(m_upright + 0.3f * static_cast<float>(m_cleared) / seaWay(stage) + m_braked + m_finish, 1.0f);
     }
 
     // Seconds until the best moment to hop over it.
@@ -2847,7 +2852,7 @@ private:
         t.judged = true;
         const bool perfect = t.over > 0.86f * kHopHeight;
         ++m_cleared;
-        m_upright += perfect ? 0.12f / static_cast<float>(kSeaWay.size()) : 0.0f;
+        m_upright += perfect ? 0.12f / seaWay(stage) : 0.0f;
         const glm::vec3 q = out(stage, {0.0f, 6.0f, kRollZ + 8.0f});
         if (perfect && t.kind != kWhale)
             fx.word("PERFECT!", q, hud::kGreen, 0.9f);
@@ -2935,7 +2940,7 @@ private:
             enter(kFerry);
             m_ferry = {};
             m_ferry.here = true;
-            m_ferry.x = 24.0f + stage.pick(3.6f, 3.2f, 2.7f) * std::max(m_speed, 14.0f);
+            m_ferry.x = 24.0f + stage.pick(3.6f, 2.0f, 1.5f) * std::max(m_speed, 14.0f);
             m_ferry.z = 40.0f;
             fx.sound(Sound::Whistle, 1.0f);
         }

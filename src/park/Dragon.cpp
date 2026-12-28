@@ -1365,7 +1365,9 @@ void Dragon::begin(Stage& stage, int round)
     if (round == 0) {
         // One new key after the other, each with a lesson first.
         m_script = {{Act::Nap, 0, 1.0f}, {Act::Roar}, {Act::Learn, kRow}, {Act::Slam, 1, 0.7f}, {Act::Slam, 5, 0.7f}, {Act::Stuck, 0, 1.2f}, {Act::Learn, kBat}, {Act::Balls, 0, 2.0f},
-                    {Act::Rockets, 3, 1.5f}, {Act::Learn, kJump}, {Act::Sweep, 2, 1.2f}, {Act::Slam, 2, 0.7f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
+                    {Act::Rockets, stage.pick(3, 3, 4), 1.5f}, {Act::Learn, kJump}, {Act::Sweep, 2, 1.2f}, {Act::Slam, 2, 0.7f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
+        if (stage.difficulty == Difficulty::Hard) // once more, faster
+            m_script.insert(m_script.end() - 3, {Act::Balls, 1, 1.0f});
     } else if (round == 1) {
         m_goal = kHome;
         m_script = {{Act::Drink}, {Act::Search, 0, 1.0f}, {Act::Loop, 0, 1.0f}, {Act::Tug, 0, 1.2f}, {Act::Search, 1, 1.0f}, {Act::Loop, 1, 1.0f}, {Act::Tug, 1, 1.2f},
@@ -1380,18 +1382,21 @@ void Dragon::begin(Stage& stage, int round)
                     rides.push_back(r);
             }
         }
+        const bool easy = stage.difficulty == Difficulty::Easy, hard = stage.difficulty == Difficulty::Hard;
         for (size_t i = 0; i < rides.size(); ++i) {
             const int kind = static_cast<int>(rides[i]);
             m_script.push_back({Act::Call, kind, 1.0f});
             m_script.push_back({Act::Show, kind});
-            if (rides.size() < 5 || i == 0 || i == 3 || i == 5) // many rides: some of them have to do without, or it gets long
+            if (rides.size() < 5 || (i == 0 && !hard) || i == 3 || (i == 5 && easy)) // many rides: some of them have to do without, or it gets long
                 m_script.push_back({Act::Weak, kind, 0.7f});
             if (i == 0)
                 m_script.push_back({Act::Slam, 2, 0.6f});
             if (i == 1)
                 m_script.push_back({Act::Sweep, 1, 0.6f});
-            if (i == 2 && rides.size() < 6) // with all of them there is enough to do
+            if (i == 2 && (!easy || rides.size() < 6)) // with all of them there is enough to do
                 m_script.push_back({Act::Balls, 1, 0.8f});
+            if (i == 4 && hard)
+                m_script.push_back({Act::Slam, 2, 0.6f});
         }
         m_script.insert(m_script.end(), {{Act::Rear}, {Act::Stroke, 0, 2.0f}, {Act::Freeze}, {Act::Escape}});
     }
@@ -1434,16 +1439,17 @@ void Dragon::enter(Stage& stage)
     m_handDown = false;
     m_balls.clear();
     m_sharks.clear();
-    m_warn = stage.pick(2.2f, 1.7f, 1.3f);
-    m_sweep = stage.pick(1.15f, 1.0f, 0.9f);
-    m_jumpTime = stage.pick(1.4f, 1.25f, 1.05f);
-    m_batWindow = stage.pick(0.6f, 0.5f, 0.36f);
-    m_late = stage.pick(0.6f, 0.48f, 0.34f); // before the ball hits
-    m_perfect = stage.pick(0.18f, 0.14f, 0.1f);
-    m_beatWindow = stage.pick(0.45f, 0.38f, 0.3f);
-    m_circleTime = stage.pick(2.6f, 2.2f, 1.9f);
-    m_steam = stage.pick(2.6f, 2.1f, 1.8f);
-    m_patience = stage.pick(2.2f, 1.7f, 1.3f);
+    // The finale is a little faster than the first round, except on Easy.
+    m_warn = m_round == 2 ? stage.pick(2.2f, 1.1f, 0.8f) : stage.pick(2.2f, 1.3f, 0.88f);
+    m_sweep = stage.pick(1.15f, 0.9f, 0.76f);
+    m_jumpTime = stage.pick(1.4f, 0.78f, 0.67f);
+    m_batWindow = stage.pick(0.6f, 0.27f, 0.22f);
+    m_late = m_round == 2 ? stage.pick(0.6f, 0.21f, 0.15f) : stage.pick(0.6f, 0.23f, 0.155f); // before the ball hits
+    m_perfect = stage.pick(0.18f, 0.12f, 0.085f);
+    m_beatWindow = stage.pick(0.45f, 0.23f, 0.18f);
+    m_circleTime = stage.pick(2.6f, 2.1f, 1.8f);
+    m_steam = stage.pick(2.6f, 1.8f, 1.45f);
+    m_patience = m_round == 0 ? stage.pick(2.2f, 1.1f, 0.8f) : stage.pick(2.2f, 1.15f, 0.88f);
     const float patience = m_patience;
     const bool met = topic() < 0 || (m_met & (1u << topic()));
     m_grace = met ? 0.0f : 3.0f;
@@ -1471,15 +1477,16 @@ void Dragon::enter(Stage& stage)
         limit(3.4f * patience);
         break;
     case Act::Balls: {
-        const float gap = stage.pick(1.7f, 1.4f, 1.0f);
-        const std::vector<float> starts = kind != 0 ? std::vector<float>{0.5f, 0.5f + gap}
-                                        : stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 2.2f, 2.2f + gap, 4.2f + gap}
+        const float gap = stage.pick(1.7f, 0.9f, 0.6f);
+        const std::vector<float> starts = kind != 0 && stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 0.5f + gap, 0.5f + 2.0f * gap}
+                                        : kind != 0 ? std::vector<float>{0.5f, 0.5f + gap}
+                                        : stage.difficulty != Difficulty::Easy ? std::vector<float>{0.5f, 2.2f, 2.2f + gap, 4.2f + gap}
                                                                                : std::vector<float>{0.5f, 1.2f + gap, 2.0f + 2.0f * gap};
         for (size_t i = 0; i < starts.size(); ++i) {
             Ball ball;
             ball.age = -starts[i];
             ball.big = kind == 0 && i + 1 == starts.size();
-            ball.flight = (ball.big ? 1.6f : 1.3f) * stage.pick(1.35f, 1.15f, 1.0f);
+            ball.flight = (ball.big ? 1.6f : 1.3f) * stage.pick(1.35f, 1.05f, 0.9f);
             ball.slip = rng.range(-0.11f, 0.11f);
             m_balls.push_back(ball);
         }
@@ -2471,7 +2478,7 @@ bool Dragon::runTug(Stage& stage, const Input&)
             fx.score(200, onHead(kFace));
             for (int i = 0; i < 5; ++i)
                 fx.splash(at({-12.0f + 6.0f * static_cast<float>(i), 0.0f, 14.0f}), 3.0f);
-        } else if (good > 0) {
+        } else if (good > 0) { // one good pull is enough to get off
             slip(stage, "TORN!");
         } else {
             m_event = 3;

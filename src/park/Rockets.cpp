@@ -742,8 +742,8 @@ struct Tuning {
     float read;    // seconds in which nothing happens but a new rule is explained
 };
 constexpr Tuning kEasy{1.6f, 2.0f, 3.6f, 2.0f, 0.42f, 0.13f, 3, 7.0f, 7.0f, 11.0f, 10.0f, 0.12f, 0.07f, 4, 5.0f};
-constexpr Tuning kNormal{1.15f, 1.4f, 3.2f, 1.7f, 0.34f, 0.1f, 2, 5.2f, 5.2f, 7.5f, 7.0f, 0.1f, 0.12f, 4, 4.5f};
-constexpr Tuning kHard{0.92f, 1.1f, 2.6f, 1.5f, 0.28f, 0.08f, 2, 4.4f, 4.4f, 6.2f, 6.0f, 0.09f, 0.14f, 3, 4.0f};
+constexpr Tuning kNormal{0.63f, 0.67f, 1.9f, 1.3f, 0.21f, 0.075f, 2, 3.0f, 3.0f, 4.3f, 4.0f, 0.072f, 0.23f, 3, 4.5f};
+constexpr Tuning kHard{0.52f, 0.54f, 1.4f, 1.1f, 0.152f, 0.06f, 2, 2.4f, 2.4f, 3.0f, 2.8f, 0.062f, 0.30f, 2, 4.0f};
 
 // Every new rule is explained before it counts, and on Easy and Normal the first mistake with it costs nothing.
 enum class Rule { Order, Hop, Memory, Armour, Sweep, Friend, Flick, Rip, Stroke, Hammer };
@@ -2182,13 +2182,14 @@ void Rockets::updateMinis(Stage& stage, const Input& input)
         fx.miss();
         fx.sound(Sound::MonsterHurt, 0.6f);
         m_dive = 0.0f;
-        const bool aside = left <= 2 || forgiven(stage, Rule::Sweep, "[DRAG] hold the button down and touch them all"); // one or two only make one duck
+        bool aside = left <= 2 || forgiven(stage, Rule::Sweep, "[DRAG] hold the button down and touch them all"); // one or two only make one duck
         for (Mini& m : m_minis) {
             if (m.gone)
                 continue;
             const vec2 out = glm::normalize(vec2(m.position.x, m.position.y - 9.0f) + vec2(0.01f, 0.0f));
             const vec3 aim = eyeNow() + (aside ? vec3(7.0f * out, 0.0f) : vec3(0.0f));
             m.aim = glm::normalize(aim - m.position);
+            aside = true; // only one is aimed: never two hearts in one go
         }
     }
 }

@@ -23,6 +23,8 @@ void goodPlayers()
         for (const float seconds : result.seconds)
             CHECK(seconds > 20.0f && seconds < 60.0f);
     }
+    const auto hard = park::makeCoaster(); // also Hard can be won without a scratch
+    CHECK(playRide(*hard, 1, 150.0f, nullptr, Difficulty::Hard).hurts == 0);
 }
 
 void nobody()
@@ -210,7 +212,8 @@ void honestHits()
 // Nothing sticks in the train or in its other car, and nothing that does goes unpunished. The camera is never in a car.
 void noClipping()
 {
-    for (const std::uint32_t seed : {2u}) {
+    for (const Difficulty difficulty : {Difficulty::Normal, Difficulty::Hard}) { // on Hard more stands closer together
+        constexpr std::uint32_t seed = 2;
         float worst = 0.0f, between = 0.0f;
         watch(seed, nullptr, [&](const Step& step) {
             if (step.number % 6)
@@ -232,7 +235,7 @@ void noClipping()
                                 static_cast<int>(world.props[i].mesh->vertices.size()), static_cast<double>(depth));
                 worst = std::max(worst, depth);
             }
-        });
+        }, -1, difficulty);
         std::printf("deepest: %.2f in the train, %.2f between the cars\n", static_cast<double>(worst), static_cast<double>(between));
         CHECK(worst < 0.5f && between < 0.2f);
     }

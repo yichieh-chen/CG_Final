@@ -33,7 +33,7 @@ struct Tuning {
     int bomb;     // bullets for one of them
     float mend;   // how fast the world runs while the rails are broken
 };
-constexpr std::array<Tuning, 3> kTuning{{{30.0f, 260.0f, 1.6f, 20.0f, 1, 0.6f}, {42.0f, 240.0f, 0.9f, 22.0f, 2, 0.7f}, {48.0f, 230.0f, 0.85f, 26.0f, 3, 0.75f}}};
+constexpr std::array<Tuning, 3> kTuning{{{30.0f, 260.0f, 1.6f, 20.0f, 1, 0.6f}, {47.0f, 220.0f, 0.78f, 24.0f, 3, 0.77f}, {60.0f, 197.0f, 0.62f, 30.0f, 4, 0.87f}}};
 
 const Tuning& tuningOf(Difficulty difficulty) { return kTuning[static_cast<size_t>(difficulty)]; }
 

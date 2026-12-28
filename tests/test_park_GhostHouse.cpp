@@ -97,7 +97,7 @@ size_t buildingProps(park::Attraction& ride, const park::Stage& stage)
 }
 
 // Whatever costs a heart is right before the eye at that moment, and in the picture.
-void testHurtsAreContacts()
+void testHurtsAreContacts(Difficulty difficulty)
 {
     for (const bool clicks : {false, true}) { // clicks into the sky, beside every mirror, change nothing
         const auto ride = park::makeGhostHouse();
@@ -126,7 +126,7 @@ void testHurtsAreContacts()
             park::Input in = clicks ? park::aimAt(view, view.eye + glm::vec3(glm::inverse(view.view) * glm::vec4(-1.4f, 0.75f, -1.5f, 0.0f))) : park::Input();
             in.pressed = in.held = clicks && static_cast<int>(4.0f * stage.time) % 2 == 0;
             return in;
-        });
+        }, difficulty);
         CHECK(r.finished);
         CHECK(seen >= 6);
     }
@@ -165,7 +165,7 @@ void testLightHasToHit()
 
 // Nobody walks or flies through anything. Allowed: ghosts that come out of the wall or out of each other are still small,
 // what stands at the wall may graze its frame, and the host goes in and out of his mirror. His face and hat belong to him.
-void testNoClipping()
+void testNoClipping(Difficulty difficulty)
 {
     const auto ride = park::makeGhostHouse();
     int step = 0;
@@ -196,7 +196,7 @@ void testNoClipping()
             }
         }
         return ride->autoplay(stage, view);
-    });
+    }, difficulty);
     CHECK(r.finished);
 }
 
@@ -239,9 +239,11 @@ int main(int, char** argv)
     testNobodyPlays();
     testCarelessPlayer();
     testClumsyPlayer();
-    testHurtsAreContacts();
     testLightHasToHit();
-    testNoClipping();
+    for (const Difficulty difficulty : {Difficulty::Normal, Difficulty::Hard}) {
+        testHurtsAreContacts(difficulty);
+        testNoClipping(difficulty);
+    }
     testStartsAfterLoss();
     testStartsAgain();
     testBuilding();

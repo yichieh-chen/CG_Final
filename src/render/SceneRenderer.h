@@ -82,6 +82,7 @@ private:
     Texture m_rockNormal;
     Texture m_caveRelief;
     Texture m_headlightCookie;
+    Texture m_noPicture; // for everything but stickers: some drivers want a texture for every sampler
     Headlight m_headlight;
     SceneStats m_stats;
 };

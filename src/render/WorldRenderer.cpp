@@ -76,12 +76,13 @@ float controlPointRadius(const WorldViewSettings& settings, int index, const glm
     return index == settings.selectedPoint ? 1.3f * radius : radius;
 }
 
-WorldRenderer::WorldRenderer(const World& world)
+WorldRenderer::WorldRenderer(const World& world, const std::string& stickerFolder)
     : m_seaFloor(models::seaFloor(kWaterHalfSize, kSeaFloorY, 5)),
       m_controlPoint(models::sphere(kPointRadius, 16, glm::vec3(1.0f))),
       m_controlUp(models::cylinder(0.35f, 0.35f, 5.0f, 8, glm::vec3(1.0f))),
       m_locomotive(models::locomotive()),
-      m_caboose(models::caboose())
+      m_caboose(models::caboose()),
+      m_stickerBook(stickerFolder)
 {
     m_passengerCars[0] = Mesh(models::passengerCar({0.80f, 0.62f, 0.36f}));
     m_passengerCars[1] = Mesh(models::passengerCar({0.62f, 0.09f, 0.12f}));
@@ -457,6 +458,32 @@ void WorldRenderer::addTrain(const World& world, const WorldViewSettings& settin
         addMoving(m_trainParts[i], parts[i], settings.instancing);
 }
 
+// Only a sticker that has changed is cut out again, which is the one that the mouse drags.
+void WorldRenderer::addStickers(const World& world, const WorldViewSettings& settings)
+{
+    m_stickers.resize(world.stickers.size());
+    for (size_t i = 0; i < world.stickers.size(); ++i) {
+        const Sticker& sticker = world.stickers[i];
+        CutSticker& cut = m_stickers[i];
+        if (cut.mesh.empty() || cut.sticker != sticker) {
+            cut.sticker = sticker;
+            cut.mesh = Mesh(stickers::cutOut(stickers::carBody(sticker.body), sticker));
+        }
+        const std::optional<int> car = stickers::carOfBody(sticker.body, world.train.carCount());
+        const Texture* picture = m_stickerBook.find(sticker.picture);
+        if (!car || !picture || (*car == 0 && settings.hideTrain))
+            continue;
+        RenderItem item;
+        item.mesh = &cut.mesh;
+        item.model = world.train.carPose(world.track, *car).body;
+        item.material = Material::Sticker;
+        item.castShadow = false; // the car below it does
+        item.picture = picture;
+        item.layer = static_cast<int>(i);
+        m_list.push_back(item);
+    }
+}
+
 void WorldRenderer::addFlock(const World& world, bool instancing)
 {
     std::array<std::vector<Instance>, 3> parts;
@@ -565,6 +592,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
 
     const size_t firstOfTrain = m_list.size();
     addTrain(world, settings);
+    addStickers(world, settings);
     for (size_t i = firstOfTrain; i < m_list.size(); ++i)
         m_list[i].seeThrough = true;
     addFlock(world, settings.instancing);

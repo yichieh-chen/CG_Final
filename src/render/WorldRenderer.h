@@ -2,6 +2,7 @@
 
 #include "render/RenderTypes.h"
 #include "render/SampleMarks.h"
+#include "render/StickerBook.h"
 #include "world/Earthworks.h"
 #include "world/TrackMesh.h"
 #include "world/World.h"
@@ -34,11 +35,12 @@ float controlPointRadius(const WorldViewSettings& settings, int index, const glm
 // Owns the meshes of a World and turns its current state into a RenderList.
 class WorldRenderer {
 public:
-    explicit WorldRenderer(const World& world);
+    explicit WorldRenderer(const World& world, const std::string& stickerFolder = {});
 
     // The list stays valid until the next call.
     const RenderList& build(const World& world, const WorldViewSettings& settings);
 
+    StickerBook& stickerBook() { return m_stickerBook; }
     int railSamples() const { return static_cast<int>(m_railSamples.frames.size()); }
     const SampleMarks& sampleMarks() const { return m_marks; } // empty while they are hidden
     // Of the lighthouses that stand, valid after build().
@@ -87,6 +89,7 @@ private:
     // Puts the instances in place and adds the group; the buffer stays as it is when nothing moved.
     void addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing);
     void addTrain(const World& world, const WorldViewSettings& settings);
+    void addStickers(const World& world, const WorldViewSettings& settings);
     void addFlock(const World& world, bool instancing);
     void addBoats(const World& world, const WorldViewSettings& settings);
 
@@ -119,6 +122,12 @@ private:
     Mesh m_locomotive;
     Mesh m_passengerCars[2];
     Mesh m_caboose;
+    struct CutSticker {
+        Sticker sticker; // that the mesh was cut for
+        Mesh mesh;
+    };
+    StickerBook m_stickerBook;
+    std::vector<CutSticker> m_stickers; // as many as in the world
     // Parts that every car has several of. The rods are drawn twice, once mirrored.
     enum TrainPart { kBogie, kWheelset, kDriveWheelset, kDriveFrame, kSideRod, kMainRod, kPistonRod, kRiderBody, kUpperArms, kForearms, kTrainParts };
     std::array<InstanceGroup, kTrainParts> m_trainParts;

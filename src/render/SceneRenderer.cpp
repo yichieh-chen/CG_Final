@@ -30,7 +30,7 @@ constexpr float kCaveDepth = 0.75f; // from the highest stone to the bottom of t
 constexpr int kStillFrames = 20; // before a caster counts as standing still
 constexpr float kDeepWater = 8.0f; // deeper than any wave trough
 
-enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit, kNearShadowUnit, kHeadlightShadowUnit, kCaveUnit };
+enum TextureUnit { kCausticsUnit, kShadowUnit, kRockUnit, kCookieUnit, kNearShadowUnit, kHeadlightShadowUnit, kCaveUnit, kPictureUnit };
 
 float hash(int x, int y, int seed)
 {
@@ -313,6 +313,8 @@ SceneRenderer::SceneRenderer()
       m_rockNormal(makeRockNormalTexture()), m_caveRelief(makeCaveTexture()),
       m_headlightCookie(makeHeadlightCookie())
 {
+    constexpr unsigned char kWhite[4] = {255, 255, 255, 255};
+    m_noPicture = Texture::fromPixels(kWhite, 1, 1);
     useAsShadowMap(m_headlightShadow.depth());
 }
 
@@ -556,6 +558,8 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uHeadlightCookie", kCookieUnit);
     m_headlightCookie.bind(kCookieUnit);
     s.set("uDissolveGlow", dissolveGlow);
+    s.set("uPicture", kPictureUnit);
+    m_noPicture.bind(kPictureUnit);
 
     for (const RenderItem& item : items) {
         if (!item.mesh || item.mesh->empty() || item.dissolve >= 1.0f || (item.instanced && item.mesh->instanceCount() == 0) || (mirrored && !item.reflected))
@@ -579,7 +583,14 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
             glEnable(GL_POLYGON_OFFSET_LINE);
             glPolygonOffset(-1.0f, -2.0f);
         }
+        if (item.picture) { // it lies exactly on the skin of the car
+            item.picture->bind(kPictureUnit);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(-0.5f, -4.0f * static_cast<float>(item.layer + 1));
+        }
         drawItem(item);
+        if (item.picture)
+            glDisable(GL_POLYGON_OFFSET_FILL);
         if (item.wireframe) {
             glDisable(GL_POLYGON_OFFSET_LINE);
             glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);

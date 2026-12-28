@@ -15,9 +15,10 @@ float sunIsOut() { return 1.0 - smoothstep(0.1, 0.4, uMood.y); }
 // What is left of its light, for glows that a shader adds by itself.
 vec3 sunlight() { return byMood(vec3(1.0), vec3(0.55, 0.42, 0.62), vec3(0.24, 0.24, 0.42)); }
 
-vec3 WATER_DEEP = byMood(vec3(0.070, 0.018, 0.170), vec3(0.036, 0.010, 0.120), vec3(0.020, 0.008, 0.078));
-vec3 WATER_SHALLOW = byMood(vec3(0.560, 0.100, 0.200), vec3(0.270, 0.045, 0.165), vec3(0.120, 0.040, 0.140));
-vec3 FOAM_COLOR = byMood(vec3(1.000, 0.860, 0.640), vec3(0.720, 0.460, 0.560), vec3(0.420, 0.370, 0.560));
+// Not global variables: the shader compiler of macOS crashes when a function gives them their value.
+#define WATER_DEEP byMood(vec3(0.070, 0.018, 0.170), vec3(0.036, 0.010, 0.120), vec3(0.020, 0.008, 0.078))
+#define WATER_SHALLOW byMood(vec3(0.560, 0.100, 0.200), vec3(0.270, 0.045, 0.165), vec3(0.120, 0.040, 0.140))
+#define FOAM_COLOR byMood(vec3(1.000, 0.860, 0.640), vec3(0.720, 0.460, 0.560), vec3(0.420, 0.370, 0.560))
 const vec3 SHADE_INK = vec3(0.022, 0.006, 0.055);
 
 // Pixels of the render target per 1/720 of the picture height. Patterns in screen space use it to

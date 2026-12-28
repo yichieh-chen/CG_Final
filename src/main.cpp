@@ -27,6 +27,8 @@ The view
   --track FILE             from assets/tracks
   --weather sunset|dusk|storm
   --no-ui                  only the picture, without any writing
+  --decorate               the stickers of the train, in the editor
+  --stickers FILE          a train with these stickers, also for pictures and videos
 
 Pictures
   --screenshot FILE.png [--time SECONDS]
@@ -158,6 +160,11 @@ int main(int argc, char** argv)
             record.png = true;
         } else if (arg == "--mp4" && left >= 1) {
             record.movie = argv[++i];
+        } else if (arg == "--decorate") {
+            start = StartScreen::Editor;
+            options.decorate = true;
+        } else if (arg == "--stickers" && left >= 1) {
+            options.stickerFile = argv[++i];
         } else if (arg == "--no-ui") {
             options.showUi = false;
         } else if (arg == "--help" || arg == "-h") {
@@ -191,8 +198,12 @@ int main(int argc, char** argv)
     try {
         if (!options.record)
             options.scoreFile = besideProgram(argv[0], "seatrain_scores.txt");
-        if (options.interactive()) // the others must not depend on what somebody has chosen
+        if (options.interactive()) { // the others must not depend on what somebody has chosen
             options.settingsFile = besideProgram(argv[0], "seatrain_settings.txt");
+            if (options.stickerFile.empty())
+                options.stickerFile = besideProgram(argv[0], "seatrain_stickers.txt");
+        }
+        options.stickerFolder = besideProgram(argv[0], "my_stickers");
         initAssets(argv[0]);
         App app(options);
         app.run();

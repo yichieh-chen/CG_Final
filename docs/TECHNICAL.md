@@ -12,7 +12,7 @@
 
 最快的確認方式是播放導覽：啟動程式，在標題畫面按 **T**。空白鍵跳到下一站，左方向鍵回到上一站，P 停住畫面。
 
-表格的「在哪裡看」先寫導覽的站名（大寫英文），再寫編輯模式的開關。按 Tab 就能進入編輯模式。最後一欄是本文件說明原理的章節。
+表格的「在哪裡看」先寫導覽的站名（大寫英文），再寫編輯模式的開關。按 Tab 就能進入編輯模式（遊戲進行中要按兩次）。最後一欄是本文件說明原理的章節。
 
 ### 基本軌道系統（Basic Spline System）
 
@@ -64,6 +64,7 @@
 | Very Advanced Texturing 2 | 程式產生的 normal map，用 triplanar mapping 貼在岩石上 | ROCK WITH DEPTH；`Rock normal map`；靠近海邊的岩石 | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 3 | 投影貼圖車頭燈 | ROCK WITH DEPTH；`Headlight` | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 4 | 在 vertex shader 讀取高度貼圖 | THREE KINDS OF WAVES；點選海面，看漣漪改變水面的形狀 | `water.vert`、`water_surface.glsl` | 10 |
+| Very Advanced Texturing 5 | 貼紙：把任何圖片投影到車身上，沿著曲面彎曲 | 按 C，把貼紙拖到火車上 | `src/world/Stickers.cpp`、`scene.frag` | 13 |
 
 ### 進階項目：建模（Modeling techniques）
 
@@ -107,6 +108,7 @@
 | Something cool 5 | 自動播放的導覽，每一站會自己切換開關 | 在標題畫面按 T | `src/app/Tour.cpp`、`src/app/TourStops.cpp` | 21 |
 | Something cool 6 | 程式合成的音樂和音效，有混音和限制器 | 進行遊戲 | `src/core/Synth*.cpp`、`src/app/Mixer.cpp` | 22 |
 | Something cool 7 | 不會翻轉的座標框架，一鍵插入垂直迴圈 | 載入 `sea_loop.txt`；`Insert loop` | `Track::rebuildUps`、`Track::insertLoop` | 3、5 |
+| Something cool 8 | 用滑鼠替火車貼貼紙，也可以用自己的圖片 | 按 C；把 PNG 或 JPG 檔案拖進視窗 | `src/ui/StickerTool.cpp`、`src/render/StickerBook.cpp` | 13 |
 | Artistic points 1 | 統一的色盤，三種天氣 | GUIDED TOUR、FROM DUSK TO STORM | `style.glsl`、`sky.glsl` | 12 |
 | Artistic points 2 | 漫畫的線條、網點和速度線 | DRAWN LIKE A COMIC | `post_outline.frag`、`style.glsl` | 12 |
 | Artistic points 3 | 自製的火車、海龍、海怪、飛魚和船 | GUIDED TOUR；`Showcase` | `src/core/Models*.cpp` | 16 |
@@ -698,6 +700,29 @@ $h_1$ 和 $h_2$ 是由像素位置得到的兩個亂數，相加後是三角形�
 
 ![由左到右：平面的牆、加上法線貼圖、再加上視差](images/parallax.jpg)
 
+### 火車上的貼紙
+
+程式位置：`src/world/Stickers.cpp`、`src/core/StickerArt.cpp`、`src/render/StickerBook.cpp`、`src/ui/StickerTool.cpp`。
+
+一張貼紙有車廂、中心點、法線、上方向和邊長。這些數值都使用車廂自己的座標，所以貼紙會跟著火車移動。
+
+1. **找位置。** 滑鼠的射線和車身的三角形求交（Möller-Trumbore）。程式在交點周圍再射出 8 條射線，把法線平均，所以貼紙不會因為窗框或飾條而突然傾斜。
+2. **裁切。** 貼紙沿著法線投影，範圍是一個方盒。程式取出方盒裡的車身三角形，用方盒的六個平面裁切，留下來的多邊形就是貼紙的網格。因此貼紙會沿著鍋爐彎曲，也會貼在窗框上。和投影方向幾乎平行的面會略過，不然圖片會被拉成長條。
+3. **貼圖座標。** 頂點在方盒裡的位置就是貼圖座標，公式在下面。
+4. **繪製。** 貼紙和車身的表面重疊，所以用 polygon offset 往鏡頭移近一點。後貼的移近得比較多，會蓋住先貼的。Alpha 小於 0.5 的像素直接丟棄，其餘的像素和車身使用同一套上色，所以貼紙也有網點和陰影。
+
+$$
+u = \frac{(p - c)\cdot r}{s} + \frac12, \qquad v = \frac{(p - c)\cdot t}{s} + \frac12
+$$
+
+$p$ 是頂點，$c$ 是貼紙的中心點，$r$ 和 $t$ 是貼紙的右方向和上方向，$s$ 是邊長。
+
+拖曳時，只有正在移動的那一張需要重新裁切。
+
+內建的 8 張貼紙沒有圖檔。程式用有號距離函數（signed distance function）組合圖形，畫成 256×256 的貼圖，最外面是一圈白邊。使用者的圖片會縮小到邊長最多 1024，並在外圍加上透明的邊，避免邊緣的顏色被拉長。
+
+![貼紙沿著鍋爐彎曲，也蓋過車身的飾條](images/stickers.jpg)
+
 ## 14. 天氣、燈塔和船
 
 ### 三種天氣
@@ -1137,7 +1162,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。
 
-一共有 40 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
+一共有 41 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
 
 | 範圍 | 測試 | 檢查的內容 |
 | --- | --- | --- |
@@ -1148,7 +1173,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 | 動畫 | `test_ik`、`test_flock`、`test_fish`、`test_boss_face`、`test_boats` | 觸手的長度和角度上限、海鷗不穿過地形、飛魚的路徑、海龍的眼睛大多張開，以及船不碰到軌道和島嶼。 |
 | 水面和天氣 | `test_water`、`test_focus`、`test_weather`、`test_beam`、`test_whirlpool` | 浪高、焦散的範圍、閃電的間隔、光束和漩渦的位置。 |
 | 鏡頭 | `test_camera`、`test_chase_camera` | 鏡頭不低於地面，追蹤鏡頭能通過隧道。 |
-| 編輯器 | `test_picking`、`test_editor` | 選取、復原和重做、量測報表。 |
+| 編輯器 | `test_picking`、`test_editor`、`test_stickers` | 選取、復原和重做、量測報表，以及貼紙的裁切、拖曳和存檔。 |
 | 遊戲 | `test_game`、`test_boss`、`test_boss_view`、`test_round`、`test_ink_bombs`、`test_bonus`、`test_rank`、`test_hints`、`test_pointer` | 規則、海龍的位置和攻擊、道具、評等、提示、滑鼠瞄準，以及用電腦玩家玩完整局。 |
 | 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_keys`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、Windows 不攔截遊戲的按鍵、導覽的每一站，以及錄影的時間和分工。 |
 | 聲音 | `test_synth` | 合成的聲音不會破音，音量在限制之內。 |
@@ -1172,6 +1197,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 程式不會檢查使用者用控制點編輯的軌道是否和自己相交。插入的迴圈也不會避開地形。
 - 軌道彼此太近時，可能有一段找不到放支架的位置。
 - `Interpolating` 使用均勻的參數。控制點的間距差異很大時，曲線會往外甩。
+- 貼紙只能貼在車身上，不能貼在車輪、連桿和乘客身上。半透明的像素會變成完全透明或完全不透明。
 - 棕櫚樹和岩石的群組不會逐一剔除，岩石也沒有依距離降低細節（LOD）。
 
 ### 遊戲

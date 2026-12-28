@@ -72,6 +72,8 @@ cmake --build --preset release
 | `--track 檔案` | 載入 `assets/tracks` 裡的軌道檔。 |
 | `--weather sunset`、`--weather dusk`、`--weather storm` | 設定天氣。 |
 | `--no-ui` | 不顯示面板、控制點和文字，適合截圖。 |
+| `--decorate` | 直接進入編輯模式，並開始貼貼紙。 |
+| `--stickers 檔案` | 使用這個檔案裡的貼紙。截圖和錄影也會顯示。 |
 
 使用 `--view`、`--no-ui`、`--screenshot` 或 `--benchmark` 時，如果沒有指定從哪裡開始，程式會直接進入編輯模式。截圖和錄影的參數在[第 9 節](#9-截圖和錄影)，量測的參數在[第 10 節](#10-畫質和效能)。
 
@@ -220,6 +222,8 @@ cmake --build --preset release
 想用自己的圖片時，把 PNG 或 JPG 檔案拖進視窗。程式會把它複製到執行檔旁邊的 `my_stickers` 資料夾。PNG 的透明部分不會顯示。貼紙的位置存在執行檔旁邊的 `seatrain_stickers.txt`。
 
 截圖和錄影預設沒有貼紙，加上 `--stickers seatrain_stickers.txt` 才會顯示。
+
+![左邊是貼紙面板，右邊是貼在火車頭和車廂上的貼紙](images/stickers.jpg)
 
 ## 5. 遊戲模式
 
@@ -640,6 +644,8 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 | --- | --- | --- |
 | `seatrain_scores.txt` | 執行檔旁邊 | 每個難度的最高分。刪除它就會清除紀錄。 |
 | `seatrain_settings.txt` | 執行檔旁邊 | 畫質、音量、滑鼠速度等設定。刪除它就會恢復預設值，並重新量測畫質。 |
+| `seatrain_stickers.txt` | 執行檔旁邊 | 火車上的貼紙。刪除它就會清除全部的貼紙。 |
+| `my_stickers` 資料夾 | 執行檔旁邊 | 拖進視窗的圖片。 |
 | 軌道檔 | `assets/tracks` | 按 `Save` 時寫入。 |
 | `benchmark.txt` | 目前的資料夾 | 量測報告。 |
 | 截圖、錄影的畫面、`sound.wav` 和影片 | 參數指定的位置 | 使用截圖或錄影參數時寫入。 |

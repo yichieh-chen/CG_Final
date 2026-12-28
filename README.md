@@ -14,7 +14,7 @@
 
 1. 啟動程式，在標題畫面按 **T**。導覽會自動播放，依序展示每一個評分項目。
 2. 按 **Enter** 玩一局。
-3. 按 **Tab** 進入編輯模式（遊戲進行中要按兩次）。按 **K** 可以用滑鼠畫一條自己的軌道。
+3. 按 **Tab** 進入編輯模式（遊戲進行中要按兩次）。按 **K** 可以用滑鼠畫一條自己的軌道，按 **C** 可以在火車上貼貼紙。
 
 文件：
 
@@ -65,7 +65,7 @@ cmake --build --preset release
 ctest --test-dir build/release --output-on-failure
 ```
 
-Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 40 個測試，執行時都不會出現視窗。
+Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 41 個測試，執行時都不會出現視窗。
 
 ## 製作影片
 
@@ -117,6 +117,7 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 | 反射、折射和焦散 | 面板可以分別開關，並和只有天空的版本比較。焦散由折射光線的面積比算出，丟石頭激起的漣漪會改變光紋。 |
 | 自適應取樣 | `test_track` 檢查誤差。面板的 `Compare with even spacing` 用同樣數量的點和等距取樣比較，並顯示兩者的最大誤差。 |
 | 用滑鼠畫軌道 | `test_sketch` 用心形、8 字形和亂畫的線測試，檢查彎道半徑、坡度和交叉處的淨空。`test_curve_fit` 檢查擬合的誤差。 |
+| 火車上的貼紙 | `test_stickers` 檢查貼紙的每一點都在車身的表面上，而且貼圖座標正確；再用滑鼠把貼紙拖過整列火車，檢查它一直跟著滑鼠。 |
 | 支架 | `test_supports` 檢查每個軌道檔，確認沒有支架伸進火車的空間。 |
 | 隧道和會改變的地形 | `test_tunnel` 檢查所有軌道檔和隨機拖曳的軌道：岩層夠厚、洞口沒有縫隙，而且沒有東西伸進火車的空間。 |
 | 反向運動學的觸手 | `test_ik` 用 1,000 個隨機目標檢查每一節的長度和角度上限。導覽的 ARMS THAT REACH 會畫出關節和目標。 |

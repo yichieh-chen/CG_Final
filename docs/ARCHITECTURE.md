@@ -2,7 +2,7 @@
 
 本文件說明程式的分層、每個類別的工作、主迴圈和資料的流向，適合要閱讀或修改原始碼的人。演算法的原理請看[技術文件](TECHNICAL.md)，操作方式請看[使用手冊](USER_MANUAL.md)。
 
-程式大約有 34,000 行 C++、2,800 行 GLSL，另外有 40 個自動測試。
+程式大約有 36,000 行 C++、2,800 行 GLSL，另外有 41 個自動測試。
 
 ## 1. 使用的工具和函式庫
 
@@ -52,6 +52,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 | `Sweep`、`Subdivision`、`LSystem.h`、`MarchingCubes` | 四種建模方法。 |
 | `Models*.cpp` | 所有的模型：火車、島嶼、植物、隧道、海怪和海龍、海鷗、飛魚、船、道具、漩渦的心臟。 |
 | `IkChain` | 反向運動學（FABRIK）。 |
+| `StickerArt` | 內建的貼紙圖案，以及把使用者的圖片縮小成貼紙。 |
 | `Frustum`、`Picking` | 視錐剔除，滑鼠射線和拖曳。 |
 | `Noise`、`Rng.h` | 雜訊和亂數。亂數在每一種電腦上都有相同的結果。 |
 | `Synth*.cpp` | 聲音合成：音效、音樂、遊戲音效和天氣。 |
@@ -72,6 +73,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 | `TrackMesh`、`TrackSupports` | 鐵軌、枕木和支架的網格。 |
 | `Earthworks` | 路塹、隧道和鯨骨拱門的位置。 |
 | `SketchLoop`、`CurveFit`、`SketchTrack` | 把手繪的線變成軌道的三個步驟。 |
+| `Stickers` | 火車上的貼紙：位置、從車身裁切出來的網格和存檔。 |
 | `Weather` | 天氣、風、雨量和閃電的時間。 |
 | `Boats`、`Flock` | 船和浮標；海鷗群。 |
 
@@ -89,6 +91,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 | `Quality` | 三種畫質、動態解析度，以及第一次啟動時的量測。 |
 | `PerformanceTricks`、`GpuTimer` | 9 個技巧的開關，以及每個 pass 的計時。 |
 | `Showcase`、`SampleMarks` | 編輯模式的展示台，以及鐵軌的取樣點。 |
+| `StickerBook` | 所有貼紙的貼圖，包含使用者放進 `my_stickers` 的圖片。 |
 
 ### `src/game`：遊戲
 
@@ -110,7 +113,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 
 ### `src/ui`：編輯介面
 
-`EditorPanel`（面板的所有開關）、`TrackOverlay`（俯視視角的軌道線和編號）、`SketchTool`（用滑鼠畫軌道）、`ComicStyle`（字型和顏色）。
+`EditorPanel`（面板的所有開關）、`TrackOverlay`（俯視視角的軌道線和編號）、`SketchTool`（用滑鼠畫軌道）、`StickerTool`（在火車上貼貼紙）、`ComicStyle`（字型和顏色）。
 
 ### `src/app`：應用程式
 

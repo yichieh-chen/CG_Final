@@ -5,6 +5,7 @@
 #include "park/Attraction.h"
 #include "park/Journey.h"
 #include "park/LastBattle.h"
+#include "park/Opening.h"
 #include "park/Route.h"
 #include "park/Sights.h"
 
@@ -23,6 +24,7 @@ public:
     void enter(GameContext& context) override; // to the map
     void enterRide(GameContext& context, park::RideId ride); // straight into that game
     void enterBattle(GameContext& context); // the last one, with all rides restored
+    void playOpening(GameContext& context); // the film; from the map, and back to it
     void leave(GameContext& context) override; // the caller gives back track, train and weather
     void update(GameContext& context, const GameInput& input, float dt) override; // dt of the player
     void drawHud(const GameContext& context, float width, float height) override;
@@ -36,6 +38,7 @@ public:
     bool atFinale() const { return m_phase == Phase::Finale; }
     bool atLoss() const { return m_phase == Phase::Lost; }
     bool atMap() const { return m_phase == Phase::Map; }
+    const park::Opening& opening() const { return m_opening; }
     int starsOf(park::RideId ride) const { return m_stars[static_cast<size_t>(ride)]; }
     const LastBattle& battle() const { return m_battle; }
     bool wantsTitle() const { return m_wantsTitle; }
@@ -46,7 +49,7 @@ public:
     GameInput autoplay();
 
 private:
-    enum class Phase { Map, Travel, Card, Ride, Restored, Lost, HandOver, Battle, Finale };
+    enum class Phase { Opening, Map, Travel, Card, Ride, Restored, Lost, HandOver, Battle, Finale };
     class LiveFx;
     struct Popup {
         glm::vec3 where{0.0f};
@@ -64,6 +67,7 @@ private:
 
     void go(Phase phase);
     void showMap(GameContext& context);
+    void updateOpening(GameContext& context, const park::Input& input, float dt, float slowed);
     void choose(GameContext& context, park::RideId ride);
     void planRoute(GameContext& context); // for m_chosen, on another thread; updateMap() takes it over
     void takeRoute(GameContext& context, park::Route route);
@@ -109,6 +113,7 @@ private:
 
     Terrain m_terrain;
     park::RoutePlanner m_planner;
+    park::Opening m_opening;
     std::unique_ptr<LiveFx> m_fx;
     Rng m_rng{7};
     std::array<std::unique_ptr<park::Attraction>, park::kStops> m_rides;
@@ -164,4 +169,7 @@ private:
     bool m_again = false;
     bool m_onwards = false;
     bool m_toMap = false;
+    bool m_skip = false; // the film
+    bool m_film = false; // play it
+    bool m_unfolds = false; // the page of the map, after the film
 };

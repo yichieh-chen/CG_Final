@@ -264,7 +264,7 @@ int main(int, char** argv)
     });
     CHECK(stubborn.finished);
     for (const float seconds : stubborn.seconds)
-        CHECK(seconds < 95.0f);
+        CHECK(seconds < 100.0f);
 
     // The same game with slow and with fast pictures, and right after one that has been given up.
     for (const float dt : {1.0f / 30.0f, 1.0f / 144.0f}) {

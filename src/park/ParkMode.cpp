@@ -189,7 +189,7 @@ void ParkMode::go(Phase phase)
     m_phase = phase;
     m_phaseTime = 0.0f;
     m_keptPressed = m_keptAction = m_keptReleased = false;
-    m_onwards = m_again = m_go = m_toMap = false;
+    m_onwards = m_again = m_go = m_toMap = m_skip = m_film = m_unfolds = false;
 }
 
 void ParkMode::enter(GameContext& context)
@@ -235,9 +235,41 @@ void ParkMode::enterBattle(GameContext& context)
     handOver(context);
 }
 
+void ParkMode::playOpening(GameContext& context)
+{
+    m_fx->context = &context;
+    m_popups.clear();
+    m_fx->clear();
+    m_opening.begin(context, m_planner, m_terrain);
+    go(Phase::Opening);
+    m_shot.cut = true;
+}
+
+void ParkMode::updateOpening(GameContext& context, const Input& input, float dt, float slowed)
+{
+    const bool key = m_opening.time() > Opening::kDeaf && (input.pressed || input.action);
+    if (!key && !m_skip && m_opening.update(context, *m_fx, m_terrain, dt, slowed, m_aspect))
+        return;
+    const bool finished = !key && !m_skip;
+    if (finished && m_trail.empty()) {
+        for (const glm::vec3& spot : m_opening.trail()) // the first colour that comes back
+            m_trail.push_back({spot, 1.0f});
+    }
+    m_opening.stop(context, m_terrain, finished);
+    const std::vector<RideId> chosen = m_chosen;
+    showMap(context);
+    m_chosen = chosen;
+    m_unfolds = finished;
+    if (!finished) {
+        m_fx->flash(glm::vec3(1.0f, 0.93f, 0.75f), 0.25f);
+        m_shot.cut = true;
+    }
+}
+
 void ParkMode::leave(GameContext& context)
 {
     m_fx->context = &context;
+    m_opening.stop(context, m_terrain, false);
     if (m_battle.active())
         m_battle.stop(context);
     if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost)) {
@@ -272,6 +304,7 @@ Stage ParkMode::stageOf(const GameContext& context, RideId ride)
 void ParkMode::showMap(GameContext& context)
 {
     World& world = context.world;
+    m_opening.stop(context, m_terrain, false);
     if (m_battle.active())
         m_battle.stop(context);
     if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card)) { // left in the middle
@@ -514,6 +547,8 @@ void ParkMode::goBack()
 {
     if (m_phase == Phase::Map)
         m_wantsTitle = true;
+    else if (m_phase == Phase::Opening && !m_paused)
+        m_skip = true;
     else
         m_paused = !m_paused;
 }
@@ -573,6 +608,9 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
     m_popups.erase(std::remove_if(m_popups.begin(), m_popups.end(), [](const Popup& p) { return p.age > kPopupLife; }), m_popups.end());
 
     switch (m_phase) {
+    case Phase::Opening:
+        updateOpening(context, in, dt, slowed);
+        break;
     case Phase::Map:
         updateMap(context, in);
         break;
@@ -664,6 +702,10 @@ void ParkMode::update(GameContext& context, const GameInput& input, float dt)
 
 void ParkMode::updateMap(GameContext& context, const Input&)
 {
+    if (std::exchange(m_film, false)) {
+        playOpening(context);
+        return;
+    }
     if (m_auto && m_phaseTime > 1.2f && !m_clicked) { // somebody who starts on the left
         const size_t wanted = static_cast<size_t>((m_phaseTime - 1.2f) / 0.9f);
         std::vector<RideId> open;
@@ -737,6 +779,10 @@ void ParkMode::moveSea(GameContext& context)
         to = {pad[3].x, pad[3].z};
         slack = 20.0f;
     }
+    if (m_phase == Phase::Opening && !m_opening.wide()) {
+        to = {m_opening.shot().target.x, m_opening.shot().target.z};
+        slack = 60.0f;
+    }
     if (glm::distance(world.seaCenter, to) > slack)
         world.seaCenter = context.water.moveTo(to);
 }
@@ -768,11 +814,21 @@ void ParkMode::addProps(World& world)
         const RideId id = static_cast<RideId>(i);
         if (id == RideId::Dragon && !dragonOpen() && m_ride != id)
             continue;
+        if (m_opening.active()) { // as it was once, and at its end as the player has left it
+            const float life = std::max(m_opening.restored(id), m_opening.home() * m_restored[static_cast<size_t>(i)]);
+            Stage stage = stageOf(context, id);
+            stage.time = m_opening.clock();
+            if (id != RideId::Dragon || m_opening.home() > 0.0f)
+                m_rides[static_cast<size_t>(i)]->addBuilding(world, stage, life);
+            continue;
+        }
         if (id == RideId::Dragon && m_inBattle && m_phase != Phase::Finale)
             continue; // the dragon is not at home
         const float t = m_restored[static_cast<size_t>(i)];
         m_rides[static_cast<size_t>(i)]->addBuilding(world, stageOf(context, id), t * t * (3.0f - 2.0f * t));
     }
+    if (m_opening.active())
+        m_opening.addProps(world);
     if (m_battle.active())
         m_battle.addProps(world, m_phaseTime);
     if (m_phase == Phase::Card || m_phase == Phase::Ride)
@@ -790,6 +846,7 @@ void ParkMode::updateCamera(float dt, const World& world)
 {
     Shot wish;
     switch (m_phase) {
+    case Phase::Opening: // it ends with the view of the map
     case Phase::Map:
         wish.eye = {-14.0f, 700.0f, 520.0f};
         wish.target = {-14.0f, 0.0f, 32.0f};
@@ -856,6 +913,16 @@ void ParkMode::updateCamera(float dt, const World& world)
         break;
     }
     }
+    if (m_phase == Phase::Opening) {
+        const Shot& film = m_opening.shot();
+        const float t = m_opening.rise();
+        m_shot = film;
+        m_shot.cut = false;
+        m_shot.eye = glm::mix(film.eye, wish.eye, t);
+        m_shot.target = glm::mix(film.target, wish.target, t);
+        m_shot.fov = glm::mix(film.fov, wish.fov, t);
+        return;
+    }
     if (m_shot.cut || wish.cut) {
         m_shot = wish;
         m_shot.cut = false;
@@ -900,7 +967,20 @@ void ParkMode::updateLook(GameContext& context, float dt)
         const std::vector<glm::vec3> seen = m_journey.colours(context.world);
         look.spots.insert(look.spots.end(), seen.begin(), seen.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(seen.size(), 24)));
     }
-    look.spots.emplace_back(train.x, train.z, m_phase == Phase::Battle ? 52.0f : m_phase == Phase::Travel ? kTrainInk + 4.0f + kTankInk * m_journey.ink() : kTrainInk);
+    if (m_phase == Phase::Opening) {
+        std::vector<glm::vec3> home = std::move(look.spots); // of the rides that are back
+        for (const Drop& d : m_trail)
+            home.push_back(d.spot);
+        const float skyInk = look.skyInk, paper = look.paper;
+        m_opening.look(look, context.world);
+        look.skyInk = glm::mix(look.skyInk, skyInk, m_opening.home());
+        look.paper = glm::mix(look.paper, paper, m_opening.home());
+        for (const glm::vec3& spot : home)
+            if (m_opening.home() > 0.0f)
+                look.spots.emplace_back(spot.x, spot.y, spot.z * m_opening.home());
+    } else {
+        look.spots.emplace_back(train.x, train.z, m_phase == Phase::Battle ? 52.0f : m_phase == Phase::Travel ? kTrainInk + 4.0f + kTankInk * m_journey.ink() : kTrainInk);
+    }
     if (!m_inBattle && (m_phase == Phase::Ride || m_phase == Phase::Card || m_phase == Phase::Lost) && m_restored[static_cast<size_t>(m_ride)] <= 0.0f) {
         const glm::mat4 pad = padOf(m_ride); // the player has to see what is going on
         look.spots.emplace_back(pad[3].x, pad[3].z, m_ride == RideId::Dragon ? 70.0f : 40.0f);
@@ -908,7 +988,9 @@ void ParkMode::updateLook(GameContext& context, float dt)
     // Of the trail what is closest, or in the picture of the map every second or third drop.
     const auto grown = [](const Drop& d) { return glm::vec3(glm::vec2(d.spot), d.spot.z * hud::easeOutBack(std::min(d.age / 0.6f, 1.0f))); };
     const size_t room = kMostSpots - std::min(look.spots.size(), kMostSpots);
-    if (m_phase == Phase::Map || m_phase == Phase::Finale) {
+    if (m_phase == Phase::Opening) {
+        // the film has its own
+    } else if (m_phase == Phase::Map || m_phase == Phase::Finale) {
         const size_t every = m_trail.size() / std::max<size_t>(room, 1) + 1;
         for (size_t i = 0; i < m_trail.size(); i += every)
             look.spots.push_back(grown(m_trail[i]));
@@ -921,7 +1003,7 @@ void ParkMode::updateLook(GameContext& context, float dt)
         for (size_t i = 0; i < count; ++i)
             look.spots.push_back(grown(near[i]));
     }
-    const bool map = m_phase == Phase::Map; // seen from far away it still needs its lines
+    const bool map = m_phase == Phase::Map || (m_phase == Phase::Opening && m_opening.wide()); // seen from far away it still needs its lines
     context.post.outlineFadeStart = map ? 1100.0f : 220.0f;
     context.post.outlineFadeEnd = map ? 1900.0f : 620.0f;
     look.page = m_fx->pageNow;

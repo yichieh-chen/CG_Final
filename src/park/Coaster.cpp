@@ -1409,6 +1409,7 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
             stage.fx.sparks(on(world, m_way - 1.0f, side, 0.2f), -glm::vec3(world.track.frameAt(m_way).tangent) + glm::vec3(0.0f, 0.5f, 0.0f), 3);
     }
     spread(world);
+    constexpr float kClear = 3.2f; // the train moves on before the picture is drawn
     const std::vector<Solid> cars = m_chunks.empty() ? std::vector<Solid>{} : trainSolids(world);
     for (Chunk& c : m_chunks) {
         c.age += dt;
@@ -1416,11 +1417,11 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
         for (const Solid& car : cars) { // bounces off the train
             const glm::vec3 away = c.position - nearestOf(car, c.position);
             const float far = glm::length(away);
-            if (far > 2.4f)
+            if (far > kClear)
                 continue;
             const glm::vec3 local(glm::inverse(car.at) * glm::vec4(c.position, 1.0f));
             const glm::vec3 out = far > 0.05f ? away / far : glm::vec3(car.at * glm::vec4(local.x < 0.0f ? -1.0f : 1.0f, 0.4f, 0.0f, 0.0f));
-            c.position += (far > 0.05f ? 2.4f - far : 1.5f) * out;
+            c.position += (far > 0.05f ? kClear - far : 1.5f) * out;
             c.velocity += std::max(14.0f - glm::dot(c.velocity, out), 0.0f) * out;
         }
         const bool above = c.position.y > 0.0f;

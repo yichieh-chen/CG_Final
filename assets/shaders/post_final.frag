@@ -21,7 +21,9 @@ uniform float uAspect;
 vec3 radialBlur(vec2 fromCenter)
 {
     const int COUNT = 14;
-    float reach = 0.22 * uDash * smoothstep(0.08, 0.75, length(fromCenter * vec2(uAspect, 1.0)) * 1.3);
+    // Less in the realistic style, where a player who never chose the blur has to aim through it.
+    float strength = uStyle == STYLE_REALISTIC ? 0.10 : 0.22;
+    float reach = strength * uDash * smoothstep(0.08, 0.75, length(fromCenter * vec2(uAspect, 1.0)) * 1.3);
     float jitter = hash12(gl_FragCoord.xy);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < COUNT; ++i) {

@@ -2,6 +2,7 @@
 // with everything that comes loose on deck, and a throw with the whole ship as the bowling ball.
 #include "core/ModelKit.h"
 #include "park/Attraction.h"
+#include "park/Solid.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -33,7 +34,7 @@ constexpr float kPivot = 23.8f; // height of the axle
 constexpr float kArm = 17.0f;   // from there to the deck; the keel is 5 lower and just clears the sea
 constexpr float kSide = 8.4f;   // of the A-frames
 constexpr float kMastZ = 6.3f;
-constexpr float kBoomY = 2.35f;
+constexpr float kBoomY = 2.75f;
 
 const glm::vec3 kWood = srgb(0xB0622E), kDarkWood = srgb(0x6E3A22), kPlank = srgb(0xD79A56), kCrimson = srgb(0xD8302F), kGold = srgb(0xFFC23A), kCream = srgb(0xFFF1D6),
                 kIron = srgb(0x343A4C), kBone = srgb(0xFFF6E2), kBlack = srgb(0x1E1826), kTeal = srgb(0x16A79C), kSkin = srgb(0xF4B07A), kBulb = srgb(0xFFD65C);
@@ -297,20 +298,17 @@ const MeshPtr& hullMesh()
         m.append(lathe({{1.32f, 1.25f}, {1.42f, 1.25f}, {1.42f, 1.5f}, {1.2f, 1.5f}}, 12, kGold), moved({0.0f, 10.6f, kMastZ - 0.1f}));
         m.append(ellipsoid(glm::vec3(0.42f), 10, kGold), moved({0.0f, 14.6f, kMastZ - 0.2f}));
         m.append(tube({{-4.6f, 9.9f, kMastZ + 0.55f}, {0.0f, 10.0f, kMastZ + 0.6f}, {4.6f, 9.9f, kMastZ + 0.55f}}, {0.13f, 0.26f, 0.13f}, 8, kDarkWood));
-        // Shrouds with steps.
-        for (int i = 0; i < 3; ++i) {
-            const float z = kMastZ - 2.6f + 1.0f * static_cast<float>(i);
-            appendPair(m, tube({{4.0f, 1.55f, z}, {0.35f, 10.4f, kMastZ - 0.1f}}, {0.055f, 0.045f}, 5, kDarkWood), glm::mat4(1.0f));
-        }
-        for (int i = 1; i < 8; ++i) {
-            const float t = 0.105f * static_cast<float>(i);
-            const glm::vec3 a = glm::mix(glm::vec3(4.0f, 1.55f, kMastZ - 2.6f), glm::vec3(0.35f, 10.4f, kMastZ - 0.1f), t), b = glm::mix(glm::vec3(4.0f, 1.55f, kMastZ - 0.6f), glm::vec3(0.35f, 10.4f, kMastZ - 0.1f), t);
-            appendPair(m, tube({a, b}, {0.045f, 0.045f}, 4, kPlank), glm::mat4(1.0f));
+        // Rope ladders up to the yardarms, in front of the boom.
+        const std::array<glm::vec3, 2> foot{{{3.25f, 3.0f, 6.42f}, {3.75f, 3.0f, 6.38f}}}, head{{{3.45f, 9.85f, 6.6f}, {4.2f, 9.85f, 6.6f}}};
+        for (size_t i = 0; i < 2; ++i)
+            appendPair(m, tube({foot[i], head[i]}, {0.055f, 0.045f}, 5, kDarkWood), glm::mat4(1.0f));
+        for (int i = 1; i < 10; ++i) {
+            const float t = 0.1f * static_cast<float>(i);
+            appendPair(m, tube({glm::mix(foot[0], head[0], t), glm::mix(foot[1], head[1], t)}, {0.045f, 0.045f}, 4, kPlank), glm::mat4(1.0f));
         }
         // The bowsprit over the figurehead.
         m.append(tube({{0.0f, 3.9f, 9.6f}, {0.0f, 6.2f, 13.6f}, {0.0f, 7.9f, 16.6f}}, {0.42f, 0.3f, 0.16f}, 8, kWood));
         m.append(tube({{0.0f, 7.8f, 16.4f}, {0.0f, 13.6f, kMastZ}}, {0.05f, 0.05f}, 4, kDarkWood));
-        m.append(tube({{0.0f, 14.2f, kMastZ}, {0.0f, 9.7f, -10.8f}}, {0.05f, 0.05f}, 4, kDarkWood));
         m.append(tube({{0.0f, 4.2f, -10.9f}, {0.0f, 10.2f, -11.3f}}, {0.2f, 0.12f}, 8, kWood)); // the flagstaff
         m.append(skull(kBlack), place({0.0f, 2.2f, 12.1f}, {8.0f, 0.0f, 0.0f}) * sized(1.95f));
         m.append(lathe({{1.02f, 0.0f}, {1.12f, 0.12f}, {1.06f, 0.42f}, {0.98f, 0.42f}}, 14, kCrimson), place({0.0f, 3.35f, 11.9f}, {-14.0f, 0.0f, 0.0f}) * sized(1.92f)); // its scarf
@@ -414,6 +412,8 @@ const MeshPtr& flagMesh() // black, blows along -z from the staff
     return mesh;
 }
 
+glm::mat4 foldedOars(bool folded) { return folded ? sized({0.35f, 0.6f, 1.0f}) : glm::mat4(1.0f); } // drawn in for the flight
+
 const MeshPtr& oarsMesh() // of the side +x; they turn around z at the ports
 {
     static const MeshPtr mesh = [] {
@@ -427,22 +427,23 @@ const MeshPtr& oarsMesh() // of the side +x; they turn around z at the ports
     return mesh;
 }
 
+constexpr float kBoomLength = 9.0f;
 const MeshPtr& boomMesh() // reaches along -z from the mast
 {
     static const MeshPtr mesh = [] {
         MeshData m;
         m.append(cylinder(0.8f, 0.8f, 0.9f, 12, kIron), moved({0.0f, -0.45f, 0.0f}));
-        m.append(tube({{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -10.8f}}, {0.34f, 0.28f}, 8, kWood));
+        m.append(tube({{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -kBoomLength}}, {0.34f, 0.28f}, 8, kWood));
         std::vector<glm::vec3> roll;
         std::vector<float> radii;
         for (int i = 0; i <= 8; ++i) {
-            roll.emplace_back(0.0f, 0.42f, -1.2f - 1.08f * static_cast<float>(i));
+            roll.emplace_back(0.0f, 0.42f, -1.1f - 0.88f * static_cast<float>(i));
             radii.push_back(i % 8 == 0 ? 0.3f : i % 2 ? 0.52f : 0.42f);
         }
         m.append(tube(roll, radii, 8, kCream));
         for (int i = 0; i < 4; ++i)
-            m.append(cylinder(0.56f, 0.56f, 0.24f, 8, kCrimson), place({0.0f, 0.3f, -2.4f - 2.1f * static_cast<float>(i)}, {90.0f, 0.0f, 0.0f}));
-        m.append(ellipsoid(glm::vec3(0.52f), 10, kGold), moved({0.0f, 0.0f, -10.9f}));
+            m.append(cylinder(0.56f, 0.56f, 0.24f, 8, kCrimson), place({0.0f, 0.3f, -2.0f - 1.75f * static_cast<float>(i)}, {90.0f, 0.0f, 0.0f}));
+        m.append(ellipsoid(glm::vec3(0.48f), 10, kGold), moved({0.0f, 0.0f, -kBoomLength - 0.1f}));
         return keep(std::move(m));
     }();
     return mesh;
@@ -505,6 +506,12 @@ const MeshPtr& shipLightsMesh() // everything on the ship that shines
         appendPair(m, ellipsoid({0.34f, 0.3f, 0.2f}, 8, srgb(0xFF4A1E)), moved({0.78f, 2.95f, 13.72f})); // eyes of the figurehead
         return keep(std::move(m));
     }();
+    return mesh;
+}
+
+const MeshPtr& stayMesh() // the rope that the lamps hang on
+{
+    static const MeshPtr mesh = keep(tube({{0.0f, 14.2f, kMastZ}, {0.0f, 9.7f, -10.8f}}, {0.05f, 0.05f}, 4, kDarkWood));
     return mesh;
 }
 
@@ -742,7 +749,7 @@ const MeshPtr& kegMesh()
     static const MeshPtr mesh = [] {
         MeshData m = barrelMesh(srgb(0xE8281E), kGold);
         m.append(skull(kBlack), moved({0.0f, 0.0f, 0.75f}) * sized(0.42f));
-        m.append(tube({{0.0f, 0.95f, 0.0f}, {0.1f, 1.3f, 0.0f}, {0.35f, 1.5f, 0.1f}}, {0.09f, 0.08f, 0.07f}, 5, kCream));
+        m.append(tube({{0.6f, 0.62f, 0.72f}, {0.62f, 0.72f, 1.1f}, {0.5f, 0.95f, 1.3f}}, {0.09f, 0.08f, 0.07f}, 5, kCream));
         return keep(std::move(m));
     }();
     return mesh;
@@ -841,8 +848,7 @@ const MeshPtr& raftMesh() // 7 units in each direction, top at y = 1
             m.append(tube({{x, 0.2f, -6.9f}, {x, 0.2f, 6.9f}}, {0.62f, 0.62f}, 9, kDarkWood));
         for (const float x : {-6.6f, 6.6f})
             for (const float z : {-6.0f, 6.0f}) {
-                m.append(lathe({{0.24f, 0.0f}, {0.24f, 2.0f}, {0.0f, 2.3f}}, 8, kCrimson), moved({x, 0.9f, z}));
-                m.append(ellipsoid(glm::vec3(0.42f), 8, kGold), moved({x, 3.3f, z}));
+                m.append(cylinder(0.3f, 0.3f, 0.3f, 8, kCrimson), moved({x, 0.95f, z})); // low: the keel slides over them
             }
         return keep(std::move(m));
     }();
@@ -972,10 +978,12 @@ struct Prey {
     glm::vec3 muzzle{0.0f};
     float hit = -1.0f;  // seconds since it was hit
     float lost = 0.0f;  // seconds since its note was missed
+    bool caught = false; // treasure: it sticks to the end of the ship until the key is let go
+    glm::vec3 grip{0.0f}; // where, on the ship
 };
 constexpr float kBallTime = 0.42f;
 constexpr float kPerfect = 0.075f; // seconds
-constexpr float kGood = 0.175f;
+constexpr float kSharkRise = 0.42f; // seconds from the sea to the hull
 constexpr int kLastPass = 20;
 constexpr int kBigPass = 22;
 constexpr float kTopSwing = 2.35f; // radians
@@ -991,14 +999,21 @@ struct Threat {
     bool warned = false;
     bool gold = false; // a coin rolls where no barrel does
     int free = 0;      // that lane
+    glm::vec3 at{0.0f}; // of a ball, in the step before
+    int broken = 0;    // barrels, as in lanes
     int freeLane() const { return !(lanes & 2) ? 0 : !(lanes & 1) ? -1 : 1; }
 };
-constexpr float kLane = 2.75f;
+constexpr float kLane = 2.5f;
 constexpr float kCaptainZ = -1.4f; // on the model of the ship
-constexpr float kRollTime = 1.55f;
-constexpr float kBoomTime = 1.35f;
-constexpr float kShotTime = 1.5f;
-constexpr int kRallies = 5;
+constexpr float kReach = 4.0f;     // of the sabre: balls come within it when their ring closes
+constexpr float kEarly = 0.27f;    // the blade waits so long for a ball
+constexpr float kSlash = 0.38f, kBladeOut = 0.06f;
+constexpr float kBarrelRadius = 1.0f, kBallRadius = 0.8f, kBombRadius = 1.3f; // on the ship
+constexpr float kRigging = 0.85f;  // share of the way of a ball where it passes between the mast and the ladder
+constexpr float kTossed = 0.42f;   // share of the time that a barrel is in the air
+constexpr float kLands = 3.0f;     // z
+constexpr float kCoinLate = 0.24f; // seconds behind the barrels
+constexpr float kBlast = 3.3f;     // of the bomb, along the deck
 
 // Round 3.
 enum class Flight { Aim, Swing, Fly, Kegs, Crash };
@@ -1012,6 +1027,11 @@ struct Piece {
     int on = -1;       // the piece below it
     bool awake = false, wet = false, lit = false, gone = false, counted = false;
 };
+// Pins as a slim box, crates and kegs as they are.
+Solid solidOf(const Piece& piece)
+{
+    return {moved(piece.p) * glm::mat4_cast(piece.q), piece.what == 0 ? glm::vec3(0.85f, 2.6f, 0.85f) : glm::vec3(1.2f)};
+}
 struct Blob {
     glm::vec3 p{0.0f}, v{0.0f};
     float radius = 1.0f;
@@ -1023,7 +1043,33 @@ constexpr float kMostPull = 1.3f;
 constexpr float kAimTime = 8.0f;
 constexpr float kTargetX = 50.0f;
 constexpr float kNose = 13.0f;       // from the middle of the ship to its figurehead
-constexpr float kKegTime = 3.4f;     // of the player
+constexpr float kRaftTop = 1.0f, kRaftHalf = 6.8f;
+
+// The ship as it is drawn, a little smaller, without its rigging. pose: its model in the frame of the ride.
+std::vector<Solid> shipSolids(const glm::mat4& pose)
+{
+    static const std::array<std::pair<glm::vec3, glm::vec3>, 9> kParts{{{{0.0f, 2.8f, -8.9f}, {3.4f, 2.3f, 2.7f}},   // the stern
+                                                                      {{0.0f, -1.6f, -8.0f}, {2.4f, 2.1f, 2.2f}},
+                                                                      {{0.0f, -0.1f, 0.0f}, {4.2f, 1.5f, 6.2f}},   // the waist
+                                                                      {{0.0f, -3.2f, 0.0f}, {2.8f, 1.6f, 6.2f}},
+                                                                      {{0.0f, 1.6f, 7.9f}, {2.7f, 1.4f, 1.8f}},    // the bow
+                                                                      {{0.0f, -1.3f, 7.5f}, {1.8f, 1.6f, 1.6f}},
+                                                                      {{0.0f, 2.9f, 12.0f}, {1.8f, 2.0f, 1.9f}},   // the figurehead
+                                                                      {{0.0f, 5.9f, 12.9f}, {0.3f, 0.7f, 1.2f}},   // the bowsprit
+                                                                      {{0.0f, 7.4f, 15.6f}, {0.25f, 0.7f, 1.1f}}}};
+    std::vector<Solid> solids;
+    for (const auto& [middle, half] : kParts)
+        solids.push_back({pose * moved(middle), half});
+    return solids;
+}
+
+float distance(const std::vector<Solid>& solids, const glm::vec3& point)
+{
+    float least = 1e9f;
+    for (const Solid& solid : solids)
+        least = std::min(least, distance(solid, point));
+    return least;
+}
 
 class PirateShip final : public Attraction {
 public:
@@ -1044,6 +1090,22 @@ public:
         }
         m_playing = true;
         m_round = round;
+        m_tune.window = stage.pick(0.23f, 0.155f, 0.145f);
+        m_tune.tempo = stage.pick(0.92f, 1.0f, 1.1f);
+        m_tune.lazy = stage.pick(4, 3, 2);
+        m_tune.roll = stage.pick(2.0f, 1.35f, 1.1f);
+        m_tune.boom = stage.pick(1.7f, 1.2f, 0.95f);
+        m_tune.shot = stage.pick(2.0f, 1.35f, 1.05f);
+        m_tune.ballSpeed = stage.pick(9.5f, 15.0f, 21.0f);
+        m_tune.newHat = stage.pick(true, false, false);
+        m_tune.hatAfter = stage.pick(3, 7, 14);
+        m_tune.rallies = stage.pick(4, 5, 7);
+        m_tune.gap = stage.pick(1.5f, 0.84f, 0.66f);
+        m_tune.mixed = stage.pick(5, 12, 16);
+        m_tune.kegs = stage.pick(4.6f, 3.4f, 2.6f);
+        m_tune.flight = stage.pick(0.34f, 0.42f, 0.6f);
+        m_tune.slap = stage.pick(1.36f, 1.28f, 1.23f);
+        m_tune.slapHurts = stage.pick(false, true, true);
         m_over = false;
         m_clock = m_rest = 0.0f;
         m_theta = m_armTheta = 0.0f;
@@ -1055,7 +1117,7 @@ public:
         m_botError = 0.0f;
         m_later.clear();
         if (round == 0)
-            beginRhythm();
+            beginRhythm(stage);
         else if (round == 1)
             beginDeck(stage);
         else
@@ -1137,16 +1199,19 @@ private:
     void most(float share) { m_most[static_cast<size_t>(m_round)] += share; }
 
     // Round 1
-    void beginRhythm();
+    void beginRhythm(const Stage& stage);
     void updateRhythm(Stage& stage, const Input& input, float dt);
     void updateBigSwing(Stage& stage, const Input& input, float dt);
     void judge(Stage& stage, Note& note, float late, bool letGo);
     void slack(Stage& stage);
     void updatePrey(Stage& stage, float dt);
-    float comes(const Prey& prey) const { return smooth((m_phase - m_notes[prey.note].phase + 2.6f * kPi) / (0.9f * kPi)); } // 0..1
+    float comes(const Prey& prey) const { return smooth((m_phase - m_notes[prey.note].phase + 1.9f * kPi) / (0.8f * kPi)); } // 0..1
+    static Solid chest(const Prey& prey) { return {moved(prey.at + glm::vec3(0.0f, 0.1f, 0.0f)), {1.5f, 1.1f, 1.05f}}; }
+    void burst(Stage& stage, Prey& prey);
+    glm::mat4 sharkPose(float t) const; // since it has left the water
     void updateShark(Stage& stage, float dt);
     void spray(Stage& stage, float strength);
-    float beat() const { return glm::mix(1.36f, 1.62f, std::min(m_swing / kTopSwing, 1.0f)); } // seconds from one pass to the next
+    float beat() const { return glm::mix(1.36f, 1.62f, std::min(m_swing / kTopSwing, 1.0f)) / m_tune.tempo; } // seconds from one pass to the next
     float phaseSpeed() const { return kPi / beat(); }
     int passNow() const { return static_cast<int>(std::floor(m_phase / kPi + 0.5f)); }
     void drawRhythm(const hud::Canvas& c, const Stage& stage) const;
@@ -1156,15 +1221,30 @@ private:
     void beginDeck(Stage& stage);
     void updateDeck(Stage& stage, const Input& input, float dt);
     void updateRally(Stage& stage, bool strike, float dt);
-    void strikeDown(Stage& stage, const char* why);
+    void strikeDown(Stage& stage, const char* why, const glm::vec3& where, const glm::vec3& push);
     void dodged(Stage& stage, const char* praise, int points);
     glm::vec3 captain() const { return {-m_lane, 0.0f, kCaptainZ}; } // on the ship
     glm::vec3 enemyAt() const { return {47.0f, 0.4f + 0.3f * std::sin(1.3f * m_clock), m_enemySide}; }
-    glm::vec3 rallySpot() const { return {-kLane * static_cast<float>(m_rallyLane), 0.0f, kCaptainZ}; }
+    static glm::vec3 laneSpot(int lane) { return {-kLane * static_cast<float>(lane), 0.0f, kCaptainZ}; }
+    float crouch() const { return 1.0f - 0.54f * std::max(m_duck, m_squash); } // of his height
+    Solid body() const; // the captain without his hat, sabre and the hem of his coat, on the ship
+    Solid boomSolid(const Threat& boom) const;
     void aimRally(Stage& stage); // chooses the lane of the next one
-    glm::vec3 ballAt(const Stage& stage, float t) const; // 0 = at the gun, 1 = at the captain
+    // The way of a ball from the gun over the bow to a lane, in the world. share 1 = within reach of the sabre.
+    glm::vec3 pathOf(const Stage& stage, float share, float side, int lane) const;
+    // Its share after a part of its time; it is slower at the end.
+    float shareOf(float t, float length) const
+    {
+        const float end = std::min(m_tune.ballSpeed * length / 46.0f, 1.0f);
+        return t < 1.0f ? t * (2.0f - end - (1.0f - end) * t) : 1.0f + end * (t - 1.0f);
+    }
+    glm::vec3 shotAt(const Stage& stage, const Threat& ball) const { return pathOf(stage, shareOf(1.0f + (m_clock - ball.time) / m_tune.shot, m_tune.shot), ball.side, 0); }
+    glm::vec3 bombAt(const Stage& stage) const { return pathOf(stage, m_rallyHome ? shareOf(m_rallyTime, m_rallyLength) : m_rallyFrom * (1.0f - m_rallyTime), m_rallySide, m_rallyLane); }
+    // 0 = clear of the captain. was and p: where it is and was a step ago, in the world.
+    bool meets(const Stage& stage, const glm::vec3& was, const glm::vec3& p, float radius) const;
     float boomAngle(const Threat& boom) const;
-    glm::vec3 barrelAt(const Threat& threat, int lane) const;
+    glm::vec3 barrelAt(const Threat& threat, int lane, float late) const;
+    float barrelClear() const { return 1.85f * (1.0f - kTossed) * m_tune.roll / (1.4f * (kLands - kCaptainZ)); } // seconds until it is behind him
     void drawDeck(const hud::Canvas& c, const Stage& stage) const;
     Input playDeck();
 
@@ -1183,8 +1263,19 @@ private:
     float speedFor(float reach) const;
     float wanted() const { return target().x - 12.0f - start().x; }
     glm::vec3 target() const { return {kTargetX + m_targetNear, 0.0f, m_targetSide}; }
+    struct Arm { // of the kraken: the line in its middle
+        std::array<glm::vec3, 17> at{};
+        std::array<float, 17> angle{}, radius{};
+        glm::vec3 across{0.0f}; // where it bends to
+    };
+    Arm armOf(int i) const;
+    bool grabs(int i) const; // it touches the hull
+    std::array<glm::vec4, 3> krakenBalls() const; // its body as it is drawn: middle and radius
+    bool atKraken(const std::vector<Solid>& ship) const;
+    float untilRam() const; // seconds until the ship touches it, on the way that it has now
+    float keelOver(float half) const; // how deep the ship is in the raft; below 0 = above it
     float untilHit() const { return (target().x - 4.0f - kNose - m_at.x) / std::max(m_velocity.x, 1.0f); }
-    float slapTime(int i) const { return i == 0 ? 0.6f : 1.3f; } // after the ship has torn loose
+    float slapTime(int i) const { return i == 0 ? 0.56f : m_tune.slap; } // after the ship has torn loose
     bool bowling() const { return m_throw == 0 && untilHit() < 0.3f && untilHit() > -2.0f && std::abs(m_at.z - m_targetSide) < 6.0f && m_at.y < 15.0f; } // seen from the side too
     bool ramming() const { return m_slaps[1] != 0 && untilHit() < 0.5f; } // the last instants, seen from the side
     float slapSide(int i) const { return i == 0 ? m_firstSlap : -m_firstSlap; } // which half of the way it covers
@@ -1192,11 +1283,27 @@ private:
     Input playThrow(const Stage& stage, const PassView& view);
     MeshData tentacle(const Stage& stage, int i) const;
 
+    struct Tuning { // what the difficulty changes
+        float window = 0.175f, tempo = 1.0f;
+        int lazy = 3; // misses until the shark comes
+        float roll = 1.55f, boom = 1.35f, shot = 1.5f; // warning time
+        float ballSpeed = 15.0f; // when it arrives
+        bool newHat = false; // together with the lost heart
+        int hatAfter = 4, rallies = 5, mixed = 8;
+        float gap = 1.0f, kegs = 3.4f, flight = 0.42f; // of the time, while the ship is in the air
+        float slap = 1.3f; // when the second arm comes down
+        bool slapHurts = true;
+    };
+    struct Course {
+        glm::vec3 at, speed;
+        float pitch;
+    };
     struct Later {
         float in;
         std::function<void(Stage&)> what;
     };
 
+    Tuning m_tune;
     bool m_playing = false, m_over = true, m_loose = false;
     bool m_cut = false;
     int m_round = 0;
@@ -1216,7 +1323,8 @@ private:
     int m_lazy = 0; // notes missed in a row
     bool m_holding = false;
     float m_fin = 0.0f;                 // how near the shark is, 0..1
-    float m_bite = -1.0f;               // seconds since it has jumped
+    float m_bite = -1.0f;               // seconds since it has jumped; -2 = it waits for the ship
+    bool m_bitten = false;              // the oars of that side are gone
     const char* m_word = "";            // the last judgement
     ImU32 m_wordColor = hud::kPaper;
     float m_wordAge = 9.0f;
@@ -1232,12 +1340,24 @@ private:
     glm::vec3 m_hatAt{0.0f}, m_hatSpeed{0.0f};
     int m_good = 0; // since the hat has gone
     float m_tilt = 0.0f, m_enemySide = 9.0f, m_enemyHurt = 0.0f, m_enemySink = 0.0f;
-    std::vector<std::pair<float, glm::vec3>> m_returned; // balls on their way back
+    struct Returned {
+        float share, side; // of its way
+    };
+    glm::vec3 returnedAt(const Stage& stage, const Returned& ball) const // higher than the next one that comes in
+    {
+        const float share = std::max(ball.share, 0.0f);
+        return pathOf(stage, share, ball.side, 0) + glm::vec3(0.0f, 9.0f * share * std::max(1.0f - share, 0.0f), 0.0f);
+    }
+    std::vector<Returned> m_returned;   // balls on their way back
+    float m_squash = 0.0f, m_ready = 0.0f, m_enemyWish = 1.0f, m_boomShake = 0.0f, m_hatDrop = 0.0f;
+    glm::vec3 m_push{0.0f};             // of the last blow
     int m_rally = -1;                   // returns so far; -1 = not yet
     int m_rallyMisses = 0;
     float m_rallyTime = 0.0f, m_rallyLength = 1.0f;
     bool m_rallyHome = true;            // the bomb flies to the captain
     int m_rallyLane = 0;                // where it comes down
+    float m_rallySide = 1.0f, m_rallyFrom = 1.0f; // of the mast; share of the way where it was hit
+    glm::vec3 m_rallyAt{0.0f};
     bool m_sunk = false;
 
     int m_throw = 0;
@@ -1261,11 +1381,14 @@ private:
     std::array<int, 2> m_slaps{};       // 0 = to come, 1 = avoided, 2 = hit
     float m_firstSlap = 1.0f;
     int m_ram = 0;                      // 0 = not yet, 1 = in time, 2 = too early or late
+    float m_pressed = -1.0f;            // since it touches the kraken, seconds of the player
+    float m_dip = 0.0f, m_dipSpeed = 0.0f; // of the raft
+    std::array<float, 2> m_slapX{}, m_strike{};
 };
 
 // ---------------------------------------------------------------- round 1
 
-void PirateShip::beginRhythm()
+void PirateShip::beginRhythm(const Stage& stage)
 {
     m_notes.clear();
     const auto add = [&](int pass, int what) {
@@ -1285,9 +1408,11 @@ void PirateShip::beginRhythm()
         add(pass, kTwoTaps);
     for (const int pass : {11, 12, 13})
         add(pass, kHoldOn);
-    constexpr std::array<int, 6> kMix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps, kOneTap};
-    for (size_t i = 0; i < kMix.size(); ++i)
-        add(kLastPass - static_cast<int>(kMix.size()) + 1 + static_cast<int>(i), kMix[i]);
+    using Mix = std::array<int, 6>;
+    const Mix mix = stage.pick(Mix{kOneTap, kTwoTaps, kOneTap, kHoldOn, kOneTap, kOneTap}, Mix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps, kOneTap},
+                               Mix{kTwoTaps, kHoldOn, kTwoTaps, kTwoTaps, kHoldOn, kTwoTaps});
+    for (size_t i = 0; i < mix.size(); ++i)
+        add(kLastPass - static_cast<int>(mix.size()) + 1 + static_cast<int>(i), mix[i]);
     most(static_cast<float>(m_notes.size()) + 4.0f); // the last two count twice
     m_prey.clear();
     for (size_t i = 0; i < m_notes.size(); ++i) {
@@ -1297,8 +1422,10 @@ void PirateShip::beginRhythm()
             continue;
         Prey prey;
         prey.note = i;
-        if (note.letGo == 0.0f) // to the left and to the right of the ride in turn
-            prey.at = {first ? 27.0f : -27.0f, 0.0f, (first ? -8.0f : -1.0f) + 7.0f * static_cast<float>(note.pass % 3)};
+        if (note.letGo == 0.0f) { // on both sides of the ride, in berths next to each other
+            const float berth = static_cast<float>(note.pass % 3);
+            prey.at = {(first ? 1.0f : -1.0f) * (21.5f + 5.0f * berth), 0.0f, -3.0f - 3.4f * berth};
+        }
         m_prey.push_back(prey);
     }
     m_phase = 0.5f * kPi;
@@ -1309,6 +1436,7 @@ void PirateShip::beginRhythm()
     m_holding = false;
     m_fin = 0.0f;
     m_bite = -1.0f;
+    m_bitten = false;
     m_wordAge = 9.0f;
     m_big = 0;
     m_theta = m_armTheta = m_swing;
@@ -1329,8 +1457,8 @@ void PirateShip::slack(Stage& stage)
     m_word = "MISSED";
     m_wordColor = hud::kRed;
     m_wordAge = 0.0f;
-    if (m_bite < 0.0f && ++m_lazy == 3) {
-        m_bite = -0.5f * beat() - 1.0f; // it jumps in the next pass, see updateShark()
+    if (m_bite < 0.0f && m_bite > -1.5f && ++m_lazy >= m_tune.lazy) {
+        m_bite = -2.0f; // it jumps when the ship comes by, see updateShark()
         m_fin = 1.0f;
         stage.fx.word("SHARK!", in(stage, {-19.0f, 30.0f, 0.0f}), hud::kRed, 0.9f);
         stage.fx.soundAt(Sound::BossRoar, in(stage, {0.0f, 0.0f, 0.0f}), 0.35f);
@@ -1388,7 +1516,7 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
                 nearest = &note;
         }
         const float late = nearest ? (m_phase - nearest->phase) / speed : 9.0f;
-        if (std::abs(late) < kGood) {
+        if (std::abs(late) < m_tune.window) {
             judge(stage, *nearest, late, false);
             nearest->state = nearest->letGo > 0.0f ? 1 : 2;
             m_holding = nearest->state == 1;
@@ -1398,9 +1526,9 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
                     continue;
                 const float bow = prey.at.x > 0.0f ? 1.0f : -1.0f;
                 prey.shot = 0.0f;
-                prey.muzzle = glm::vec3(shipPose() * glm::vec4(5.6f, -1.6f, 3.0f * bow, 1.0f));
+                prey.muzzle = glm::vec3(shipPose() * glm::vec4(6.6f, -2.9f, 4.0f * bow, 1.0f));
                 for (const float z : {1.5f, 4.4f}) {
-                    const glm::vec3 gun = onShip(stage, {5.8f, -1.6f, z * bow});
+                    const glm::vec3 gun = onShip(stage, {5.4f, -2.8f, z * bow});
                     stage.fx.explosion(gun, 0.9f);
                     stage.fx.puff(gun, way(stage, {4.0f * bow, 2.0f, -9.0f}), 1.6f);
                 }
@@ -1417,21 +1545,20 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
         }
     }
     for (Note& note : m_notes) {
-        if (note.state == 0 && m_phase - note.phase > kGood * speed) {
+        if (note.state == 0 && m_phase - note.phase > m_tune.window * speed) {
             note.state = 2;
             slack(stage);
         } else if (note.state == 1) {
             const float late = (m_phase - note.letGo) / speed;
-            if (!input.actionHeld || late > kGood + 0.06f) {
+            if (!input.actionHeld || late > m_tune.window + 0.06f) {
                 note.state = 2;
                 m_holding = false;
-                if (std::abs(late) < kGood + 0.06f) {
+                if (std::abs(late) < m_tune.window + 0.06f) {
                     judge(stage, note, late, true);
                     for (Prey& prey : m_prey) {
                         if (&m_notes[prey.note] == &note)
-                            prey.shot = 1.0f; // the ship itself is the ball
+                            prey.shot = 1.0f; // the ship itself is the ball, see updatePrey()
                     }
-                    stage.fx.word("HO!", in(stage, {note.pass % 2 ? -21.0f : 21.0f, 33.0f, 0.0f}), hud::kOrange, 0.8f);
                 } else {
                     slack(stage);
                 }
@@ -1448,43 +1575,77 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
     }
 }
 
+void PirateShip::burst(Stage& stage, Prey& prey)
+{
+    Fx& fx = stage.fx;
+    const bool loot = m_notes[prey.note].letGo > 0.0f;
+    prey.hit = 0.0f;
+    const glm::vec3 where = in(stage, prey.at + glm::vec3(0.0f, loot ? 0.5f : 3.0f, 0.0f));
+    if (loot) {
+        fx.firework(where, kGold);
+        for (const glm::vec3& color : {kGold, kCrimson, kTeal})
+            fx.shatter(where, 2.0f, 24, color, 1.1f);
+        fx.word("HO!", where, hud::kOrange, 0.8f);
+        fx.score(120, where);
+        fx.sound(Sound::PowerUp, 0.6f);
+        fx.shake(0.3f);
+    } else {
+        fx.explosion(where, 2.4f);
+        fx.shatter(where, 1.5f, 26, srgb(0x8E35D6), 1.0f);
+        fx.splash(in(stage, prey.at), 1.8f);
+        fx.soundAt(Sound::Explosion, where, 0.5f);
+    }
+}
+
 void PirateShip::updatePrey(Stage& stage, float dt)
 {
     Fx& fx = stage.fx;
     for (Prey& prey : m_prey) {
         const Note& note = m_notes[prey.note];
-        const bool loot = note.letGo > 0.0f;
         if (prey.hit >= 0.0f) {
             prey.hit += dt;
             continue;
         }
-        if (loot && note.state == 0) { // hangs just where the end of the ship will be that is in front then
-            const float theta = m_swing * std::sin(note.letGo);
-            prey.at = glm::vec3(hanging(theta) * glm::vec4(0.0f, 2.6f, note.pass % 2 ? -17.0f : 18.5f, 1.0f));
-        }
-        if (prey.shot >= 0.0f) {
-            prey.shot += dt / kBallTime;
-            if (!loot)
+        if (note.letGo == 0.0f) {
+            if (prey.shot >= 0.0f) {
+                prey.shot += dt / kBallTime;
                 fx.trail(in(stage, glm::mix(prey.muzzle, prey.at + glm::vec3(0.0f, 3.0f, 0.0f), std::min(prey.shot, 1.0f)) + glm::vec3(0.0f, 20.0f * prey.shot * std::max(1.0f - prey.shot, 0.0f), 0.0f)), 0.8f);
-            if (prey.shot < 1.0f)
-                continue;
-            prey.hit = 0.0f;
-            const glm::vec3 where = in(stage, prey.at + glm::vec3(0.0f, loot ? 1.0f : 3.0f, 0.0f));
-            if (loot) {
-                fx.firework(where, kGold);
-                for (const glm::vec3& color : {kGold, kCrimson, kTeal})
-                    fx.shatter(where, 2.0f, 24, color, 1.1f);
-                fx.score(120, where);
-                fx.sound(Sound::PowerUp, 0.6f);
-                fx.shake(0.3f);
-            } else {
-                fx.explosion(where, 2.4f);
-                fx.shatter(where, 1.5f, 26, srgb(0x8E35D6), 1.0f);
-                fx.splash(in(stage, prey.at), 1.8f);
-                fx.soundAt(Sound::Explosion, where, 0.5f);
+                if (prey.shot >= 1.0f)
+                    burst(stage, prey);
+            } else if (note.state == 2) {
+                prey.lost += dt;
             }
-        } else if (note.state == 2) {
+            continue;
+        }
+        // Treasure hangs where the end of the ship will be when the key has to be let go. The ship takes it along, and
+        // letting go bursts it; whoever lets go early sees it burst when the two meet.
+        const bool stern = note.pass % 2 != 0;
+        if (note.state == 0)
+            prey.at = glm::vec3(hanging(m_swing * std::sin(note.letGo)) * glm::vec4(0.0f, stern ? 1.8f : 2.9f, stern ? -13.3f : 15.2f, 1.0f));
+        const bool passed = m_phase > note.letGo + 0.2f * kPi;
+        const bool missed = note.state == 2 && (prey.shot < 0.0f || (passed && !prey.caught));
+        if (prey.caught && !missed) {
+            prey.at = glm::vec3(shipPose() * glm::vec4(prey.grip, 1.0f));
+            if (prey.shot >= 0.0f)
+                burst(stage, prey);
+        } else if (missed) { // away, out of the circle of the ship
             prey.lost += dt;
+            prey.at += (glm::normalize(prey.at - glm::vec3(0.0f, kPivot, 0.0f)) + glm::vec3(0.0f, 0.5f, 0.0f)) * (14.0f + 60.0f * prey.lost) * dt;
+        } else if (m_phase > note.phase - 0.5f) {
+            const Solid box = chest(prey);
+            for (const Solid& part : shipSolids(shipPose())) {
+                if (!touch(part, box))
+                    continue;
+                if (prey.shot >= 0.0f) {
+                    burst(stage, prey);
+                } else {
+                    prey.caught = true;
+                    prey.grip = glm::vec3(glm::inverse(shipPose()) * glm::vec4(prey.at, 1.0f));
+                    fx.shatter(in(stage, prey.at), 0.8f, 10, kGold, 0.6f);
+                    fx.soundAt(Sound::Pickup, in(stage, prey.at), 0.5f);
+                }
+                break;
+            }
         }
     }
 }
@@ -1611,38 +1772,59 @@ void PirateShip::updateBigSwing(Stage& stage, const Input& input, float dt)
     }
     default:
         swingOut();
-        if (m_bigTime > 2.0f && m_bite < 0.0f)
+        if (m_bigTime > 2.0f && m_bite < 0.0f) // a shark that still waits has to go without
             m_over = true;
     }
 }
 
-// Whoever lets the ship hang gets a visitor.
+// Out of the sea at the side of the camera, against the hull, and back tail first.
+glm::mat4 PirateShip::sharkPose(float t) const
+{
+    const glm::vec3 low(-10.0f, -9.0f, -20.0f), at(-3.2f, 3.4f, -9.5f), back(-8.0f, -11.0f, -20.0f);
+    const float rise = std::min(t / kSharkRise, 1.0f), fall = std::max(t - kSharkRise, 0.0f) / 0.7f;
+    glm::vec3 p = glm::mix(low, at, 1.0f - (1.0f - rise) * (1.0f - rise));
+    p.y += 3.0f * rise * (1.0f - rise);
+    p += (back - at) * fall + glm::vec3(0.0f, 9.0f * fall * (1.0f - fall), 0.0f);
+    const float nose = glm::mix(1.0f, 0.35f, rise) + 0.9f * smooth(fall);
+    return moved(p) * turned(std::atan2(at.x - low.x, at.z - low.z), kUp) * turned(-nose, {1.0f, 0.0f, 0.0f}) * turned(0.25f * std::sin(26.0f * fall) * (1.0f - std::min(fall, 1.0f)), {0.0f, 0.0f, 1.0f});
+}
+
+// Whoever lets the ship hang gets a visitor. It leaves the water so that it meets the ship at its lowest point.
 void PirateShip::updateShark(Stage& stage, float dt)
 {
-    constexpr float kJump = 1.1f;
-    if (m_bite < -1.0f) { // waits for the lowest point
-        if (std::abs(m_theta) > 0.2f && m_big == 0)
+    constexpr float kJump = 1.15f;
+    if (m_bite < -1.5f) {
+        approach(m_fin, 1.0f, 2.0f, dt);
+        const float left = (std::ceil(m_phase / kPi) * kPi - m_phase) / phaseSpeed();
+        if ((m_big > 1 && m_big < 5) || left > kSharkRise || left < 0.8f * kSharkRise)
             return;
-        m_bite = 0.0f;
-        stage.fx.splash(in(stage, {0.0f, 0.0f, 0.0f}), 3.0f);
+        m_bite = kSharkRise - left;
+        stage.fx.splash(in(stage, {-9.0f, 0.0f, -18.0f}), 3.0f);
+        return;
     }
     if (m_bite < 0.0f) {
-        approach(m_fin, 0.34f * static_cast<float>(m_lazy), 2.0f, dt);
+        approach(m_fin, m_lazy ? static_cast<float>(m_lazy) / static_cast<float>(m_tune.lazy) : 0.0f, 2.0f, dt);
         return;
     }
     const float before = m_bite;
     m_bite += dt;
-    if (before < 0.28f && m_bite >= 0.28f) {
-        const glm::vec3 where = onShip(stage, {0.0f, -4.0f, 0.0f});
-        stage.fx.hurt(where);
-        stage.fx.word("CHOMP!", in(stage, {17.0f, 30.0f, 0.0f}), hud::kRed, 1.3f);
-        stage.fx.impact(0.08f);
-        stage.fx.hitStop(0.1f);
-        stage.fx.shatter(where, 3.0f, 50, kWood, 1.2f);
-        m_swing *= 0.8f;
+    if (before < kSharkRise && m_bite >= kSharkRise) {
+        const glm::vec3 mouth(sharkPose(kSharkRise) * glm::vec4(0.0f, 0.0f, 5.0f, 1.0f));
+        if (distance(shipSolids(shipPose()), mouth) < 1.8f) {
+            const glm::vec3 where = in(stage, mouth);
+            m_bitten = true;
+            stage.fx.hurt(where);
+            stage.fx.word("CHOMP!", where + way(stage, {0.0f, 9.0f, 0.0f}), hud::kRed, 1.3f);
+            stage.fx.impact(0.08f);
+            stage.fx.hitStop(0.1f);
+            stage.fx.shake(0.5f);
+            stage.fx.shatter(where, 3.0f, 50, kWood, 1.2f);
+            stage.fx.shatter(where, 2.0f, 20, kTeal, 1.0f); // its oars
+            m_swing *= 0.8f;
+        }
     }
     if (m_bite > kJump) {
-        stage.fx.splash(in(stage, {5.0f, 0.0f, 0.0f}), 2.5f);
+        stage.fx.splash(in(stage, {-8.0f, 0.0f, -20.0f}), 2.5f);
         m_bite = -1.0f;
         m_lazy = 0;
         m_fin = 0.0f;
@@ -1663,6 +1845,9 @@ void PirateShip::beginDeck(Stage& stage)
     m_good = 0;
     m_tilt = 0.0f;
     m_enemySide = 10.0f;
+    m_enemyWish = 1.0f;
+    m_squash = m_ready = m_boomShake = m_hatDrop = 0.0f;
+    m_push = {};
     m_enemyHurt = m_enemySink = 0.0f;
     m_rally = -1;
     m_rallyMisses = 0;
@@ -1675,58 +1860,112 @@ void PirateShip::beginDeck(Stage& stage)
         m_threats.back().gold = count == 2;
         m_threats.back().free = m_threats.back().freeLane();
     };
-    float t = 2.3f;
+    float t = m_tune.roll + 0.7f;
     // First one thing after another...
+    const float gap = m_tune.gap;
     barrels(t, 1);
-    barrels(t += 1.8f, 2);
-    barrels(t += 1.6f, 2);
-    barrels(t += 1.35f, 2);
-    float from = side();
-    for (const float gap : {2.3f, 1.9f, 1.6f}) {
-        m_threats.push_back({Kind::Boom, t += gap, 0, from});
+    barrels(t += 1.7f * gap, 2);
+    barrels(t += 1.5f * gap, 2);
+    barrels(t += 1.25f * gap, 2);
+    float from = side(); // the boom always comes back from where it has gone
+    float free = 0.0f; // it has to come to rest before
+    const auto boom = [&] {
+        t = std::max(t, free);
+        free = t + m_tune.boom + 0.84f;
+        m_threats.push_back({Kind::Boom, t, 0, from});
         from = -from;
+    };
+    for (const float wait : {2.1f, 1.75f, 1.45f}) {
+        t += wait * gap;
+        boom();
     }
-    for (const float gap : {2.4f, 1.7f, 1.2f})
-        m_threats.push_back({Kind::Ball, t += gap, 0, side()});
+    for (const float wait : {2.2f, 1.55f, 1.2f})
+        m_threats.push_back({Kind::Ball, t += wait * gap, 0, side()});
     // ...then all of them, in pairs that follow each other closely.
-    t += 1.0f;
+    t += gap;
     Kind last = Kind::Ball;
-    for (int i = 0; i < 8; ++i) {
-        t += i % 2 ? 0.95f : 1.45f - 0.06f * static_cast<float>(i);
+    for (int i = 0; i < m_tune.mixed; ++i) {
         Kind kind = static_cast<Kind>(stage.rng.next() % 3);
         if (kind == last)
             kind = static_cast<Kind>((static_cast<int>(kind) + 1) % 3);
+        float wait = gap * (i % 2 ? 0.95f : 1.35f - 0.03f * static_cast<float>(i));
+        if (kind == Kind::Barrels) // nothing may cross them in the air
+            wait = std::max(wait, m_tune.roll + 0.2f);
+        t += wait;
         last = kind;
         if (kind == Kind::Barrels)
             barrels(t, 2);
+        else if (kind == Kind::Boom)
+            boom();
         else
             m_threats.push_back({kind, t, 0, side()});
     }
-    most(static_cast<float>(m_threats.size()) + static_cast<float>(kRallies));
+    most(static_cast<float>(m_threats.size()) + static_cast<float>(m_tune.rallies));
 }
 
 float PirateShip::boomAngle(const Threat& boom) const
 {
     const float t = m_clock - boom.time;
-    const float back = 1.18f + 0.22f * smooth((t + kBoomTime) / 0.6f); // it takes a run-up
+    const float back = 1.2f + 0.14f * (smooth((t + m_tune.boom) / 0.6f) - smooth((t - 0.42f) / 0.4f)); // it takes a run-up
     return boom.side * back * (1.0f - 2.0f * smooth((t + 0.42f) / 0.84f));
 }
 
-glm::vec3 PirateShip::barrelAt(const Threat& threat, int lane) const
+Solid PirateShip::boomSolid(const Threat& boom) const
 {
-    const float t = (m_clock - threat.time + kRollTime) / kRollTime;
-    const float z = 8.4f + (kCaptainZ - 8.4f) * (0.35f * t + 0.65f * t * t);
-    const float goal = -kLane * static_cast<float>(lane);
-    const float x = glm::mix(lane == 0 ? 1.9f * threat.side : -1.9f * static_cast<float>(lane), goal, smooth((8.0f - z) / 5.0f));
-    const float drop = std::max(6.0f - z, 0.0f); // over the edge of the raised deck
-    const float hop = drop > 0.0f && drop < 3.2f ? 0.5f * std::sin(kPi * drop / 3.2f) : 0.0f;
-    return {x, 1.0f + std::max(1.9f - 0.9f * drop * drop, 0.0f) + (z > 6.0f ? 0.15f : hop), z};
+    return {moved({0.0f, kBoomY, kMastZ}) * turned(boomAngle(boom), kUp) * moved({0.0f, 0.1f, -0.5f * kBoomLength}), {0.34f, 0.42f, 0.5f * kBoomLength}};
 }
 
-glm::vec3 PirateShip::ballAt(const Stage& stage, float t) const
+Solid PirateShip::body() const
 {
-    const glm::vec3 from = in(stage, enemyAt() + glm::vec3(-3.0f, 4.0f, 0.0f)), to = onShip(stage, (m_rally >= 0 ? rallySpot() : captain()) + glm::vec3(0.0f, 2.2f, 1.4f));
-    return glm::mix(from, to, t) + glm::vec3(0.0f, 40.0f * t * (1.0f - t) * 0.75f, 0.0f);
+    const float half = 0.5f * 3.75f * crouch();
+    return {moved(captain() + glm::vec3(0.0f, half, 0.0f)), {0.85f, half, 0.8f}};
+}
+
+// Tossed over the mast's foot by the two in the bow, then it rolls. late: seconds since it was next to the captain.
+glm::vec3 PirateShip::barrelAt(const Threat& threat, int lane, float late) const
+{
+    const float t = 1.0f + late / m_tune.roll;
+    const float goal = -kLane * static_cast<float>(lane);
+    const int other = threat.lanes & ~2; // the one in the middle takes the free side of the mast
+    const float past = lane ? -static_cast<float>(lane) : other == 1 ? -1.0f : other == 4 ? 1.0f : threat.side;
+    glm::vec3 p;
+    if (t < kTossed) {
+        const float s = std::max(t, 0.0f) / kTossed, way = (8.4f - kLands) * s;
+        p = {0.0f, 6.4f + 0.857f * way - 0.343f * way * way, 8.4f - way};
+    } else {
+        const float u = (t - kTossed) / (1.0f - kTossed), way = (u < 1.0f ? 0.6f * u + 0.4f * u * u : 1.0f + 1.4f * (u - 1.0f)) * (kLands - kCaptainZ), hop = 2.2f - way;
+        p = {0.0f, kBarrelRadius + 0.05f + (hop > 0.0f ? 0.42f * way * hop / 1.21f : 0.0f), kLands - way};
+    }
+    p.x = glm::mix(glm::mix(1.15f, 1.8f, smooth((8.4f - p.z) / 1.2f)) * past, goal, lane ? smooth((5.4f - p.z) / 3.0f) : smooth((5.2f - p.z) / 3.4f));
+    return p;
+}
+
+glm::vec3 PirateShip::pathOf(const Stage& stage, float share, float side, int lane) const
+{
+    const glm::vec3 gun = in(stage, enemyAt() + glm::vec3(-7.2f, 3.0f, 0.0f)), rigging = onShip(stage, {-1.95f * side, 6.7f, 6.7f});
+    const glm::vec3 to = onShip(stage, laneSpot(lane) + glm::vec3(0.0f, 3.1f, kReach));
+    const glm::vec3 ahead = glm::mat3(shipPose()) * glm::vec3(0.0f, -3.0f, -4.2f), past = way(stage, ahead), // straight on beside the mast
+                    home = way(stage, glm::mat3(shipPose()) * glm::vec3(0.0f, -2.0f, -4.6f)); // and straight at his chest
+    const auto curve = [](const glm::vec3& a, const glm::vec3& da, const glm::vec3& b, const glm::vec3& db, float t) {
+        const float t2 = t * t, t3 = t2 * t;
+        return (2.0f * t3 - 3.0f * t2 + 1.0f) * a + (t3 - 2.0f * t2 + t) * da + (3.0f * t2 - 2.0f * t3) * b + (t3 - t2) * db;
+    };
+    if (share < kRigging)
+        return curve(gun, rigging - gun + glm::vec3(0.0f, 4.0f, 0.0f), rigging, past * (kRigging / (1.0f - kRigging)), share / kRigging);
+    const float t = (share - kRigging) / (1.0f - kRigging);
+    return t < 1.0f ? curve(rigging, past, to, home, t) : to + (t - 1.0f) * home;
+}
+
+bool PirateShip::meets(const Stage& stage, const glm::vec3& was, const glm::vec3& p, float radius) const
+{
+    const glm::mat4 ship = glm::inverse(frameOf(stage) * shipPose());
+    const glm::vec3 a(ship * glm::vec4(was, 1.0f)), b(ship * glm::vec4(p, 1.0f));
+    const Solid man = body();
+    for (int i = 0; i <= 4; ++i) {
+        if (touch(man, glm::mix(a, b, 0.25f * static_cast<float>(i)), radius))
+            return true;
+    }
+    return false;
 }
 
 void PirateShip::dodged(Stage& stage, const char* praise, int points)
@@ -1738,18 +1977,19 @@ void PirateShip::dodged(Stage& stage, const char* praise, int points)
     stage.fx.score(points, where);
     if (praise)
         stage.fx.word(praise, where + way(stage, {4.0f, 2.0f, 0.0f}), hud::kTeal, 0.7f);
-    if (!m_hat && m_good >= 4) {
+    if (!m_hat && m_good >= m_tune.hatAfter) {
         m_hat = true;
+        m_hatDrop = 1.0f;
         stage.fx.word("HAT'S BACK!", where, hud::kGold, 0.8f);
         stage.fx.sound(Sound::PowerUp, 0.6f);
     }
 }
 
-// The first blow only costs the hat, the next one a heart. A few good moves bring the hat back.
-void PirateShip::strikeDown(Stage& stage, const char* why)
+// The first blow only costs the hat, each one after it a heart. A few good moves bring the hat back.
+void PirateShip::strikeDown(Stage& stage, const char* why, const glm::vec3& where, const glm::vec3& push)
 {
-    const glm::vec3 where = onShip(stage, captain() + glm::vec3(0.0f, 2.5f, 0.0f));
     m_stun = 0.35f;
+    m_push = push;
     m_good = 0;
     stage.fx.miss();
     stage.fx.word(why, where, hud::kRed, 1.0f);
@@ -1757,13 +1997,14 @@ void PirateShip::strikeDown(Stage& stage, const char* why)
     if (m_hat) {
         m_hat = false;
         m_hatAt = captain() + glm::vec3(0.0f, 3.2f, 0.0f);
-        m_hatSpeed = {stage.rng.range(-4.0f, 4.0f), 11.0f, 5.0f};
+        m_hatSpeed = {push.x < 0.0f || (push.x == 0.0f && m_lane < 0.0f) ? -8.0f : 8.0f, 11.0f, -0.5f}; // over the rail
         stage.fx.shake(0.4f);
         stage.fx.soundAt(Sound::MonsterHurt, where, 0.6f);
     } else {
         stage.fx.hurt(where);
         stage.fx.impact(0.07f);
-        m_hat = true; // with a new one it starts again
+        m_hat = m_tune.newHat; // otherwise he has to earn it
+        m_hatDrop = 1.0f;
     }
 }
 
@@ -1778,17 +2019,27 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
     m_stun = std::max(m_stun - dt, 0.0f);
     approach(m_duck, input.down ? 1.0f : 0.0f, 22.0f, dt);
     approach(m_lane, kLane * static_cast<float>(m_laneWish), 15.0f, dt);
-    bool strike = false;
-    if (m_slash >= 0.0f && (m_slash += dt) > 0.38f)
-        m_slash = -1.0f;
+    m_squash = std::max(m_squash - 2.2f * dt, 0.0f);
+    m_boomShake = std::max(m_boomShake - 2.5f * dt, 0.0f);
+    m_hatDrop = std::max(m_hatDrop - 4.0f * dt, 0.0f);
+    approach(m_push, glm::vec3(0.0f), 7.0f, dt);
     if (input.action && m_slash < 0.0f) {
-        m_slash = 0.0f;
+        m_slash = m_ready = 0.0f;
+        m_struck = false;
         fx.sound(Sound::FishLeap, 0.4f);
     }
-    if (m_slash >= 0.0f && m_slash < 0.13f && !m_struck) // the blade is out: a hair too early is still a hit
-        strike = true;
-    if (m_slash < 0.0f)
-        m_struck = false;
+    // The blade is out and waits a little for a ball that is on its way: a hair too early is still a hit.
+    bool strike = false;
+    if (m_slash >= 0.0f) {
+        const auto close = [](float late) { return late > -kEarly - 0.02f && late < 0.3f; };
+        const bool coming = (m_rally >= 0 && m_rallyHome && m_rallyTime >= 0.0f && close((m_rallyTime - 1.0f) * m_rallyLength)) ||
+                            std::any_of(m_threats.begin(), m_threats.end(), [&](const Threat& t) { return t.kind == Kind::Ball && t.state == 0 && close(m_clock - t.time); });
+        m_ready += dt;
+        strike = coming && !m_struck && m_ready < kEarly + 0.03f;
+        m_slash = strike ? std::min(m_slash + dt, kBladeOut) : m_slash + dt;
+        if (m_slash > kSlash)
+            m_slash = -1.0f;
+    }
     if (!m_hat) {
         m_hatSpeed.y -= 20.0f * dt;
         m_hatAt += m_hatSpeed * dt;
@@ -1801,106 +2052,123 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
         const float left = t.time - m_clock;
         if (left > -0.1f && left < nearest) {
             nearest = left;
-            wish = t.kind == Kind::Barrels ? 0.24f : t.kind == Kind::Ball ? -0.13f : 0.03f;
+            wish = t.kind == Kind::Barrels ? 0.2f : t.kind == Kind::Ball ? -0.13f : 0.03f;
         }
     }
     if (m_rally >= 0)
         wish = -0.12f;
     approach(m_tilt, wish, 2.2f, dt);
     m_theta = m_armTheta = m_tilt + 0.055f * std::sin(1.9f * m_clock);
-    approach(m_enemySide, 10.5f * (std::sin(0.23f * m_clock + 0.6f) > 0.0f ? 1.0f : -1.0f), 0.7f, dt);
+    // It crosses the bow only while nothing flies: a ball keeps to its side of the mast.
+    if (m_rally < 0 && m_returned.empty() && std::none_of(m_threats.begin(), m_threats.end(), [&](const Threat& t) { return t.kind == Kind::Ball && t.state == 0 && t.time - m_clock < m_tune.shot + 1.2f; }))
+        m_enemyWish = std::sin(0.23f * m_clock + 0.6f) > 0.0f ? 1.0f : -1.0f;
+    approach(m_enemySide, 10.5f * m_enemyWish, 1.1f, dt);
     m_enemyHurt = std::max(m_enemyHurt - 2.0f * dt, 0.0f);
 
+    const auto onDeck = [&](const glm::vec3& p) { return glm::vec3(glm::inverse(frameOf(stage) * shipPose()) * glm::vec4(p, 1.0f)); };
     for (Threat& threat : m_threats) {
         const float late = m_clock - threat.time;
-        const float lead = threat.kind == Kind::Barrels ? kRollTime : threat.kind == Kind::Boom ? kBoomTime : kShotTime;
+        const float lead = threat.kind == Kind::Barrels ? m_tune.roll : threat.kind == Kind::Boom ? m_tune.boom : m_tune.shot;
         if (threat.state == 0 && !threat.warned && late > -lead) {
             threat.warned = true;
             if (threat.kind == Kind::Ball) {
-                const glm::vec3 gun = ballAt(stage, 0.0f);
-                fx.explosion(gun, 1.4f);
-                fx.soundAt(Sound::Gunshot, gun, 0.9f);
+                threat.side = m_enemySide > 0.0f ? 1.0f : -1.0f;
+                threat.at = shotAt(stage, threat);
+                fx.explosion(threat.at, 1.4f);
+                fx.soundAt(Sound::Gunshot, threat.at, 0.9f);
             } else {
                 fx.soundAt(threat.kind == Kind::Boom ? Sound::TrackBreak : Sound::Splash, onShip(stage, {0.0f, 2.0f, 6.0f}), 0.35f);
             }
         }
         if (threat.kind == Kind::Barrels) {
             for (int lane = -1; lane <= 1; ++lane) {
-                if (!(threat.lanes & (1 << (lane + 1))))
+                if (!threat.warned || !(threat.lanes & (1 << (lane + 1))))
                     continue;
-                const glm::vec3 p = barrelAt(threat, lane);
-                const float was = late - dt;
-                if (threat.state != 2 && p.z < -5.0f && threat.warned && threat.lanes) { // against the wall of the cabin
-                    fx.shatter(onShip(stage, p), 1.3f, 16, srgb(0xE0852F), 0.4f); // right in front of the camera
+                const glm::vec3 p = barrelAt(threat, lane, late);
+                if (threat.state == 0 && touch(body(), Solid{moved(p), {1.05f, 0.9f, 0.9f}})) {
+                    threat.state = 2;
+                    threat.broken |= 1 << (lane + 1);
+                    fx.shatter(onShip(stage, p), 1.5f, 30, srgb(0xE0852F), 0.7f);
+                    const float beside = m_lane + p.x; // from the barrel to him, in lanes to the right
+                    strikeDown(stage, "BONK!", onShip(stage, 0.5f * (p + captain()) + glm::vec3(0.0f, 1.2f, 0.0f)), {std::abs(beside) > 0.9f ? (beside > 0.0f ? -0.7f : 0.7f) : 0.0f, 0.0f, -1.3f});
+                } else if (p.z < -4.75f) { // against the wall of the cabin
+                    threat.broken |= 1 << (lane + 1);
+                    fx.shatter(onShip(stage, p), 1.3f, 12, srgb(0xE0852F), 0.35f); // right in front of the camera
                     fx.soundAt(Sound::TrackBreak, onShip(stage, p), 0.4f);
                     fx.shake(0.12f);
-                    threat.lanes &= ~(1 << (lane + 1));
-                } else if (was < 0.0f && late >= 0.0f && threat.state == 0 && std::abs(m_lane - kLane * static_cast<float>(lane)) < 1.45f) {
-                    threat.state = 2;
-                    threat.lanes &= ~(1 << (lane + 1));
-                    fx.shatter(onShip(stage, p), 1.5f, 30, srgb(0xE0852F), 0.7f);
-                    strikeDown(stage, "BONK!");
                 }
             }
-            if (threat.gold && late >= 0.0f && std::abs(m_lane - kLane * static_cast<float>(threat.free)) < 1.45f) {
-                threat.gold = false;
-                const glm::vec3 at = onShip(stage, barrelAt(threat, threat.free));
-                fx.score(50, at);
-                fx.shatter(at, 0.8f, 14, kGold, 0.6f);
-                fx.sound(Sound::Pickup, 0.7f);
-            } else if (threat.gold && late > 0.45f) {
-                threat.gold = false; // over board
+            threat.lanes &= ~threat.broken;
+            if (threat.gold && late > 0.0f) {
+                const glm::vec3 p = barrelAt(threat, threat.free, late - kCoinLate);
+                if (touch(body(), Solid{moved(p), {1.4f, 1.3f, 0.5f}})) {
+                    threat.gold = false;
+                    const glm::vec3 at = onShip(stage, p);
+                    fx.score(50, at);
+                    fx.shatter(at, 0.8f, 14, kGold, 0.6f);
+                    fx.sound(Sound::Pickup, 0.7f);
+                } else if (p.z < -5.0f) {
+                    threat.gold = false;
+                    fx.sparks(onShip(stage, p), way(stage, kUp), 8);
+                }
             }
-            if (threat.state == 0 && late > 0.06f) {
+            if (threat.state == 0 && late > barrelClear()) {
                 threat.state = 1;
                 dodged(stage, nullptr, 60);
             }
         } else if (threat.kind == Kind::Boom) {
-            if (threat.state == 0 && late > -0.35f && late < 0.3f)
-                fx.speedLines(0.25f);
-            // It passes the captain where he stands.
-            const float at = (kMastZ - kCaptainZ) * std::tan(glm::clamp(boomAngle(threat), -1.3f, 1.3f));
-            if (threat.state == 0 && late > -0.4f && (m_lane - at) * threat.side > 0.0f) {
-                if (m_duck > 0.6f) {
-                    threat.state = 1;
-                    dodged(stage, "WHOOSH", 70);
-                    fx.sparks(onShip(stage, captain() + glm::vec3(0.0f, 2.6f, 0.0f)), way(stage, {0.0f, 0.2f, threat.side}), 14);
-                } else {
-                    threat.state = 2;
-                    strikeDown(stage, "CLONK!");
-                }
+            if (threat.state != 0 || !threat.warned || late < -0.42f)
+                continue;
+            fx.speedLines(0.25f);
+            const Solid wood = boomSolid(threat);
+            const float over = (kMastZ - kCaptainZ) * std::tan(glm::clamp(boomAngle(threat), -1.3f, 1.3f)); // where it is at his height of the deck
+            if (touch(body(), wood)) {
+                threat.state = 2;
+                m_squash = m_boomShake = 1.0f; // it presses him down and goes on over him
+                strikeDown(stage, "CLONK!", onShip(stage, captain() + glm::vec3(0.6f * threat.side, kBoomY + 0.3f, 0.0f)), {-0.9f * threat.side, 0.0f, 0.0f});
+            } else if ((m_lane - over) * threat.side > 1.4f) {
+                threat.state = 1;
+                dodged(stage, "WHOOSH", 70);
+                fx.streak(onShip(stage, captain() + glm::vec3(2.0f * threat.side, kBoomY, 0.0f)), onShip(stage, captain() + glm::vec3(-3.0f * threat.side, kBoomY, 0.0f)), 0.2f);
             }
         } else if (threat.state == 0 && threat.warned) {
-            const float t = 1.0f + late / kShotTime;
-            const glm::vec3 p = ballAt(stage, t);
+            const glm::vec3 was = threat.at, p = shotAt(stage, threat);
+            threat.at = p;
             fx.trail(p, 0.45f);
-            if (strike && late > -0.27f) {
-                const bool perfect = std::abs(late) < 0.09f;
+            if (strike && late > -0.02f && (m_slash >= kBladeOut - 0.001f || late > 0.02f) && std::abs(m_lane) < 1.6f) {
+                const bool perfect = std::abs(late - m_ready) < 0.09f; // when the key came
                 threat.state = 1;
                 strike = false;
                 m_struck = true;
-                m_returned.push_back({0.0f, p});
+                m_slash = kBladeOut;
+                m_returned.push_back({shareOf(1.0f + late / m_tune.shot, m_tune.shot), threat.side});
                 fx.hitStop(0.06f);
                 fx.shake(0.3f);
                 fx.sparks(p, way(stage, {1.0f, 0.3f, 0.0f}), 40);
                 fx.sound(Sound::WeakHit, 0.9f);
                 dodged(stage, perfect ? "CLANG!" : "CLANK", perfect ? 120 : 80);
-            } else if (late > 0.13f) {
+            } else if (meets(stage, was, p, kBallRadius)) {
                 threat.state = 2;
                 fx.explosion(p, 1.6f);
-                strikeDown(stage, "KABOOM!");
+                strikeDown(stage, "KABOOM!", p, {0.0f, 0.0f, -1.2f});
+            } else if (late > 0.0f && onDeck(p).y < kBallRadius) { // he has stepped aside: the planks get it
+                threat.state = 1;
+                fx.explosion(p, 1.1f);
+                fx.shatter(p, 0.8f, 16, kPlank, 0.6f);
+                fx.soundAt(Sound::Explosion, p, 0.5f);
+                dodged(stage, nullptr, 40);
+                earn(-0.4f);
             }
         }
     }
     for (auto it = m_returned.begin(); it != m_returned.end();) {
-        it->first += dt / 0.55f;
-        const glm::vec3 enemy = in(stage, enemyAt() + glm::vec3(0.0f, 4.0f, 0.0f));
-        const glm::vec3 p = glm::mix(it->second, enemy, it->first) + glm::vec3(0.0f, 16.0f * it->first * (1.0f - it->first), 0.0f);
+        it->share -= 1.9f * dt;
+        const glm::vec3 p = returnedAt(stage, *it);
         fx.trail(p, 0.8f);
-        if (it->first >= 1.0f) {
-            fx.explosion(enemy, 2.6f);
-            fx.shatter(enemy, 2.0f, 40, srgb(0x8E35D6), 1.3f);
-            fx.soundAt(Sound::Explosion, enemy, 0.7f);
+        if (it->share <= 0.0f) {
+            fx.explosion(p, 2.6f);
+            fx.shatter(p, 2.0f, 40, srgb(0x8E35D6), 1.3f);
+            fx.soundAt(Sound::Explosion, p, 0.7f);
             m_enemyHurt = 1.0f;
             it = m_returned.erase(it);
         } else {
@@ -1915,6 +2183,7 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
         m_rallyTime = -0.7f;
         m_rallyLength = 1.7f;
         m_rallyLane = 0;
+        m_rallySide = m_enemyWish;
         fx.word("THE BIG ONE!", onShip(stage, {0.0f, 6.5f, 4.0f}), hud::kRed, 1.0f);
         fx.soundAt(Sound::BossRoar, in(stage, enemyAt()), 0.6f);
     }
@@ -1925,7 +2194,7 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
 // The first and the last one come to the middle, those between them to the sides: run, then strike.
 void PirateShip::aimRally(Stage& stage)
 {
-    if (m_rally == 0 || m_rally >= kRallies - 1)
+    if (m_rally == 0 || m_rally >= m_tune.rallies - 1)
         m_rallyLane = 0;
     else
         m_rallyLane = m_rallyLane ? -m_rallyLane : stage.rng.uniform() < 0.5f ? -1 : 1;
@@ -1936,6 +2205,8 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
 {
     Fx& fx = stage.fx;
     if (m_sunk || m_rallyMisses >= 3) {
+        if (!m_sunk && m_rest == 0.0f)
+            fx.word("IT GETS AWAY!", in(stage, enemyAt() + glm::vec3(0.0f, 12.0f, 0.0f)), hud::kViolet, 0.9f);
         m_rest += dt;
         if (m_sunk) {
             m_enemySink += dt;
@@ -1948,25 +2219,29 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
     const float before = m_rallyTime;
     m_rallyTime += dt / m_rallyLength;
     if (before < 0.0f && m_rallyTime >= 0.0f) {
-        const glm::vec3 gun = ballAt(stage, 0.0f);
+        const glm::vec3 gun = m_rallyAt = bombAt(stage);
         fx.explosion(gun, 2.4f);
         fx.soundAt(Sound::Explosion, gun, 0.8f);
         fx.shake(0.3f);
     }
     if (m_rallyTime < 0.0f)
         return;
-    const glm::vec3 p = ballAt(stage, m_rallyHome ? m_rallyTime : 1.0f - m_rallyTime);
-    fx.trail(p, 1.6f);
+    const glm::vec3 was = m_rallyAt, p = bombAt(stage);
+    m_rallyAt = p;
+    fx.trail(p, 1.1f);
     const float late = (m_rallyTime - 1.0f) * m_rallyLength;
     if (m_rallyHome) {
-        const bool last = m_rally == kRallies - 1;
+        const bool last = m_rally == m_tune.rallies - 1;
         if (last && late > -0.4f) {
             fx.slowMotion(0.4f, 0.06f);
             fx.speedLines(0.8f);
         }
-        if (strike && late > -0.27f && std::abs(m_lane - kLane * static_cast<float>(m_rallyLane)) < 1.5f) {
-            const bool perfect = std::abs(late) < 0.09f;
+        const bool there = meets(stage, was, p, kBombRadius);
+        const float floor = glm::vec3(glm::inverse(frameOf(stage) * shipPose()) * glm::vec4(p, 1.0f)).y;
+        if (strike && late > -0.02f && (m_slash >= kBladeOut - 0.001f || late > 0.02f) && std::abs(m_lane - kLane * static_cast<float>(m_rallyLane)) < 1.5f) {
+            const bool perfect = std::abs(late - m_ready) < 0.09f;
             m_struck = true;
+            m_slash = kBladeOut;
             ++m_rally;
             earn(perfect ? 1.0f : 0.85f);
             m_cheer = 1.0f;
@@ -1981,20 +2256,29 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
             } else {
                 fx.word("CLANG!", p, hud::kOrange, 0.7f + 0.12f * static_cast<float>(m_rally));
             }
+            m_rallyFrom = shareOf(m_rallyTime, m_rallyLength);
             m_rallyHome = false;
             m_rallyTime = 0.0f;
             m_rallyLength = std::max(1.0f - 0.13f * static_cast<float>(m_rally), 0.5f);
-        } else if (late > 0.13f) {
-            fx.explosion(p, 3.0f);
-            strikeDown(stage, "KABOOM!");
+        } else if (there || (late > 0.0f && floor < kBombRadius)) {
+            fx.explosion(p, 2.6f);
+            fx.soundAt(Sound::Explosion, p, 0.8f);
+            fx.shake(0.4f);
+            const float away = m_lane - kLane * static_cast<float>(m_rallyLane);
+            if (there || std::abs(away) < kBlast) {
+                strikeDown(stage, "KABOOM!", p, {std::abs(away) < 0.8f ? 0.0f : away > 0.0f ? -1.0f : 1.0f, 0.0f, -1.2f});
+            } else {
+                fx.miss();
+                fx.word("KABOOM!", p, hud::kOrange, 0.9f);
+            }
             ++m_rallyMisses;
             m_rallyTime = -0.7f;
             m_rallyLength = 1.4f;
         }
     } else if (m_rallyTime >= 1.0f) {
-        const glm::vec3 enemy = in(stage, enemyAt() + glm::vec3(0.0f, 4.0f, 0.0f));
-        if (m_rally >= kRallies) {
-            m_sunk = true;
+        const glm::vec3 enemy = p;
+        if (m_rally >= m_tune.rallies) {
+            m_sunk = m_cut = true;
             m_rest = 0.0f;
             fx.impact(0.14f);
             fx.hitStop(0.12f);
@@ -2006,8 +2290,8 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
             fx.score(800, enemy);
             for (int i = 0; i < 5; ++i) {
                 const glm::vec3 off(stage.rng.range(-3.0f, 3.0f), 3.0f * static_cast<float>(i), stage.rng.range(-9.0f, 9.0f));
-                later(0.09f * static_cast<float>(i), [off](Stage& s) {
-                    const glm::vec3 at = in(s, glm::vec3(47.0f, 3.0f, 0.0f) + off);
+                later(0.09f * static_cast<float>(i), [this, off](Stage& s) {
+                    const glm::vec3 at = in(s, glm::vec3(47.0f, 3.0f, m_enemySide) + off);
                     s.fx.explosion(at, 4.0f);
                     s.fx.soundAt(Sound::Explosion, at, 0.6f);
                     s.fx.shatter(at, 4.0f, 60, srgb(0x8E35D6), 2.0f);
@@ -2054,6 +2338,9 @@ void PirateShip::beginThrow(int number)
     m_knocked = 0;
     m_slaps.fill(0);
     m_ram = 0;
+    m_pressed = -1.0f;
+    m_dip = m_dipSpeed = 0.0f;
+    m_strike.fill(0.0f);
     m_cut = true;
     m_pieces.clear();
     m_blobs.clear();
@@ -2096,12 +2383,14 @@ void PirateShip::beginThrow(int number)
                 }
     }
     // Coins lie on the way to the target.
+    for (size_t i = 0; i < 2; ++i)
+        m_slapX[i] = start().x + speedFor(wanted()) * std::cos(kLetGo) * slapTime(static_cast<int>(i)) + 3.0f;
     const float reach = wanted(), v = speedFor(reach);
     for (size_t i = 0; i < m_coins.size(); ++i) {
-        const float t = reach / (v * std::cos(kLetGo)) * (0.3f + 0.2f * static_cast<float>(i));
-        const float share = 0.3f + 0.3f * static_cast<float>(i);
-        const float z = number == 2 ? 0.0f : m_targetSide * share;
-        m_coins[i] = glm::vec4(start().x + v * std::cos(kLetGo) * t, start().y + v * std::sin(kLetGo) * t - 0.5f * kFlightGravity * t * t + 1.0f, z, number == 2 ? 0.0f : 1.0f);
+        const float t = reach / (v * std::cos(kLetGo)) * (0.2f + 0.17f * static_cast<float>(i));
+        const float rise = v * std::sin(kLetGo) - kFlightGravity * t, pitch = 0.8f * std::atan2(rise, v * std::cos(kLetGo));
+        const float z = number == 2 ? 0.0f : m_targetSide * std::min(0.35f + 0.33f * static_cast<float>(i), 1.0f);
+        m_coins[i] = glm::vec4(start().x + v * std::cos(kLetGo) * t + 16.0f * std::cos(pitch), start().y + v * std::sin(kLetGo) * t - 0.5f * kFlightGravity * t * t + 16.0f * std::sin(pitch) + 2.5f, z, number == 2 ? 0.0f : 1.0f);
     }
 }
 
@@ -2116,6 +2405,8 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
         m_armSpeed += (-3.0f * std::sin(m_armTheta) - 0.5f * m_armSpeed) * dt;
         m_armTheta += m_armSpeed * dt;
     }
+    m_dipSpeed += (-60.0f * m_dip - 5.0f * m_dipSpeed) * dt; // the raft rocks when it is hit
+    m_dip += m_dipSpeed * dt;
     updatePieces(stage, dt);
     switch (m_flight) {
     case Flight::Aim: {
@@ -2207,9 +2498,9 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
             }
             ++left;
         }
-        if (std::none_of(m_pieces.begin(), m_pieces.end(), [](const Piece& p) { return p.what == 2 && !p.lit; }) && m_real < kKegTime - 0.3f)
-            m_real = kKegTime - 0.3f;
-        if (m_real > kKegTime) {
+        if (std::none_of(m_pieces.begin(), m_pieces.end(), [](const Piece& p) { return p.what == 2 && !p.lit; }) && m_real < m_tune.kegs - 0.3f)
+            m_real = m_tune.kegs - 0.3f;
+        if (m_real > m_tune.kegs) {
             m_scale = 1.0f;
             m_flight = Flight::Fly;
         }
@@ -2218,13 +2509,16 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
     case Flight::Crash: {
         m_velocity *= std::exp(-1.5f * dt);
         m_at += m_velocity * dt;
-        if (glm::length(m_velocity) > 4.0f)
-            collide(stage);
-        const float sunk = m_hitSomething ? 0.0f : -4.0f * smooth(m_flightTime / 2.0f); // a miss goes down
-        approach(m_at.y, kFloating + sunk + 0.35f * std::sin(2.1f * m_clock), 3.5f, dt);
-        approach(m_pitch, m_hitSomething ? 0.05f * std::sin(1.7f * m_clock) : -0.35f * smooth(m_flightTime / 1.5f), 3.0f, dt);
+        const bool lies = m_throw < 2 && keelOver(kRaftHalf) > -0.25f; // on the raft
+        const float sunk = m_hitSomething || lies ? 0.0f : -4.0f * smooth(m_flightTime / 2.0f); // a miss goes down
+        if (!lies)
+            approach(m_at.y, kFloating + sunk + 0.35f * std::sin(2.1f * m_clock), 3.5f, dt);
+        approach(m_pitch, m_hitSomething || lies ? (lies ? 0.0f : 0.05f * std::sin(1.7f * m_clock)) : -0.35f * smooth(m_flightTime / 1.5f), 3.0f, dt);
         approach(m_roll, m_hitSomething ? 0.0f : 0.4f, 2.0f, dt);
         approach(m_heading, 0.0f, 1.0f, dt);
+        if (m_throw < 2)
+            m_at.y += std::max(keelOver(kRaftHalf), 0.0f);
+        collide(stage);
         if (!m_done && m_flightTime > (m_throw == 1 ? 1.4f : 1.1f))
             finishThrow(stage);
         if (m_done) {
@@ -2248,14 +2542,15 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
     Fx& fx = stage.fx;
     const float left = untilHit();
     const bool onCourse = left > 0.0f && std::abs(m_at.z - m_targetSide) < 7.5f;
-    m_scale = m_hitSomething ? 0.7f : m_throw == 2 && left < 0.55f && m_ram == 0 ? 0.25f : 0.42f;
+    m_scale = m_hitSomething ? 0.7f : m_throw == 2 && left < 0.55f && m_ram == 0 ? 0.25f : m_tune.flight;
     fx.slowMotion(m_scale, 0.08f);
     fx.speedLines(0.45f);
     const bool rammed = m_throw == 2 && ramming();
+    const glm::vec3 was = m_at;
     m_velocity.y -= kFlightGravity * dt;
     const float steer = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
     if (!m_hitSomething)
-        approach(m_velocity.z, 11.0f * steer, 6.0f, dt);
+        approach(m_velocity.z, 14.0f * steer * smooth(m_flightTime / 0.25f), 8.0f, dt); // first it has to leave the frame
     m_at += m_velocity * dt;
     m_at.z = glm::clamp(m_at.z, -13.0f, 13.0f);
     approach(m_roll, 0.045f * m_velocity.z, 7.0f, dt);
@@ -2266,8 +2561,9 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
         m_bowl = m_cut = true;
     fx.trail(onShip(stage, {0.0f, 2.0f, -11.5f}), 1.1f);
 
+    std::vector<Solid> solids = shipSolids(shipPose());
     for (glm::vec4& coin : m_coins) {
-        if (coin.w > 0.0f && glm::distance(glm::vec3(coin), m_at) < 6.0f) {
+        if (coin.w > 0.0f && (distance(solids, glm::vec3(coin)) < 2.0f || distance(Solid{shipPose() * moved({0.0f, 6.0f, 0.0f}), {4.5f, 7.0f, 12.0f}}, glm::vec3(coin)) < 0.5f)) {
             coin.w = 0.0f;
             fx.score(80, in(stage, glm::vec3(coin)));
             fx.shatter(in(stage, glm::vec3(coin)), 1.0f, 16, kGold, 0.9f);
@@ -2275,7 +2571,7 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
         }
     }
 
-    if (m_throw == 1 && !m_hitSomething && onCourse && m_real == 0.0f && left < 0.34f && m_at.y < 15.0f) {
+    if (m_throw == 1 && !m_hitSomething && onCourse && m_real == 0.0f && left < 0.55f && m_at.y < 17.0f) {
         m_flight = Flight::Kegs;
         m_real = 0.0001f;
         m_cut = true;
@@ -2286,39 +2582,56 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
     if (m_throw == 2) {
         for (int i = 0; i < 2; ++i) { // arms that come down over one half of the way
             int& slap = m_slaps[static_cast<size_t>(i)];
-            if (slap != 0 || m_flightTime < slapTime(i))
-                continue;
             const float side = slapSide(i);
-            const glm::vec3 where = in(stage, m_at + glm::vec3(4.0f, 2.0f, 0.0f));
-            if (m_at.z * side > -1.6f) {
+            if (slap == 0 && m_flightTime < slapTime(i)) // it swims along with the ship until it strikes
+                approach(m_slapX[static_cast<size_t>(i)], m_at.x + m_velocity.x * (slapTime(i) - m_flightTime) + 3.0f, 5.0f, dt);
+            if (slap == 0 && grabs(i)) {
                 slap = 2;
+                const glm::vec3 where = in(stage, m_at + glm::vec3(3.0f, 2.0f, 5.0f * side));
                 fx.word("SLAP!", where, hud::kRed, 1.1f);
                 fx.shake(0.6f);
                 fx.hitStop(0.08f);
                 fx.shatter(where, 2.0f, 40, kWood, 1.2f);
                 fx.soundAt(Sound::MonsterHurt, where, 0.8f);
                 fx.miss();
+                if (m_tune.slapHurts)
+                    fx.hurt(where);
                 m_velocity.z = -9.0f * side;
                 m_roll = -0.7f * side;
-            } else {
+            } else if (slap == 0 && m_flightTime > slapTime(i) + 0.1f) {
                 slap = 1;
+                const glm::vec3 where = in(stage, m_at + glm::vec3(4.0f, 2.0f, 0.0f));
                 earn(0.2f);
                 fx.score(150, where);
                 fx.word("MISSED ME!", where, hud::kTeal, 0.7f);
             }
+            // Down, and up again; from the hull it bounces back at once.
+            float& strike = m_strike[static_cast<size_t>(i)];
+            if (slap == 0)
+                strike = smooth(1.0f - (slapTime(i) - m_flightTime) / 0.24f);
+            else
+                strike = std::max(strike - (slap == 2 ? 7.0f : 3.5f) * dt, 0.0f);
         }
-        const float hitIn = left - 0.02f;
+        const float hitIn = m_pressed >= 0.0f ? 0.0f : untilRam();
         if (input.action && m_ram == 0 && hitIn < 0.5f) {
-            m_ram = std::abs(hitIn) < 0.1f ? 1 : 2;
+            m_ram = hitIn < 0.1f ? 1 : 2;
             m_jaw = 1.0f;
             if (m_ram == 1) {
                 earn(0.4f);
                 fx.score(500, in(stage, m_at));
             }
         }
-        if (hitIn < (m_ram == 1 ? 0.03f : -0.1f) && hitIn > -0.6f && std::abs(m_at.z) < 8.5f && m_at.y < 16.0f) {
-            burstKraken(stage);
-            crash(stage, true);
+        if (m_pressed < 0.0f && atKraken(solids)) {
+            m_pressed = 0.0f;
+            fx.sparks(in(stage, m_at + glm::vec3(kNose, 4.0f, 0.0f)), way(stage, {-1.0f, 0.5f, 0.0f}), 20);
+        }
+        if (m_pressed >= 0.0f) { // nose against nose: a last chance for the key, then it gives way
+            m_at = was;
+            m_pressed += dt / m_scale;
+            if (m_ram != 0 || m_pressed > 0.22f) {
+                burstKraken(stage);
+                crash(stage, true);
+            }
             return;
         }
     }
@@ -2326,6 +2639,22 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
     collide(stage);
 
     // It strikes the sea once like a flat stone, then it stays there.
+    if (const float deep = m_throw < 2 ? keelOver(kRaftHalf) : -1.0f; deep > 0.0f) { // it slides over the raft, or runs aground on it
+        m_at.y += deep;
+        if (m_velocity.y < -3.0f) {
+            m_dipSpeed = -5.0f;
+            fx.shake(0.5f);
+            fx.splash(in(stage, target() + glm::vec3(-7.5f, 0.0f, 0.0f)), 2.5f);
+            fx.soundAt(Sound::TrackBreak, in(stage, m_at), 0.8f);
+        }
+        m_velocity.y = std::max(m_velocity.y, 0.0f);
+        approach(m_pitch, 0.0f, 9.0f, dt);
+        if (m_hitSomething)
+            m_velocity.x *= std::exp(-1.1f * dt);
+        if (m_hitSomething && (m_velocity.x < 7.0f || m_at.x > target().x - 3.0f))
+            crash(stage, true);
+        return;
+    }
     if (m_at.y < kFloating - 0.8f && m_velocity.y < 0.0f) {
         fx.splash(in(stage, {m_at.x + 4.0f, 0.0f, m_at.z}), 4.0f);
         fx.splash(in(stage, {m_at.x - 5.0f, 0.0f, m_at.z}), 2.6f);
@@ -2347,28 +2676,39 @@ void PirateShip::collide(Stage& stage)
 {
     Fx& fx = stage.fx;
     bool touched = false;
-    const glm::vec3 nose = glm::mat3(shipPose()) * glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::mat4 pose = shipPose();
+    const std::vector<Solid> solids = shipSolids(pose);
+    const glm::vec3 nose(pose[2]);
     for (Piece& piece : m_pieces) {
-        if (piece.gone)
+        if (piece.gone || (piece.p.y < -1.0f && piece.wet))
             continue;
-        const glm::vec3 middle = m_at + glm::vec3(0.0f, -1.2f, 0.0f);
-        const glm::vec3 on = middle + nose * glm::clamp(glm::dot(piece.p - middle, nose), -9.0f, 12.0f);
-        glm::vec3 off = piece.p - on;
-        off.y *= 0.62f; // the hull is taller than wide
-        const float d = glm::length(off);
-        if (d > 3.4f + piece.radius)
+        if (glm::distance(piece.p, m_at) > 24.0f)
             continue;
-        const glm::vec3 n = off / std::max(d, 0.1f);
+        const auto meets = [&] {
+            const Solid box = solidOf(piece);
+            return std::any_of(solids.begin(), solids.end(), [&](const Solid& part) { return touch(part, box); });
+        };
+        if (!meets())
+            continue;
+        // Out of the way of the hull: away from its middle line, and ahead of the bow.
+        const glm::vec3 middle = m_at + 1.0f * glm::vec3(pose[1]);
+        const glm::vec3 on = middle + nose * glm::clamp(glm::dot(piece.p - middle, nose), -9.0f, 9.0f);
+        glm::vec3 n = piece.p - on;
+        n.y = std::max(n.y, 0.1f);
+        n /= std::max(glm::length(n), 0.1f);
         if (!piece.awake || glm::dot(piece.v - m_velocity, n) < 2.0f) {
-            piece.v = m_velocity * stage.rng.range(0.9f, 1.35f) + n * stage.rng.range(5.0f, 11.0f) + glm::vec3(0.0f, stage.rng.range(5.0f, 11.0f), 0.0f);
-            piece.w = glm::vec3(stage.rng.range(-7.0f, 7.0f), stage.rng.range(-4.0f, 4.0f), stage.rng.range(-9.0f, -2.0f));
+            const float force = std::min(glm::length(m_velocity) / 12.0f, 1.0f);
+            piece.v = m_velocity * stage.rng.range(0.9f, 1.35f) + force * (n * stage.rng.range(5.0f, 11.0f) + glm::vec3(0.0f, stage.rng.range(5.0f, 11.0f), 0.0f));
+            piece.w = force * glm::vec3(stage.rng.range(-7.0f, 7.0f), stage.rng.range(-4.0f, 4.0f), stage.rng.range(-9.0f, -2.0f));
             if (!piece.awake) {
                 touched = true;
                 m_velocity *= 0.985f;
-                fx.sparks(in(stage, piece.p), way(stage, n), 8);
+                fx.sparks(in(stage, piece.p - 1.2f * n), way(stage, n), 8);
             }
             piece.awake = true;
         }
+        for (int i = 0; i < 12 && meets(); ++i) // it never sticks in the planks
+            piece.p += 0.25f * n;
     }
     if (touched && !m_hitSomething) {
         m_hitSomething = true;
@@ -2376,9 +2716,9 @@ void PirateShip::collide(Stage& stage)
         fx.impact(0.11f);
         fx.hitStop(0.1f);
         fx.shake(0.9f);
-        fx.word(m_throw == 0 ? "KRASH!" : "CRUNCH!", in(stage, target() + glm::vec3(0.0f, 9.0f, 0.0f)), hud::kOrange, 1.5f);
+        fx.word(m_throw == 0 ? "KRASH!" : "CRUNCH!", in(stage, m_at + 14.0f * nose + glm::vec3(0.0f, 6.0f, 0.0f)), hud::kOrange, 1.5f);
         fx.soundAt(Sound::Explosion, in(stage, target()), 0.9f);
-        fx.explosion(in(stage, target() + glm::vec3(-4.0f, 4.0f, 0.0f)), 2.0f);
+        fx.explosion(in(stage, m_at + 15.0f * nose), 2.0f);
         float wait = 0.12f;
         for (size_t i = 0; i < m_pieces.size(); ++i) {
             if (m_pieces[i].lit) {
@@ -2458,7 +2798,7 @@ void PirateShip::finishThrow(Stage& stage)
 
 void PirateShip::updatePieces(Stage& stage, float dt)
 {
-    constexpr float kDeck = 1.0f; // of the raft
+    constexpr float kDeck = kRaftTop;
     const glm::vec3 raft = target();
     for (size_t i = 0; i < m_pieces.size(); ++i) {
         Piece& a = m_pieces[i];
@@ -2476,12 +2816,29 @@ void PirateShip::updatePieces(Stage& stage, float dt)
         a.v.y -= 17.0f * dt;
         a.p += a.v * dt;
         a.q = glm::normalize(a.q + 0.5f * dt * (glm::quat(0.0f, a.w.x, a.w.y, a.w.z) * a.q));
-        const bool onRaft = std::abs(a.p.x - raft.x) < 7.0f && std::abs(a.p.z - raft.z) < 7.0f && a.p.y > -0.5f;
-        if (onRaft && a.p.y < kDeck + a.radius) {
-            a.p.y = kDeck + a.radius;
+        // How far it reaches down as it lies, and how it falls over to lie flat.
+        const glm::mat3 turn = glm::mat3_cast(a.q);
+        int axis = 1;
+        if (a.what != 0) {
+            for (const int k : {0, 2})
+                axis = std::abs(turn[k].y) > std::abs(turn[axis].y) ? k : axis;
+        }
+        const float tall = turn[axis].y;
+        const float low = a.what == 0 ? std::abs(tall) * 1.65f + 1.15f : 1.24f * (std::abs(turn[0].y) + std::abs(turn[1].y) + std::abs(turn[2].y));
+        const glm::vec3 toUp = glm::cross(turn[axis], tall < 0.0f ? -kUp : kUp);
+        const float aside = std::max(std::abs(a.p.x - raft.x), std::abs(a.p.z - raft.z));
+        const bool onRaft = aside < 7.0f && a.p.y > -0.5f;
+        if (!onRaft && a.p.y < kDeck + low && aside < 7.0f + a.radius) // beside the raft, not in it
+            (std::abs(a.p.x - raft.x) > std::abs(a.p.z - raft.z) ? a.p.x : a.p.z) += (std::abs(a.p.x - raft.x) > std::abs(a.p.z - raft.z) ? (a.p.x > raft.x ? 1.0f : -1.0f) : (a.p.z > raft.z ? 1.0f : -1.0f)) * std::min(6.0f * dt, 7.0f + a.radius - aside);
+        if (onRaft && a.p.y < kDeck + low) {
+            a.p.y = kDeck + low;
             a.v.y = std::abs(a.v.y) * 0.3f;
             a.v *= glm::vec3(std::exp(-3.0f * dt), 1.0f, std::exp(-3.0f * dt));
             a.w *= std::exp(-4.0f * dt);
+            if (a.what != 0)
+                a.w += 40.0f * dt * toUp;
+            else if (std::abs(tall) < 0.96f)
+                a.w -= 30.0f * dt * toUp;
         } else if (!onRaft && a.p.y < 0.2f) { // floats
             if (!a.wet) {
                 a.wet = true;
@@ -2504,6 +2861,11 @@ void PirateShip::updatePieces(Stage& stage, float dt)
             if (d >= least || d < 0.01f)
                 continue;
             const glm::vec3 n = off / d;
+            if (b.awake) { // never in each other
+                const glm::vec3 apart = 0.5f * std::min(least - d, 20.0f * dt) * n;
+                a.p -= apart;
+                b.p += apart;
+            }
             const float speed = glm::dot(a.v - b.v, n);
             if (!b.awake) {
                 if (speed < 1.5f)
@@ -2583,49 +2945,120 @@ void PirateShip::burstKraken(Stage& stage)
     }
 }
 
-// An arm in world coordinates: a tapered tube whose bend grows towards its tip.
-MeshData PirateShip::tentacle(const Stage& stage, int i) const
+std::array<glm::vec4, 3> PirateShip::krakenBalls() const
 {
-    constexpr int kRings = 16, kAround = 9;
+    const glm::vec3 k = target();
+    return {{glm::vec4(k + glm::vec3(1.2f, 9.2f, 0.0f), 5.3f), glm::vec4(k + glm::vec3(0.0f, 4.5f, 0.0f), 5.0f), glm::vec4(k + glm::vec3(0.0f, 0.0f, 0.0f), 5.8f)}};
+}
+
+bool PirateShip::atKraken(const std::vector<Solid>& ship) const
+{
+    for (const glm::vec4& ball : krakenBalls()) {
+        if (distance(ship, glm::vec3(ball)) < ball.w)
+            return true;
+    }
+    return false;
+}
+
+float PirateShip::untilRam() const
+{
+    PirateShip::Course ahead{m_at, m_velocity, m_pitch};
+    constexpr float kStep = 0.02f;
+    for (int i = 0; i < 45; ++i) {
+        const glm::mat4 pose = moved(ahead.at) * turned(0.5f * kPi, kUp) * turned(m_heading, kUp) * turned(-ahead.pitch, {1.0f, 0.0f, 0.0f});
+        if (atKraken(shipSolids(pose)))
+            return kStep * static_cast<float>(i);
+        ahead.speed.y -= kFlightGravity * kStep;
+        ahead.at += ahead.speed * kStep;
+        approach(ahead.pitch, std::atan2(ahead.speed.y, ahead.speed.x) * 0.8f, 6.0f, kStep);
+    }
+    return 9.0f;
+}
+
+float PirateShip::keelOver(float half) const
+{
+    const glm::mat4 pose = shipPose();
+    const glm::vec3 raft = target();
+    float deep = -9.0f;
+    for (const Rib& rib : kRibs) {
+        for (const float x : {-0.45f, 0.0f, 0.45f}) {
+            const glm::vec3 p(pose * glm::vec4(x * rib.half, rib.keel - (x == 0.0f ? 0.3f : -0.7f), rib.z, 1.0f));
+            if (std::abs(p.x - raft.x) < half && std::abs(p.z - raft.z) < half)
+                deep = std::max(deep, kRaftTop - p.y);
+        }
+    }
+    const glm::vec3 chin(pose * glm::vec4(0.0f, 0.0f, 13.0f, 1.0f)); // of the figurehead
+    if (std::abs(chin.x - raft.x) < half && std::abs(chin.z - raft.z) < half)
+        deep = std::max(deep, kRaftTop - chin.y);
+    return deep;
+}
+
+bool PirateShip::grabs(int i) const
+{
+    const Arm arm = armOf(i);
+    const std::vector<Solid> solids = shipSolids(shipPose());
+    for (size_t k = 4; k < arm.at.size(); ++k) {
+        if (distance(solids, arm.at[k]) < 0.85f * arm.radius[k])
+            return true;
+    }
+    return false;
+}
+
+// An arm in world coordinates: a tapered tube whose bend grows towards its tip.
+PirateShip::Arm PirateShip::armOf(int i) const
+{
     const float up = smooth(m_kraken) * (m_burst ? 0.0f : 1.0f);
     const float t = m_clock;
-    glm::vec3 base, across; // where it bends to
+    Arm arm;
+    glm::vec3 base;
     float length = 15.0f, thick = 1.25f, first = 0.0f, bend = 0.0f;
     if (i < 2) { // the ones that strike rise from the sea beside the way of the ship
-        const float side = slapSide(i);
-        const float v = speedFor(wanted()) * std::cos(kLetGo);
-        const float left = m_flight == Flight::Fly || m_flight == Flight::Crash ? slapTime(i) - m_flightTime : 1.0f;
-        base = {start().x + v * slapTime(i) + 9.0f, -2.5f, 10.5f * side};
-        across = {-0.12f, 0.0f, -side};
-        length = 28.0f * (1.0f - smooth((-left - 0.12f) / 0.2f)); // and back under water
+        const float side = slapSide(i), strike = m_strike[static_cast<size_t>(i)];
+        base = {m_slapX[static_cast<size_t>(i)], -2.5f, 22.7f * side};
+        arm.across = {0.0f, 0.0f, -side};
+        const float leaves = m_slaps[static_cast<size_t>(i)] != 0 ? smooth((m_flightTime - slapTime(i) - 0.3f) / 0.4f) : 0.0f;
+        length = 30.0f * (1.0f - leaves); // as high as the ship flies, and over the middle of its way; then back under water
         thick = 1.9f;
-        const float strike = smooth(1.0f - left / 0.22f);
-        bend = glm::mix(-0.75f + 0.18f * std::sin(3.0f * t + side), 2.3f, strike);
+        bend = glm::mix(-0.75f + 0.18f * std::sin(3.0f * t + side), 1.35f, strike);
         first = glm::mix(-0.12f, 0.25f, strike);
     } else {
         const float a = 1.05f * static_cast<float>(i - 2) + 0.55f;
         const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
-        base = target() + 7.4f * out + glm::vec3(1.0f, -2.5f, 0.0f);
-        across = glm::normalize(out + 0.5f * glm::vec3(-out.z, 0.0f, out.x) * std::sin(1.3f * t + a));
-        bend = 1.6f * std::sin(1.9f * t + 2.1f * a) + 0.7f;
-        first = 0.3f;
+        base = target() + 8.6f * out + glm::vec3(0.5f, -2.5f, 0.0f);
+        arm.across = glm::normalize(out + 0.5f * glm::vec3(-out.z, 0.0f, out.x) * std::sin(1.3f * t + a));
+        bend = 0.8f * std::sin(1.9f * t + 2.1f * a) + 0.95f;
+        first = 0.1f;
     }
-    const glm::vec3 side = glm::normalize(glm::cross(across, kUp));
+    // It dives with its owner, and gives way to the ship that comes to ram.
+    const float gone = m_flight == Flight::Crash ? smooth(2.5f * m_flightTime) : 0.0f, aside = i >= 2 && m_flight == Flight::Fly ? smooth(1.6f * m_flightTime) * std::max(-std::cos(1.05f * static_cast<float>(i - 2) + 0.55f), 0.0f) : 0.0f;
+    length *= up * (1.0f - gone) * (1.0f - 0.85f * aside);
+    glm::vec3 p = base;
+    for (size_t r = 0; r < arm.at.size(); ++r) {
+        const float s = static_cast<float>(r) / static_cast<float>(arm.at.size() - 1);
+        arm.angle[r] = first + bend * std::pow(s, 1.3f);
+        p += (r ? length / static_cast<float>(arm.at.size() - 1) : 0.0f) * (std::cos(arm.angle[r]) * kUp + std::sin(arm.angle[r]) * arm.across);
+        arm.at[r] = p;
+        arm.radius[r] = r + 1 == arm.at.size() ? 0.02f : thick * (1.0f - 0.78f * s);
+    }
+    return arm;
+}
+
+MeshData PirateShip::tentacle(const Stage& stage, int i) const
+{
+    constexpr int kRings = 16, kAround = 9;
+    const Arm arm = armOf(i);
+    const glm::vec3 side = glm::normalize(glm::cross(arm.across, kUp));
     const glm::mat4 frame = frameOf(stage);
     const glm::vec3 light = srgb(0xE59BF7);
     MeshData mesh;
-    glm::vec3 p = base;
     for (int r = 0; r <= kRings; ++r) {
-        const float s = static_cast<float>(r) / kRings;
-        const float angle = first + bend * std::pow(s, 1.3f);
-        const glm::vec3 way = std::cos(angle) * kUp + std::sin(angle) * across, in = std::cos(angle) * across - std::sin(angle) * kUp;
-        p += (r ? length * up / kRings : 0.0f) * way;
-        const float radius = r == kRings ? 0.02f : thick * (1.0f - 0.78f * s);
+        const size_t at = static_cast<size_t>(r);
+        const glm::vec3 in = std::cos(arm.angle[at]) * arm.across - std::sin(arm.angle[at]) * kUp;
         for (int k = 0; k < kAround; ++k) {
             const float a = 2.0f * kPi * static_cast<float>(k) / kAround;
             const glm::vec3 n = std::cos(a) * side + std::sin(a) * in;
             const bool belly = std::sin(a) > 0.55f;
-            mesh.vertices.push_back({glm::vec3(frame * glm::vec4(p + radius * n, 1.0f)), glm::normalize(glm::mat3(frame) * n), {0.0f, 0.0f}, belly ? (r % 2 ? light : srgb(0xC45BF0)) : kKraken});
+            mesh.vertices.push_back({glm::vec3(frame * glm::vec4(arm.at[at] + arm.radius[at] * n, 1.0f)), glm::normalize(glm::mat3(frame) * n), {0.0f, 0.0f}, belly ? (r % 2 ? light : srgb(0xC45BF0)) : kKraken});
         }
     }
     for (std::uint32_t r = 0; r < kRings; ++r)
@@ -2670,7 +3103,7 @@ Shot PirateShip::shot(const Stage& stage) const
         }
         const glm::mat4 pose = hanging(0.62f * m_theta);
         const auto on = [&](const glm::vec3& p) { return glm::vec3(pose * glm::vec4(p, 1.0f)); };
-        look(on({-0.35f * m_lane, 9.0f, -9.6f}), on({-0.2f * m_lane, 2.4f, 4.0f}), 0.98f, 14.0f);
+        look(on({-0.3f * m_lane, 9.3f, -9.2f}), on({-0.2f * m_lane, 2.4f, 4.0f}), 0.98f, 14.0f);
         shot.roll = 0.03f * std::sin(1.3f * m_clock) - 0.012f * m_lane;
         return shot;
     }
@@ -2695,8 +3128,8 @@ Shot PirateShip::shot(const Stage& stage) const
             look(target() + glm::vec3(-9.0f, 15.0f, -33.0f * side), target() + glm::vec3(0.0f, 5.0f, 0.0f), 0.86f, 3.0f);
             break;
         }
-        // Past the ship and not over it, so that the target stays in sight.
-        look({m_at.x - 25.0f, 17.0f + 0.75f * m_at.y + 16.0f * (1.0f - smooth(m_flightTime / 0.75f)), 0.7f * m_at.z + 17.0f * side}, m_at + glm::vec3(24.0f, -4.0f, 0.12f * (m_targetSide - m_at.z)), 0.92f, 8.0f);
+        // Past the ship and not over it, so that the target stays in sight; first close to it, or a sign would be in the way.
+        look({m_at.x - glm::mix(11.0f, 25.0f, smooth((m_at.x - 14.0f) / 16.0f)), 17.0f + 0.75f * m_at.y + 16.0f * (1.0f - smooth(m_flightTime / 0.75f)), 0.7f * m_at.z + 17.0f * side}, m_at + glm::vec3(24.0f, -4.0f, 0.12f * (m_targetSide - m_at.z)), 0.92f, 8.0f);
         shot.roll = 0.012f * m_velocity.z;
         break;
     case Flight::Kegs:
@@ -2743,7 +3176,7 @@ void PirateShip::addBuilding(World& world, const Stage& stage, float restored) c
     const bool deck = m_playing && m_round == 1;
     add(shipLightsMesh(), ship, shine, life > 0.05f);
     if (!deck) // or they would hang in front of the camera
-        add(stringLightsMesh(), ship, shine, life > 0.05f);
+        add(stringLightsMesh(), ship, shine, life > 0.05f), add(stayMesh(), ship);
     add(lanternFramesMesh(), ship);
     const float jaw = m_playing ? 0.16f + 0.55f * m_jaw + 0.2f * m_cheer : 0.55f * (1.0f - restored) + 0.25f * restored * std::abs(std::sin(2.0f * t));
     add(figureJawMesh(), ship * place({0.0f, 2.2f, 12.1f}, {8.0f, 0.0f, 0.0f}) * moved({0.0f, -0.75f, 0.1f}) * sized(1.95f) * turned(jaw, {1.0f, 0.0f, 0.0f}));
@@ -2759,7 +3192,9 @@ void PirateShip::addBuilding(World& world, const Stage& stage, float restored) c
     for (const float s : {1.0f, -1.0f}) {
         if (s < 0.0f && life < 0.02f)
             continue; // lost in the storm
-        add(oarsMesh(), ship * turned(s > 0.0f ? 0.0f : kPi, kUp) * moved({4.35f, -0.7f, 0.0f}) * turned(row - 0.1f, {0.0f, 0.0f, 1.0f}) * turned(0.6f * row, kUp));
+        if (s > 0.0f && m_playing && m_round == 0 && m_bitten)
+            continue;
+        add(oarsMesh(), ship * turned(s > 0.0f ? 0.0f : kPi, kUp) * moved({4.35f, -0.7f, 0.0f}) * turned(row - 0.1f, {0.0f, 0.0f, 1.0f}) * turned(0.6f * row, kUp) * foldedOars(m_playing && m_loose));
     }
     float boom = 0.0f;
     if (deck) {
@@ -2772,6 +3207,7 @@ void PirateShip::addBuilding(World& world, const Stage& stage, float restored) c
             boom = boomAngle(*last);
         if (last && last->state == 0 && last->warned && m_clock < last->time - 0.42f)
             boom += 0.05f * std::sin(45.0f * m_clock); // it tears at its rope
+        boom += 0.12f * m_boomShake * std::sin(38.0f * m_clock);
     } else {
         boom = life > 0.02f ? 0.06f * std::sin(1.1f * t) : 0.8f;
     }
@@ -2796,8 +3232,8 @@ void PirateShip::addActors(World& world, const Stage& stage) const
             if (up <= 0.0f || m_big > 0)
                 continue;
             if (m_notes[prey.note].letGo > 0.0f) {
-                if (prey.hit < 0.0f && prey.lost < 4.0f) // comes down from the sky, and leaves when nobody takes it
-                    add(lootMesh(), frame * moved(prey.at + glm::vec3(0.0f, 34.0f * (1.0f - up) + 5.0f * prey.lost * prey.lost + 0.3f * std::sin(2.6f * m_clock), 0.0f)) * turned(0.35f * std::sin(1.4f * m_clock), kUp) * turned(0.1f * std::sin(2.1f * m_clock), {0.0f, 0.0f, 1.0f}));
+                if (prey.hit < 0.0f && prey.lost < 4.0f) // comes down from the sky
+                    add(lootMesh(), frame * moved(prey.at + glm::vec3(0.0f, 34.0f * (1.0f - up), 0.0f)) * turned(0.35f * std::sin(1.4f * m_clock), kUp) * turned(0.1f * std::sin((prey.lost > 0.0f ? 9.0f : 2.1f) * m_clock), {0.0f, 0.0f, 1.0f}));
                 continue;
             }
             const float down = std::max(prey.hit > 0.0f ? smooth(prey.hit / 1.1f) : 0.0f, smooth((prey.lost - 0.5f) / 1.0f));
@@ -2807,13 +3243,11 @@ void PirateShip::addActors(World& world, const Stage& stage) const
             if (prey.shot >= 0.0f && prey.hit < 0.0f)
                 add(ballMesh(), frame * moved(glm::mix(prey.muzzle, prey.at + glm::vec3(0.0f, 3.0f, 0.0f), prey.shot) + glm::vec3(0.0f, 20.0f * prey.shot * (1.0f - prey.shot), 0.0f)) * sized(0.9f));
         }
-        if (m_bite >= 0.0f) { // out of the water, across the bow and back
-            const float t = m_bite / 1.1f, a = kPi * t;
-            const glm::vec3 p(-10.0f * std::cos(a), -7.0f + 15.5f * std::sin(a), -8.5f); // on the side of the camera
-            add(sharkMesh(), frame * moved(p) * turned(0.5f * kPi, kUp) * turned(-1.35f * std::cos(a), {1.0f, 0.0f, 0.0f}) * sized(0.9f));
-        } else if (m_fin > 0.05f) {
-            const float a = 1.7f * m_clock, radius = 17.0f - 8.0f * m_fin;
-            add(finMesh(), frame * moved({radius * std::cos(a), -1.7f + 1.9f * std::min(1.8f * m_fin, 1.0f), radius * std::sin(a)}) * turned(-a, kUp) * sized(0.8f + 0.5f * m_fin));
+        if (m_bite >= 0.0f) {
+            add(sharkMesh(), frame * sharkPose(m_bite) * sized(0.9f));
+        } else if (m_fin > 0.05f) { // around the ship, inside of the feet of the frames
+            const float a = 1.7f * m_clock;
+            add(finMesh(), frame * moved({17.5f * std::cos(a), -1.9f + 1.9f * std::min(1.8f * m_fin, 1.0f), 6.6f * std::sin(a)}) * turned(std::atan2(-17.5f * std::sin(a), 6.6f * std::cos(a)), kUp) * sized(0.8f + 0.3f * m_fin));
         }
         return;
     }
@@ -2821,17 +3255,18 @@ void PirateShip::addActors(World& world, const Stage& stage) const
         const float bounce = 0.08f * std::abs(std::sin(5.0f * m_clock));
         const float hurry = kLane * static_cast<float>(m_laneWish) - m_lane;
         const float shaken = m_stun > 0.0f ? 0.5f * std::sin(40.0f * m_stun) : 0.0f;
-        const glm::mat4 body = ship * moved(captain() + glm::vec3(0.0f, bounce, 0.0f)) * turned(0.16f * hurry + shaken, {0.0f, 0.0f, 1.0f}) * sized({1.0f + 0.22f * m_duck, 1.0f - 0.45f * m_duck, 1.0f + 0.22f * m_duck}) * sized(1.15f);
+        const glm::mat4 body = ship * moved(captain() + m_push + glm::vec3(0.0f, bounce * (1.0f - std::max(m_duck, m_squash)), 0.0f)) * turned(0.16f * hurry + shaken - 0.2f * m_push.x, {0.0f, 0.0f, 1.0f}) * turned(0.3f * m_push.z, {1.0f, 0.0f, 0.0f}) *
+            sized({1.25f - 0.25f * crouch(), crouch(), 1.25f - 0.25f * crouch()}) * sized(1.15f);
         add(captainMesh(), body);
-        float swing = -0.5f, lift = -0.35f;
-        if (m_slash >= 0.0f) {
-            const float t = m_slash / 0.38f;
-            swing = t < 0.45f ? glm::mix(-1.9f, 1.5f, smooth(t / 0.4f)) : glm::mix(1.5f, -0.5f, smooth((t - 0.45f) / 0.55f));
-            lift = 0.55f * (1.0f - t);
+        float swing = 0.0f, lift = 0.05f; // at rest it points ahead, clear of the lanes beside him
+        if (m_slash >= 0.0f) { // drawn back in the first steps, then through the ball
+            const float back = kBladeOut / kSlash, t = m_slash / kSlash;
+            swing = t <= back ? glm::mix(0.0f, -1.25f, smooth(t / back)) : t < 0.5f ? glm::mix(-1.25f, 1.3f, smooth((t - back) / (0.5f - back))) : glm::mix(1.3f, 0.0f, smooth((t - 0.5f) / 0.5f));
+            lift = 0.05f + 0.3f * std::sin(kPi * std::min(t, 1.0f));
         }
         add(sabreArmMesh(), body * moved({-0.75f, 1.75f, 0.1f}) * turned(swing, kUp) * turned(-lift, {1.0f, 0.0f, 0.0f}) * sized(1.15f));
         if (m_hat)
-            add(hatMesh(), body * moved({0.0f, 3.0f, 0.0f}));
+            add(hatMesh(), body * moved({0.0f, 3.0f + 2.5f * m_hatDrop * m_hatDrop, 0.0f}) * sized({1.0f, 1.0f - 0.25f * std::max(m_duck, m_squash), 1.0f}));
         else if (m_hatAt.y > -20.0f)
             add(hatMesh(), ship * moved(m_hatAt) * turned(9.0f * m_clock, glm::normalize(glm::vec3(1.0f, 0.4f, 0.2f))));
 
@@ -2841,37 +3276,36 @@ void PirateShip::addActors(World& world, const Stage& stage) const
             add(enemyMesh(), enemy, glm::vec4(glm::vec3(1.0f + 1.8f * m_enemyHurt), 1.0f));
         }
         for (const Threat& threat : m_threats) {
-            if (threat.kind == Kind::Barrels && m_clock > threat.time - kRollTime) {
+            if (threat.kind == Kind::Barrels && threat.warned) {
+                const float late = m_clock - threat.time;
                 if (threat.gold) {
-                    const glm::vec3 p = barrelAt(threat, threat.free);
-                    add(coinMesh(), ship * moved(p + glm::vec3(0.0f, 0.4f, 0.0f)) * turned(5.0f * m_clock, kUp) * sized(0.85f));
+                    if (const float behind = late - kCoinLate; behind > -m_tune.roll)
+                        add(coinMesh(), ship * moved(barrelAt(threat, threat.free, behind) + glm::vec3(0.0f, 0.4f, 0.0f)) * turned(0.5f * std::sin(5.0f * m_clock), kUp) * sized(0.8f * smooth(5.0f * (1.0f + behind / m_tune.roll))));
                 }
                 for (int lane = -1; lane <= 1; ++lane) {
-                    const glm::vec3 p = barrelAt(threat, lane);
-                    if ((threat.lanes & (1 << (lane + 1))) && p.z > -5.4f)
-                        add(deckBarrelMesh(), ship * moved(p) * turned(-p.z, {1.0f, 0.0f, 0.0f}));
+                    const glm::vec3 p = barrelAt(threat, lane, late);
+                    if (threat.lanes & (1 << (lane + 1)))
+                        add(deckBarrelMesh(), ship * moved(p) * turned(-p.z, {1.0f, 0.0f, 0.0f}) * sized(glm::vec3(0.82f, 0.95f, 0.95f) * smooth(8.0f * (1.0f + late / m_tune.roll)))); // grows out of their hands
                 }
             } else if (threat.kind == Kind::Ball && threat.state == 0 && threat.warned) {
-                add(ballMesh(), moved(ballAt(stage, 1.0f + (m_clock - threat.time) / kShotTime)) * turned(6.0f * m_clock, {1.0f, 0.3f, 0.0f}) * sized(0.8f));
+                add(ballMesh(), moved(shotAt(stage, threat)) * turned(6.0f * m_clock, {1.0f, 0.3f, 0.0f}) * sized(kSize * kBallRadius));
             }
         }
-        for (const auto& ball : m_returned) {
-            const glm::vec3 to = in(stage, enemyAt() + glm::vec3(0.0f, 4.0f, 0.0f));
-            add(ballMesh(), moved(glm::mix(ball.second, to, ball.first) + glm::vec3(0.0f, 16.0f * ball.first * (1.0f - ball.first), 0.0f)) * sized(0.8f));
-        }
+        for (const Returned& ball : m_returned)
+            add(ballMesh(), moved(returnedAt(stage, ball)) * turned(-11.0f * m_clock, {1.0f, 0.3f, 0.0f}) * sized(kSize * kBallRadius));
         if (m_rally >= 0 && !m_sunk && m_rallyMisses < 3 && m_rallyTime >= 0.0f) {
-            const float beat = 1.0f + 0.12f * std::sin(24.0f * m_clock);
-            add(ballMesh(), moved(ballAt(stage, m_rallyHome ? m_rallyTime : 1.0f - m_rallyTime)) * turned(5.0f * m_clock, {1.0f, 0.3f, 0.2f}) * sized(1.9f * beat), glm::vec4(glm::vec3(1.0f + 0.4f * static_cast<float>(m_rally)), 1.0f));
+            const float beat = 1.0f + 0.06f * std::sin(24.0f * m_clock);
+            add(ballMesh(), moved(bombAt(stage)) * turned(5.0f * m_clock, {1.0f, 0.3f, 0.2f}) * sized(kSize * kBombRadius * beat), glm::vec4(glm::vec3(1.0f + 0.4f * static_cast<float>(m_rally)), 1.0f));
         }
         return;
     }
     if (m_throw < 2)
-        add(raftMesh(), frame * moved(target() + glm::vec3(0.0f, 0.12f * std::sin(1.4f * m_clock), 0.0f)));
+        add(raftMesh(), frame * moved(target() + glm::vec3(0.0f, m_dip - 0.05f, 0.0f)) * turned(-0.12f * m_dip, {0.0f, 0.0f, 1.0f}));
     for (const Piece& piece : m_pieces) {
         if (piece.gone)
             continue;
         const float beat = piece.what == 2 ? 0.5f + 0.5f * std::sin((piece.lit ? 30.0f : 7.0f) * (m_clock + 12.0f * m_real)) : 0.0f;
-        add(piece.what == 0 ? pinMesh() : piece.what == 1 ? crateMesh() : kegMesh(), frame * moved(piece.p) * glm::mat4_cast(piece.q) * (piece.what == 2 ? turned(-0.5f * kPi, kUp) * sized(1.18f) : sized(1.0f)),
+        add(piece.what == 0 ? pinMesh() : piece.what == 1 ? crateMesh() : kegMesh(), frame * moved(piece.p) * glm::mat4_cast(piece.q) * (piece.what == 2 ? turned(-0.5f * kPi, kUp) * sized({1.05f, 1.15f, 1.15f}) : sized(1.0f)),
             glm::vec4(glm::vec3(1.0f + (piece.lit ? 1.6f : 0.35f) * beat), 1.0f));
     }
     for (size_t i = 0; i < m_coins.size(); ++i) {
@@ -2880,12 +3314,13 @@ void PirateShip::addActors(World& world, const Stage& stage) const
     }
     if (m_throw == 2 && !m_burst) {
         const float up = smooth(m_kraken);
-        const float dive = m_done ? smooth(m_rest) : 0.0f;
-        const glm::mat4 body = frame * moved(target() + glm::vec3(0.0f, -17.0f * (1.0f - up) - 17.0f * dive + 0.4f * std::sin(1.6f * m_clock), 0.0f)) * turned(-0.5f * kPi, kUp) * turned(0.06f * std::sin(1.9f * m_clock), {0.0f, 0.0f, 1.0f}) * sized({1.0f, 1.0f + 0.03f * std::sin(2.7f * m_clock), 1.0f});
+        const float dive = m_flight == Flight::Crash ? smooth(1.3f * m_flightTime) : 0.0f; // it has seen enough
+        const float dent = m_pressed >= 0.0f ? smooth(m_pressed / 0.22f) : 0.0f;
+        const glm::mat4 body = frame * moved(target() + glm::vec3(0.0f, -17.0f * (1.0f - up) - 17.0f * dive + 0.4f * std::sin(1.6f * m_clock), 0.0f)) * turned(-0.5f * kPi, kUp) * turned(0.06f * std::sin(1.9f * m_clock), {0.0f, 0.0f, 1.0f}) * sized({1.0f + 0.1f * dent, 1.0f + 0.03f * std::sin(2.7f * m_clock) + 0.06f * dent, 1.0f - 0.12f * dent});
         Prop prop = meshProp(krakenMesh(), body);
         prop.creature = true;
         world.props.push_back(prop);
-        if (dive <= 0.0f) {
+        if (dive < 1.0f) {
             for (int i = 0; i < 8; ++i)
                 world.dynamicMeshes.push_back(tentacle(stage, i));
         }
@@ -2995,8 +3430,8 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
     c.text(cx, c.height - 36.0f * u, 24.0f * u, hud::kPaper, what, hud::Canvas::Align::Center);
     if (m_wordAge < 0.75f)
         c.text(cx, top - 58.0f * u - 26.0f * m_wordAge * u, 38.0f * hud::easeOutBack(std::min(m_wordAge / 0.12f, 1.0f)) * u, m_wordColor, m_word, hud::Canvas::Align::Center, std::min(3.0f * (0.75f - m_wordAge), 1.0f));
-    if (m_lazy > 0 && m_bite < 0.0f && m_bite > -1.01f)
-        c.text(cx, 24.0f * u, 26.0f * u, hud::kRed, m_lazy == 1 ? "A FIN..." : "ONE MORE MISS AND IT BITES!", hud::Canvas::Align::Center);
+    if (m_lazy > 0 && m_bite < 0.0f)
+        c.text(cx, 24.0f * u, 26.0f * u, hud::kRed, m_bite < -1.5f ? "HERE IT COMES!" : m_lazy + 1 < m_tune.lazy ? "A FIN..." : "ONE MORE MISS AND IT BITES!", hud::Canvas::Align::Center);
     // How high it goes already.
     c.bar(c.width - 254.0f * u, c.height - 52.0f * u, 210.0f * u, 18.0f * u, std::min(m_swing / kTopSwing, 1.0f), hud::kOrange, 0);
     c.text(c.width - 250.0f * u, c.height - 82.0f * u, 22.0f * u, hud::kPaper, "HEIGHT");
@@ -3011,6 +3446,9 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
         c.keyLine(0.5f * (c.width - c.keyLineWidth(line, size)), c.height - 48.0f * u, size, hud::kPaper, line, m_clock);
     };
     bool prompted = false;
+    // What the captain covers in the picture: no marks across his back.
+    const ImVec2 head = c.project(onShip(stage, captain() + glm::vec3(0.0f, 4.6f * crouch(), 0.0f))).position, feet = c.project(onShip(stage, captain() + glm::vec3(0.0f, 0.0f, -1.2f))).position;
+    const float wide = std::abs(c.project(onShip(stage, captain() + glm::vec3(1.7f, 3.4f, 0.0f))).position.x - head.x);
     for (const Threat& threat : m_threats) {
         const int nth = seen[static_cast<int>(threat.kind)]++;
         const float left = threat.time - m_clock;
@@ -3022,9 +3460,13 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
                     continue;
                 for (int i = 0; i < 4; ++i) {
                     const float z = 3.6f - 1.75f * (static_cast<float>(i) + std::fmod(3.0f * m_clock, 1.0f));
+                    if (z > barrelAt(threat, lane, -left).z - 1.6f)
+                        continue; // it is past there
                     const auto corner = [&](float x, float dz) { return c.project(onShip(stage, {-kLane * static_cast<float>(lane) + x, 0.12f, z + dz})).position; };
                     const ImVec2 mark[6] = {corner(-1.0f, 0.35f), corner(0.0f, -0.55f), corner(1.0f, 0.35f), corner(1.0f, 1.0f), corner(0.0f, 0.1f), corner(-1.0f, 1.0f)};
-                    c.list->AddConcavePolyFilled(mark, 6, hud::withAlpha(hud::kRed, 0.75f));
+                    const ImVec2 middle = corner(0.0f, 0.0f);
+                    if (std::abs(middle.x - head.x) > wide + 20.0f * u || middle.y < head.y - 8.0f * u || middle.y > feet.y)
+                        c.list->AddConcavePolyFilled(mark, 6, hud::withAlpha(hud::kRed, 0.75f));
                 }
             }
             if (nth < 2 && !prompted) {
@@ -3041,8 +3483,8 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
                 prompted = true;
             }
         } else {
-            const ImVec2 p = c.project(onShip(stage, captain() + glm::vec3(0.0f, 2.2f, 1.4f))).position;
-            closingRing(c, p, left / kShotTime, 46.0f, std::abs(left) < 0.14f);
+            const ImVec2 p = c.project(onShip(stage, laneSpot(0) + glm::vec3(0.0f, 3.1f, kReach))).position;
+            closingRing(c, p, left / m_tune.shot, 40.0f, std::abs(left) < 0.14f);
             if (nth < 2 && !prompted) {
                 prompt("[SPACE] when the ring closes");
                 prompted = true;
@@ -3051,7 +3493,7 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
     }
     if (m_rally >= 0 && !m_sunk && m_rallyMisses < 3) {
         if (m_rallyHome && m_rallyTime >= 0.0f) {
-            const ImVec2 p = c.project(onShip(stage, rallySpot() + glm::vec3(0.0f, 2.2f, 1.4f))).position;
+            const ImVec2 p = c.project(onShip(stage, laneSpot(m_rallyLane) + glm::vec3(0.0f, 3.1f, kReach))).position;
             const float left = (1.0f - m_rallyTime) * m_rallyLength;
             closingRing(c, p, left / 1.4f, 58.0f, std::abs(left) < 0.14f);
             if (const float way = kLane * static_cast<float>(m_rallyLane) - m_lane; std::abs(way) > 1.5f)
@@ -3061,8 +3503,8 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
             prompt("[SPACE] send it back!");
         else if (m_rallyHome && m_rallyLane != 0)
             prompt(m_rallyLane < 0 ? "hold [A] and [SPACE]" : "hold [D] and [SPACE]");
-        for (int i = 0; i < kRallies; ++i) { // what it still takes
-            const ImVec2 p(0.5f * c.width + 40.0f * (static_cast<float>(i) - 2.0f) * u, 40.0f * u);
+        for (int i = 0; i < m_tune.rallies; ++i) { // what it still takes
+            const ImVec2 p(0.5f * c.width + 40.0f * (static_cast<float>(i) - 0.5f * static_cast<float>(m_tune.rallies - 1)) * u, 40.0f * u);
             c.list->AddCircleFilled(p, 15.0f * u, hud::kInk, 24);
             c.list->AddCircleFilled(p, 11.0f * u, i < m_rally ? hud::kGold : IM_COL32(96, 80, 110, 255), 24);
         }
@@ -3124,7 +3566,7 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
         } else {
             for (int i = 0; i < 2; ++i) {
                 const float left = slapTime(i) - m_flightTime;
-                if (left < 0.0f || left > (i == 0 ? 0.6f : 0.62f))
+                if (left < 0.0f || left > 0.66f || (i == 1 && m_slaps[0] == 0))
                     continue;
                 const float side = slapSide(i);
                 const float blink = std::fmod(m_flightTime, 0.09f) < 0.055f ? 1.0f : 0.45f;
@@ -3132,8 +3574,8 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
                 c.text(from.x, from.y - 30.0f * u, 60.0f * u, hud::kRed, "!!", hud::Canvas::Align::Center, blink);
                 c.arrow(to, {-side, 0.0f}, 42.0f * u, hud::kGreen);
             }
-            const float left = untilHit() - 0.02f;
-            if (m_ram == 0 && ramming() && left > -0.12f) {
+            const float left = m_pressed >= 0.0f ? 0.0f : untilRam();
+            if (m_ram == 0 && ramming() && left < 0.6f) {
                 const hud::ScreenPoint at = c.project(in(stage, target() + glm::vec3(-4.5f, 6.5f, 0.0f)));
                 closingRing(c, at.position, left / 0.55f, 64.0f, std::abs(left) < 0.09f);
                 line("[SPACE] RAM IT", 34.0f);
@@ -3156,7 +3598,7 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
                 c.arrow(ImVec2(at.position.x + (grow + 17.0f) * u * d.x, at.position.y + (grow + 17.0f) * u * d.y), -d, 11.0f * u, hud::kRed);
             }
         }
-        c.bar(cx - 170.0f * u, 66.0f * u, 340.0f * u, 18.0f * u, 1.0f - m_real / kKegTime, hud::kRed, 0);
+        c.bar(cx - 170.0f * u, 66.0f * u, 340.0f * u, 18.0f * u, 1.0f - m_real / m_tune.kegs, hud::kRed, 0);
         line("[MOUSE] LIGHT ALL THREE FUSES!", 32.0f);
         // The torch.
         const ImVec2 p(m_pointer.x * u, m_pointer.y * u);
@@ -3185,7 +3627,7 @@ Input PirateShip::playRhythm()
     Input input;
     const auto press = [&] {
         input.action = input.actionHeld = true;
-        m_botError = m_bot.range(-0.075f, 0.085f);
+        m_botError = m_bot.range(-0.14f, 0.02f); // like everybody in a rhythm, rather ahead of it than behind
     };
     if (m_big == 1) {
         const float late = (m_phase - kPi * static_cast<float>(kBigPass)) / phaseSpeed();
@@ -3215,7 +3657,7 @@ Input PirateShip::playDeck()
     Input input;
     const auto press = [&] {
         input.action = input.actionHeld = true;
-        m_botError = m_bot.range(-0.1f, 0.06f);
+        m_botError = m_bot.range(-0.13f, 0.01f);
     };
     if (m_rally >= 0) {
         input.action = false;
@@ -3229,7 +3671,7 @@ Input PirateShip::playDeck()
     bool chosen = false;
     for (const Threat& threat : m_threats) {
         const float left = threat.time - m_clock;
-        if (threat.kind == Kind::Barrels && left > -0.14f && left < 0.95f && !chosen) {
+        if (threat.kind == Kind::Barrels && left > -barrelClear() - 0.03f && left < 0.95f && !chosen) {
             chosen = true;
             for (const int wish : {m_laneWish, 0, -1, 1}) {
                 if (!(threat.lanes & (1 << (wish + 1)))) {
@@ -3237,7 +3679,7 @@ Input PirateShip::playDeck()
                     break;
                 }
             }
-        } else if (threat.kind == Kind::Boom && left > -0.32f && left < 0.44f) {
+        } else if (threat.kind == Kind::Boom && left > -0.3f && left < 0.5f) {
             input.down = true;
         } else if (threat.kind == Kind::Ball && threat.state == 0 && threat.warned && -left > m_botError) {
             press();
@@ -3252,7 +3694,7 @@ Input PirateShip::playThrow(const Stage& stage, const PassView& view)
 {
     Input input;
     const auto steerTo = [&](float z) {
-        const float off = z - m_at.z - 0.16f * m_velocity.z;
+        const float off = z - m_at.z - 0.12f * m_velocity.z;
         input.left = off < -0.7f;
         input.right = off > 0.7f;
     };
@@ -3265,8 +3707,8 @@ Input PirateShip::playThrow(const Stage& stage, const PassView& view)
         if (m_throw < 2) {
             steerTo(m_targetSide);
         } else {
-            steerTo(m_slaps[0] == 0 ? -4.8f * slapSide(0) : m_slaps[1] == 0 ? -4.8f * slapSide(1) : 0.0f);
-            if (m_ram == 0 && m_slaps[1] != 0 && untilHit() - 0.02f < 0.05f + 0.05f * m_botError)
+            steerTo(m_slaps[0] == 0 ? -4.2f * slapSide(0) : m_slaps[1] == 0 ? -4.2f * slapSide(1) : 0.0f);
+            if (m_ram == 0 && m_slaps[1] != 0 && untilRam() < 0.06f + 0.03f * m_botError)
                 input.action = input.actionHeld = true;
         }
         break;

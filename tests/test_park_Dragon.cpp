@@ -1,10 +1,16 @@
-// The dragon can be beaten with any number of restored rides, and beats those who do nothing.
+// The dragon can be driven out with any number of restored rides, and beats those who do nothing. What costs a heart can
+// be seen to touch the boat, and nothing goes through anything else.
 #include "core/Assets.h"
+#include "core/Models.h"
+#include "park_clip.h"
 #include "park_player.h"
 
+using glm::vec3;
 using park::RideId;
 
 #include <deque>
+#include <set>
+#include <string>
 
 namespace {
 
@@ -68,6 +74,119 @@ Run playAt(park::Attraction& ride, float dt, float until = 1e6f)
     return run;
 }
 
+// Plays a game and looks at what is in the world to be drawn.
+using Play = std::function<park::Input(const park::Stage&, const PassView&, int round, float seconds)>;
+using Look = std::function<void(const World&, size_t building, bool hurt, const std::string& where)>;
+
+class HurtFx final : public park::Fx {
+public:
+    int hurts = 0;
+    float slow = 1.0f, slowFor = 0.0f;
+    std::set<std::string> words;
+    void slowMotion(float scale, float seconds) override { slow = scale; slowFor = seconds; }
+    void hurt(const vec3& p) override { ++hurts; at.push_back(p); }
+    void word(const char* text, const vec3&, ImU32, float) override { words.insert(text); }
+    std::vector<vec3> at;
+};
+
+HurtFx watch(park::Attraction& ride, std::uint32_t seed, const Play& play, const Look& look, int rounds = 3, float until = 1e6f)
+{
+    World world;
+    HurtFx fx;
+    Rng rng(seed);
+    constexpr float kDt = 1.0f / 60.0f;
+    for (int round = 0; round < rounds; ++round) {
+        const auto stage = [&]() -> park::Stage { return {world, fx, rng, park::padOf(RideId::Dragon), [](const glm::vec2&) { return 0.0f; }, world.time}; };
+        park::Stage first = stage();
+        ride.begin(first, round);
+        float seconds = 0.0f;
+        while (!ride.over() && seconds < until) {
+            fx.slowFor -= kDt;
+            const float dt = kDt * (fx.slowFor > 0.0f ? fx.slow : 1.0f);
+            world.time += dt;
+            seconds += kDt;
+            world.props.clear();
+            world.dynamicMeshes.clear();
+            world.ink.clear();
+            park::Stage now = stage();
+            const int before = fx.hurts;
+            ride.update(now, play(now, park::viewOf(ride.shot(now), 16.0f / 9.0f), round, seconds), dt);
+            if (ride.over()) // what comes now belongs to the next round
+                break;
+            ride.addBuilding(world, now, 0.0f);
+            const size_t building = world.props.size();
+            ride.addActors(world, now);
+            if (look)
+                look(world, building, fx.hurts > before, "round " + std::to_string(round + 1) + ", " + std::to_string(seconds) + " s");
+        }
+    }
+    return fx;
+}
+
+// The boat is the only thing with this scale.
+const Prop* boatOf(const World& world)
+{
+    for (const Prop& prop : world.props)
+        if (prop.mesh && std::abs(glm::length(vec3(prop.transform[1])) - 1.12f) < 0.002f && prop.mesh->vertices.size() > 600)
+            return &prop;
+    return nullptr;
+}
+
+float fromPoint(const std::vector<vec3>& points, const vec3& p)
+{
+    float nearest = 1e6f;
+    for (const vec3& q : points)
+        nearest = std::min(nearest, glm::distance(p, q));
+    return nearest;
+}
+
+std::vector<vec3> pointsOf(const MeshData& mesh, const glm::mat4& at)
+{
+    std::vector<vec3> points;
+    for (const Vertex& v : mesh.vertices)
+        points.push_back(vec3(at * glm::vec4(v.position, 1.0f)));
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) // large faces have few corners
+        points.push_back((points[mesh.indices[i]] + points[mesh.indices[i + 1]] + points[mesh.indices[i + 2]]) / 3.0f);
+    return points;
+}
+
+const MeshData& headMesh()
+{
+    static const MeshData mesh = models::bossSkull(0);
+    return mesh;
+}
+
+const MeshData& jawMesh()
+{
+    static const MeshData mesh = models::bossJaw(0);
+    return mesh;
+}
+
+// How far the nearest thing that can hurt is from the boat: arms, head, rockets, balls of ink.
+float nearestDanger(const World& world, const Prop& boat, size_t building)
+{
+    const std::vector<vec3> hull = pointsOf(*boat.mesh, boat.transform);
+    const vec3 middle(boat.transform[3]);
+    float nearest = 1e6f;
+    const auto measure = [&](const std::vector<vec3>& points) {
+        for (const vec3& p : points)
+            if (glm::distance(p, middle) < 25.0f)
+                nearest = std::min(nearest, fromPoint(hull, p));
+    };
+    for (const MeshData& arm : world.dynamicMeshes)
+        measure(pointsOf(arm, glm::mat4(1.0f)));
+    for (size_t i = building; i < world.props.size(); ++i) {
+        const Prop& prop = world.props[i];
+        if (prop.model == ModelId::BossHead)
+            measure(pointsOf(headMesh(), prop.transform));
+        else if (prop.mesh && std::abs(glm::length(vec3(prop.transform[1])) - 1.3f) < 0.002f) // the shark rockets
+            measure(pointsOf(*prop.mesh, prop.transform));
+    }
+    for (const Metaball& ball : world.ink)
+        nearest = std::min(nearest, fromPoint(hull, ball.center) - ball.radius);
+    return nearest;
+}
+
 } // namespace
 
 int main(int, char** argv)
@@ -83,7 +202,98 @@ int main(int, char** argv)
         CHECK(result.quality > 0.7f);
         CHECK(result.hurts <= 2);
         for (const float seconds : result.seconds)
-            CHECK(seconds > 25.0f && seconds < 75.0f);
+            CHECK(seconds > 25.0f && seconds < 80.0f);
+    }
+
+    // The first arm comes down on the middle lane at about 4.7 s. Who stays is hit once; who is beside it is not, on either side.
+    const auto firstBlow = [&with](char key, float from) {
+        const auto ride = park::makeDragon(with(6));
+        return watch(*ride, 9, [&ride, key, from](const park::Stage& stage, const PassView& view, int, float seconds) {
+            park::Input input = ride->autoplay(stage, view);
+            input.left = key == 'A' && seconds > from && seconds < from + 0.1f;
+            input.right = key == 'D' && seconds > from && seconds < from + 0.1f;
+            return input;
+        }, nullptr, 1, 5.3f).hurts;
+    };
+    CHECK(firstBlow(0, 0.0f) == 1);
+    CHECK(firstBlow('A', 3.9f) == 0);
+    CHECK(firstBlow('D', 3.9f) == 0);
+    CHECK(firstBlow('A', 4.4f) == 0);  // late, but out of the way in time
+    CHECK(firstBlow('A', 5.0f) == 1);  // it has already hit
+
+    // Whatever costs a heart is at the boat in that moment, however badly somebody plays.
+    for (const int kind : {0, 1, 2}) {
+        const auto ride = park::makeDragon(with(6));
+        int seen = 0;
+        World last; // a step before: a ball or a rocket is gone when it has hit
+        const HurtFx fx = watch(*ride, 31u + static_cast<std::uint32_t>(kind), [&](const park::Stage& stage, const PassView& view, int, float seconds) {
+            park::Input input = ride->autoplay(stage, view);
+            if (kind == 0) // watches
+                return park::Input();
+            if (kind == 1) { // sails about without looking, and never jumps or bats
+                input.left = std::fmod(seconds, 0.9f) < 0.1f;
+                input.right = std::fmod(seconds + 0.4f, 1.1f) < 0.1f;
+                input.action = false;
+            } else if (std::fmod(seconds, 2.0f) < 1.0f) { // is often away
+                return park::Input();
+            }
+            return input;
+        }, [&](const World& world, size_t building, bool hurt, const std::string& where) {
+            const Prop* boat = boatOf(world);
+            if (hurt && boat) {
+                ++seen;
+                const Prop* before = boatOf(last);
+                const float gap = std::min(nearestDanger(world, *boat, building), before ? nearestDanger(last, *before, building) : 1e6f);
+                if (gap > 2.0f)
+                    std::printf("%s: hurt by something %.1f away\n", where.c_str(), static_cast<double>(gap));
+                CHECK(gap <= 2.0f); // between points of both surfaces
+            }
+            last.props = world.props;
+            last.ink = world.ink;
+        });
+        CHECK(fx.hurts >= 5);
+        CHECK(seen == fx.hurts);
+        CHECK(fx.words.count("NOT YET!") == 1 && fx.words.count("FINISHED!") == 0); // it gets away in any case
+    }
+
+    // Nothing goes through the castle, and the arms and the head not through the boat unless it costs a heart.
+    {
+        const auto ride = park::makeDragon(with(6));
+        int step = 0;
+        const HurtFx fx = watch(*ride, 1, [&ride](const park::Stage& stage, const PassView& view, int, float) { return ride->autoplay(stage, view); },
+              [&step](const World& world, size_t building, bool, const std::string& where) {
+                  if (++step % 36 != 0)
+                      return;
+                  const auto check = [&where](const parktest::Placed& a, const parktest::Placed& b, float most, const char* what) {
+                      const parktest::Clip c = parktest::clip(a, b);
+                      if (c.where.y < -2.0f || c.depth <= most) // deep in the ink nobody sees it
+                          return;
+                      std::printf("%s: %s, %.2f deep\n", where.c_str(), what, static_cast<double>(c.depth));
+                      CHECK(c.depth <= most);
+                  };
+                  const Prop* boat = boatOf(world);
+                  for (size_t i = building; i < world.props.size(); ++i) {
+                      const Prop& part = world.props[i];
+                      if (part.model != ModelId::BossHead && part.model != ModelId::BossJaw)
+                          continue;
+                      const parktest::Placed head{part.model == ModelId::BossHead ? &headMesh() : &jawMesh(), part.transform};
+                      for (size_t k = 0; k < building; ++k) // a blow may throw it against its own gate
+                          if (world.props[k].mesh && !world.props[k].emissive)
+                              check(head, {world.props[k].mesh.get(), world.props[k].transform}, 1.6f, "head in the castle");
+                      if (boat)
+                          check(head, {boat->mesh.get(), boat->transform}, 0.5f, "head in the boat");
+                  }
+                  for (const MeshData& arm : world.dynamicMeshes) {
+                      if (arm.vertices.size() < 500) // the rope, which is tied to both
+                          continue;
+                      for (size_t k = 0; k < building; ++k)
+                          if (world.props[k].mesh && !world.props[k].emissive)
+                              check({&arm, glm::mat4(1.0f)}, {world.props[k].mesh.get(), world.props[k].transform}, 0.8f, "arm in the castle");
+                      if (boat)
+                          check({&arm, glm::mat4(1.0f)}, {boat->mesh.get(), boat->transform}, 0.5f, "arm in the boat");
+                  }
+              });
+        CHECK(fx.hurts <= 2);
     }
 
     // Somebody who only watches loses all five hearts in the first round, and even then every round comes to an end.
@@ -121,7 +331,7 @@ int main(int, char** argv)
         const auto ride = park::makeDragon(with(6));
         playAt(*ride, dt, 50.0f);
         const Run run = playAt(*ride, dt);
-        CHECK(run.seconds > 100.0f && run.seconds < 170.0f);
+        CHECK(run.seconds > 100.0f && run.seconds < 175.0f);
         CHECK(run.quality > 0.7f);
         CHECK(run.hurts <= 2);
         CHECK(run.props < 300);

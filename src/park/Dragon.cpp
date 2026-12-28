@@ -1,9 +1,11 @@
-// The finale: the sea dragon that drank the colours of the park. Every ride that the player has brought back helps.
+// The sea dragon that drank the colours of the park. Every ride that the player has brought back helps to drive it out of
+// its castle; wounded it gets away to the railway.
 #include "park/Attraction.h"
 
 #include "core/ModelKit.h"
 #include "game/InkDrops.h"
 #include "game/Tentacle.h"
+#include "park/Solid.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -30,16 +32,19 @@ constexpr float kLane = 12.0f;
 constexpr float kRingRadius = 34.0f;  // canvas units
 constexpr float kRingReach = 50.0f;   // a click this near counts
 constexpr float kLightRadius = 118.0f;
-constexpr float kBatWindow = 0.25f;   // seconds before and after a ball arrives
-constexpr float kBeatWindow = 0.19f;
 constexpr float kBlow = 0.26f;        // seconds from the end of a warning to the slam
 constexpr float kHiding = -16.0f;     // height of the head: only its eyes and horns are out of the water
-constexpr float kJump = 0.7f;         // seconds in the air
-constexpr float kJumpLead = 0.33f;    // the ring closes this long before the arm arrives: the top of the jump
-constexpr float kSweepWarn = 0.95f, kSweepTime = 0.95f, kSweepReach = 34.0f;
+constexpr float kJumpLead = 0.4f;     // the ring closes this share of a jump before the arm arrives, for the top of it
+constexpr float kSweepReach = 34.0f;
+constexpr float kArmLag = 0.07f;      // the arm swings that far behind its goal
 constexpr int kStamps = 6;
+constexpr float kBallWay = 6.4f;      // from the pen to the wing of the swan
+constexpr float kLastHealth = 0.12f;
+constexpr float kArmRadius = 3.1f;
 const vec3 kHome(0.0f, 0.0f, -8.0f);
-const vec3 kBottle(0.0f, 0.0f, -14.5f);
+// The castle stands well behind the dragon, whose head is 48 units long: the fight takes place a little further out.
+constexpr float kFightZ = 9.0f, kGateZ = -27.0f;
+const vec3 kBottle(0.0f, 0.0f, kGateZ + 9.7f); // on the pad, clear of the arch that hangs down
 
 // Places on the head, in its own coordinates.
 const vec3 kNose(0.0f, 25.0f, 22.0f);
@@ -238,7 +243,7 @@ const MeshPtr& flagsMesh()
             std::vector<vec3> rope;
             for (int i = 0; i <= 16; ++i) {
                 const float u = static_cast<float>(i) / 8.0f - 1.0f;
-                rope.emplace_back(16.0f * u, 17.5f + 5.0f * u * u, z * (1.0f - 0.6f * u * u) * 2.2f);
+                rope.emplace_back(16.0f * u, 17.5f + 5.0f * u * u, z * (1.0f - 0.6f * u * u) * 2.2f + 9.7f * (1.0f - u * u)); // around the bottle
             }
             m.append(evenTube(rope, 0.16f, 5, srgb(0x2E2440)));
             for (size_t i = 1; i < 16; ++i)
@@ -650,7 +655,7 @@ const models::BossPose kHurtFace = look(0.65f, -0.1f, -0.25f, 0.7f, -0.4f, 1.0f)
 enum class Act {
     Nap, Roar, Slam, Sweep, Stuck, Balls, Rockets, Bite, Dive,   // round 1
     Drink, Search, Loop, Tug, Light,                      // round 2
-    Call, Show, Weak, Rear, Stroke, Freeze, Crack         // round 3
+    Call, Show, Weak, Rear, Stroke, Freeze, Escape         // round 3
 };
 struct Step {
     Act act;
@@ -715,7 +720,7 @@ public:
     {
         return {{{"WAKE IT UP", "[MOUSE] rings 1-2-3   [A] [D] dodge   [SPACE] bat"},
                  {"IT DRINKS THE LIGHT", "[MOUSE] find it   [DRAG] tie it   [SPACE] pull"},
-                 {"THE WHOLE PARK", "Do what it says, fast: your rides come to help!"}}};
+                 {"THE WHOLE PARK", "Do what it says, fast: your rides help to drive it out!"}}};
     }
 
     void begin(Stage& stage, int round) override;
@@ -727,7 +732,7 @@ public:
         stage.world.bossRage = 0.0f;
         stage.world.dynamicMeshes.clear();
         m_arms.clear();
-        if (m_round < 2 || !over()) // after a victory the bottle stays full
+        if (m_round < 2 || !over()) // after a victory the bottle keeps what is in it
             m_filled = 0.0f;
         m_sunk = m_geyser = 0.0f;
     }
@@ -753,17 +758,19 @@ private:
         float share = 0.0f;
         float height = 1.0f;
         float out = 0.0f; // direction in which it rests
+        float wet = 0.0f; // seconds that it stays below after a blow: on the surface its way home would lead through the boat
         vec3 target{0.0f};
     };
     struct Ball {
         float age = 0.0f, flight = 1.1f;
         bool back = false, big = false, gone = false;
+        float bat = 0.0f;  // 0 = not yet swung at, else how well
         vec3 from{0.0f};
         float slip = 0.0f; // how badly the player of autoplay() will time it
     };
-    struct Shark { float angle = 0.0f; bool done = false; };
+    struct Shark { float angle = 0.0f; bool done = false; float dive = -1.0f; bool gone = false; }; // dive: seconds since it goes for the boat
     struct Beat { float time; char key; int result = 0; float slip = 0.0f; }; // 1 = good, -1 = missed
-    struct Decoy { vec3 place{0.0f}; float lit = 0.0f; bool gone = false; };
+    struct Decoy { vec3 place{0.0f}; float lit = 0.0f; bool gone = false; float sunk = 0.0f; };
     struct Drop { vec3 p{0.0f}, v{0.0f}; int color = 0; float size = 1.0f; };
 
     // Helpers. Places are in the frame of the fight: +Z from the dragon to the player, away from the railway.
@@ -773,22 +780,31 @@ private:
     glm::mat4 head() const;
     vec3 onHead(const vec3& p) const { return mapped(head(), p); }
     float hop() const { return m_jump > 0.0f ? 48.0f * m_jump * (1.0f - m_jump) : 0.0f; }
-    vec3 boat(float up = 0.0f) const { return at({m_boatX, up + hop() + 0.4f * std::sin(1.9f * m_clock), kBoatZ + m_boatDrag}); }
+    vec3 boat(float up = 0.0f) const { return at({m_boatX, up + hop() + 0.4f * std::sin(1.9f * m_clock) - 2.0f * m_boatHit * std::sin(kPi * m_boatHit), kBoatZ + m_boatDrag}); }
+    vec3 bottle(float up) const { return at(kBottle + vec3(0.0f, up, -kFightZ)); }
+    glm::mat4 swan(float time) const;               // the boat as it is drawn
+    std::vector<Solid> boatSolids() const;          // and as it is hit: hull, bow, rider, neck; a little smaller than the picture
+    float fromBoat(const vec3& p) const;            // distance to the nearest of them
+    bool armHits(const Arm& arm, vec3& where) const;
+    vec3 batSpot(bool big) const { return boat(7.2f) + along({big ? 5.8f : 4.8f, 0.0f, -6.8f}); } // in front of the pen, beside the neck
     bool every(float period) const { return std::floor(m_clock / period) != std::floor((m_clock - m_dt) / period); }
     float off(const Ray& aim, const vec3& p) const; // from the pointer, in canvas units
     void slow(Stage& stage, float scale);
     void grade(float share);
     void camera(const vec3& eye, const vec3& target, float fov = 0.85f, float follow = 5.0f);
     void struck(Stage& stage, const vec3& p, const vec3& kick, float force);
-    void hurt(Stage& stage, const char* word);
+    void hurt(Stage& stage, const char* word, const vec3& where); // where: what has hit it there
     void slip(Stage& stage, const char* word); // a chance is gone, but no heart
     void boom(Stage& stage, const vec3& p, float size);
     void colors(Stage& stage, const vec3& p, float radius, int count);
     void fxStamp(Stage& stage, const vec3& p);
+    float quick() const { return m_limit > 0.0f ? std::min(1.2f * m_left / m_limit, 1.0f) : 0.0f; } // share for an act with a limit
     void limit(float seconds) { m_limit = m_left = seconds; }
     void next(Stage& stage);
     void enter(Stage& stage);
     bool run(Stage& stage, const Input& input);
+    bool lunge(Stage& stage, const char* word);     // it butts the boat; true when that is over
+    bool spit(Stage& stage, const char* word);      // the same with a ball of ink
     RideId helper() const { return static_cast<RideId>(m_script[m_at].kind); }
     Act act() const { return m_script[std::min(m_at, m_script.size() - 1)].act; }
 
@@ -813,7 +829,7 @@ private:
     bool runShow(Stage& stage);
     bool runWeak(Stage& stage, const Input& input);
     bool runStroke(Stage& stage, const Input& input);
-    bool runCrack(Stage& stage);
+    bool runEscape(Stage& stage);
 
     void moveBoat(Stage& stage);
     void moveDragon(Stage& stage);
@@ -864,12 +880,20 @@ private:
     vec3 m_kick{0.0f};                   // pushed back by a blow
     models::BossPose m_pose = kAsleep, m_mood = kAsleep;
     bool m_rolling = false;              // its eyes
-    float m_flash = 0.0f, m_gone = 0.0f;
+    float m_flash = 0.0f;
     std::vector<Arm> m_arms;
     int m_arm = 0;
 
+    // What the difficulty decides; in seconds
+    float m_jumpTime = 0.7f, m_warn = 1.0f, m_sweep = 0.95f, m_batWindow = 0.25f, m_late = 0.2f, m_perfect = 0.1f, m_beatWindow = 0.19f, m_circleTime = 2.0f, m_steam = 1.25f;
+    bool m_beaten = false;               // in the last round of clicks before it dives
+    float m_lunge = -1.0f;               // seconds since it has begun
+    bool m_struck = false;               // the boat, in this act
+    float m_miss = 0.0f;                 // when a sweep has hit it
+
     int m_lane = 0;
-    float m_boatX = 0.0f, m_boatDrag = 0.0f, m_boatHit = 0.0f, m_swing = 0.0f, m_swingRest = 0.0f;
+    float m_boatX = 0.0f, m_boatDrag = 0.0f, m_shove = 0.0f, m_tilt = 0.0f, m_boatHit = 0.0f, m_swing = 0.0f, m_swingRest = 0.0f;
+    vec2 m_pen{-1.0f, -0.85f};           // yaw and pitch
     bool m_wasLeft = false, m_wasRight = false, m_wasUp = false, m_wasDown = false, m_wasAction = false;
     char m_key = 0;                      // pressed in this step: A D W S or a blank for the space bar
 
@@ -943,7 +967,7 @@ void Dragon::grade(float share)
     m_roundGot += worth * std::max(share, 0.5f);
     m_health = 1.0f - (static_cast<float>(m_round) + std::min(m_roundGot / m_roundWorth, 1.0f)) / 3.0f;
     if (m_round == 2)
-        m_health = std::max(m_health, 0.04f); // the last stroke is still to come
+        m_health = std::max(m_health, kLastHealth); // it gets away with that
 }
 
 void Dragon::camera(const vec3& eye, const vec3& target, float fov, float follow)
@@ -995,14 +1019,122 @@ void Dragon::struck(Stage& stage, const vec3& p, const vec3& kick, float force)
     stage.fx.soundAt(Sound::MonsterHurt, p, 0.6f + 0.4f * force);
 }
 
-void Dragon::hurt(Stage& stage, const char* word)
+void Dragon::hurt(Stage& stage, const char* word, const vec3& where)
 {
-    const vec3 p = boat(4.0f);
-    stage.fx.hurt(p);
-    stage.fx.word(word, boat(9.0f), hud::kRed, 0.9f);
+    m_struck = true;
+    stage.fx.hurt(where);
+    stage.fx.hitStop(0.07f);
+    stage.fx.shake(0.5f);
+    stage.fx.word(word, where + vec3(0.0f, 4.5f, 0.0f), hud::kRed, 0.9f);
     stage.fx.splash(boat(), 3.0f);
-    stage.fx.shatter(p, 2.0f, 24, kDarkInk, 1.2f);
+    stage.fx.sparks(where, vec3(0.0f, 1.0f, 0.0f), 12);
+    stage.fx.shatter(where, 1.6f, 24, kDarkInk, 1.2f);
     m_boatHit = 1.0f;
+}
+
+glm::mat4 Dragon::swan(float time) const
+{
+    return moved(boat()) * glm::mat4(glm::mat3(m_frame)) * turnedY(kPi + kTwoPi * ease(m_boatHit)) * turnedZ(m_tilt + 0.05f * std::sin(1.7f * time))
+         * turnedX(0.04f * std::sin(2.3f * time) - 0.05f * m_boatDrag * (act() == Act::Tug ? 1.0f : 0.0f) - 0.35f * hop() / 12.0f * (1.0f - 2.0f * m_jump));
+}
+
+std::vector<Solid> Dragon::boatSolids() const
+{
+    const glm::mat4 m = swan(m_clock);
+    return {{m * moved({0.0f, 1.3f, -0.9f}), {2.9f, 1.8f, 3.6f}}, {m * moved({0.0f, 1.5f, 3.8f}), {1.2f, 1.2f, 1.3f}}, {m * moved({0.0f, 4.6f, -1.3f}), {0.9f, 1.8f, 0.9f}}, {m * moved({0.0f, 7.4f, 4.9f}), {0.8f, 4.6f, 1.1f}}};
+}
+
+float Dragon::fromBoat(const vec3& p) const
+{
+    float nearest = 1e6f;
+    for (const Solid& solid : boatSolids())
+        nearest = std::min(nearest, distance(solid, p));
+    return nearest;
+}
+
+// Along the whole arm, with its thickness there.
+bool Dragon::armHits(const Arm& arm, vec3& where) const
+{
+    const std::vector<Solid> solids = boatSolids();
+    for (int i = 16; i <= 58; ++i) {
+        const float along = static_cast<float>(i) / 58.0f;
+        const vec3 p = arm.body.point(along);
+        const float radius = 0.9f * kArmRadius * (0.10f + 0.90f * std::pow(1.0f - along, 0.85f));
+        for (const Solid& solid : solids) {
+            if (p.y > -radius && touch(solid, p, radius)) {
+                where = p;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Rears back, comes down on the boat with its snout and is thrown back itself.
+bool Dragon::lunge(Stage& stage, const char* word)
+{
+    Fx& fx = stage.fx;
+    if (m_lunge < 0.0f) {
+        m_lunge = 0.0f;
+        m_struck = false;
+        fx.soundAt(Sound::BossRoar, onHead(kThroat), 1.0f);
+    }
+    m_lunge += m_dt;
+    m_rolling = false;
+    m_noose = 0.0f;
+    const vec3 snout = onHead(kNose + vec3(0.0f, -1.0f, 3.0f));
+    if (m_struck) {
+        m_goal = {0.4f * m_boatX, -3.0f, -9.0f};
+        m_follow = 4.0f;
+        m_mood = kGrim;
+        m_turnGoal = vec3(0.0f);
+        return m_lunge > m_mark + 0.6f;
+    }
+    m_mark = m_lunge;
+    if (m_lunge < 0.42f) {
+        m_goal = {m_boatX, 1.0f, -10.0f};
+        m_follow = 7.0f;
+        m_mood = kRoar;
+        m_turnGoal = {-0.3f, 0.0f, 0.0f};
+        return false;
+    }
+    m_goal = {m_boatX, -15.0f, 7.0f + m_boatDrag};
+    m_follow = 9.0f;
+    m_mood = kThreat;
+    m_mood.jaw = 0.1f;
+    m_turnGoal = {0.34f, 0.0f, 0.0f};
+    fx.speedLines(0.5f);
+    if (fromBoat(snout) < 1.3f) {
+        hurt(stage, word, snout);
+        m_kick += vec3(0.0f, 1.0f, -4.0f);
+        m_shove = 7.0f;
+        fx.ripple(at({m_boatX, 0.0f, kBoatZ - 6.0f}), 9.0f, -6.0f);
+    }
+    return m_lunge > 2.0f; // has not got there
+}
+
+// The ball that has grown in its mouth all the time.
+bool Dragon::spit(Stage& stage, const char* word)
+{
+    Fx& fx = stage.fx;
+    m_mood = kSpit;
+    if (m_balls.empty()) {
+        m_struck = false;
+        Ball ball;
+        ball.flight = 0.6f;
+        m_balls.push_back(ball);
+        fx.soundAt(Sound::InkBomb, onHead(kThroat), 1.0f);
+        fx.shatter(onHead(kThroat), 1.8f, 14, kDarkInk);
+        m_kick += vec3(0.0f, 0.0f, -3.0f);
+    }
+    Ball& ball = m_balls.front();
+    ball.age += m_dt;
+    if (!ball.gone && fromBoat(ballPlace(ball)) < 1.7f) {
+        ball.gone = true;
+        m_shove += 3.0f;
+        hurt(stage, word, ballPlace(ball));
+    }
+    return ball.age > ball.flight + 0.6f;
 }
 
 void Dragon::slip(Stage& stage, const char* word)
@@ -1114,7 +1246,7 @@ bool Dragon::wind(const Input& input, const vec3& center, float leastRadius)
 
 void Dragon::begin(Stage& stage, int round)
 {
-    m_frame = stage.pad * turnedY(kPi);
+    m_frame = stage.pad * turnedY(kPi) * moved({0.0f, 0.0f, kFightZ});
     m_round = round;
     if (round == 0) {
         m_got = m_most = 0.0f;
@@ -1122,7 +1254,8 @@ void Dragon::begin(Stage& stage, int round)
         m_filled = 0.0f;
         m_pos = m_goal = kHome - vec3(0.0f, 11.0f, 0.0f);
         m_pose = m_mood = kAsleep;
-        m_dark = m_sunk = 0.0f;
+        m_dark = 0.0f;
+        m_sunk = 1.0f; // the dragon lies on what it guards
         m_turn = vec3(0.0f); // it may have been lost in the middle of a blow
     }
     m_geyser = m_jump = 0.0f;
@@ -1131,13 +1264,13 @@ void Dragon::begin(Stage& stage, int round)
     m_clock = 0.0f;
     m_rate = 1.0f;
     m_rateFor = 0.0f;
-    m_gone = m_flash = m_noose = m_page = 0.0f;
+    m_flash = m_noose = m_page = 0.0f;
     m_darkGoal = 0.0f;
     m_kick = vec3(0.0f);
     m_turnGoal = vec3(0.0f);
     m_rolling = m_freed = false;
     m_lane = 0;
-    m_boatX = m_boatDrag = m_boatHit = m_swing = m_swingRest = 0.0f;
+    m_boatX = m_boatDrag = m_shove = m_tilt = m_boatHit = m_swing = m_swingRest = 0.0f;
     m_wasLeft = m_wasRight = m_wasUp = m_wasDown = m_wasAction = false;
     m_rings.clear();
     m_balls.clear();
@@ -1150,11 +1283,11 @@ void Dragon::begin(Stage& stage, int round)
 
     m_arms.clear();
     constexpr float kLength[] = {62.0f, 62.0f, 50.0f, 50.0f};
-    const vec3 kRoots[] = {{19.0f, -10.0f, -2.0f}, {-19.0f, -10.0f, -2.0f}, {23.0f, -10.0f, -17.0f}, {-23.0f, -10.0f, -17.0f}};
+    const vec3 kRoots[] = {{22.0f, -10.0f, -2.0f}, {-22.0f, -10.0f, -2.0f}, {23.0f, -10.0f, -17.0f}, {-23.0f, -10.0f, -17.0f}};
     for (size_t i = 0; i < 4; ++i) {
         const float side = i % 2 ? -1.0f : 1.0f;
         const float out = angleOf({side, 0.0f, i < 2 ? 0.5f : -0.2f});
-        m_arms.push_back({Tentacle(at(kRoots[i]), out, kLength[i], 3.1f, 1.7f * static_cast<float>(i)), ArmMode::Idle, 0.0f, 1.0f, out});
+        m_arms.push_back({Tentacle(at(kRoots[i]), out, kLength[i], kArmRadius, 1.7f * static_cast<float>(i)), ArmMode::Idle, 0.0f, 1.0f, out});
     }
     for (Arm& arm : m_arms) // they are there when the card has gone
         for (int i = 0; i < 90; ++i)
@@ -1190,7 +1323,7 @@ void Dragon::begin(Stage& stage, int round)
             if (i == 2)
                 m_script.push_back({Act::Balls, 1, 0.8f});
         }
-        m_script.insert(m_script.end(), {{Act::Rear}, {Act::Stroke, 0, 2.0f}, {Act::Freeze}, {Act::Crack}});
+        m_script.insert(m_script.end(), {{Act::Rear}, {Act::Stroke, 0, 2.0f}, {Act::Freeze}, {Act::Escape}});
     }
     m_roundWorth = 0.0f;
     for (const Step& step : m_script)
@@ -1217,7 +1350,9 @@ void Dragon::next(Stage& stage)
 
 void Dragon::enter(Stage& stage)
 {
-    m_t = m_w = m_mark = 0.0f;
+    m_t = m_w = m_mark = m_miss = 0.0f;
+    m_lunge = -1.0f;
+    m_struck = false;
     m_left = m_limit = 0.0f;
     m_flag = false;
     m_count = m_event = 0;
@@ -1225,13 +1360,25 @@ void Dragon::enter(Stage& stage)
     m_handRest = m_handTime = 0.0f;
     m_handAngle = -0.5f * kPi;
     m_handDown = false;
+    m_balls.clear();
+    m_sharks.clear();
+    m_warn = m_round == 2 ? stage.pick(1.5f, 0.95f, 0.72f) : stage.pick(1.6f, 1.1f, 0.85f);
+    m_sweep = stage.pick(1.15f, 0.95f, 0.75f);
+    m_jumpTime = stage.pick(0.95f, 0.75f, 0.65f);
+    m_batWindow = stage.pick(0.42f, 0.25f, 0.19f);
+    m_late = stage.pick(0.38f, 0.21f, 0.15f); // before the ball hits
+    m_perfect = stage.pick(0.14f, 0.09f, 0.07f);
+    m_beatWindow = stage.pick(0.34f, 0.21f, 0.15f);
+    m_circleTime = stage.pick(2.6f, 2.0f, 1.7f);
+    m_steam = stage.pick(1.9f, 1.4f, 1.1f);
+    const float patience = stage.pick(1.45f, 1.0f, 0.8f); // of all that has a limit
     Rng& rng = stage.rng;
     m_handSlip = rng.range(-0.12f, 0.12f);
     const int kind = m_script[m_at].kind;
     switch (act()) {
     case Act::Nap:
         setRings({kLeftFin, kCrown, kNose}, true, true, rng);
-        limit(9.0f);
+        limit(9.0f * patience);
         break;
     case Act::Slam: {
         m_lanes = 1 << (m_lane + 1);
@@ -1242,38 +1389,40 @@ void Dragon::enter(Stage& stage)
         break;
     }
     case Act::Stuck:
-        limit(3.6f);
+        limit(3.4f * patience);
         break;
     case Act::Balls: {
-        m_balls.clear();
-        const std::vector<float> starts = kind == 0 ? std::vector<float>{0.55f, 1.75f, 2.3f, 3.6f} : std::vector<float>{0.5f, 1.05f};
+        const float gap = stage.pick(1.0f, 0.7f, 0.5f);
+        const std::vector<float> starts = kind == 0 ? std::vector<float>{0.55f, 1.85f, 1.85f + gap, 3.8f + gap}
+                                        : m_round == 2 && stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 0.5f + gap, 0.5f + 2.0f * gap}
+                                                                                              : std::vector<float>{0.5f, 0.5f + gap};
         for (size_t i = 0; i < starts.size(); ++i) {
             Ball ball;
             ball.age = -starts[i];
             ball.big = kind == 0 && i + 1 == starts.size();
-            ball.flight = ball.big ? 1.5f : 1.05f;
+            ball.flight = (ball.big ? 1.5f : 1.1f) * stage.pick(1.25f, 1.0f, 0.85f);
             ball.slip = rng.range(-0.11f, 0.11f);
             m_balls.push_back(ball);
         }
         break;
     }
     case Act::Rockets: {
-        m_sharks.clear();
         std::vector<vec3> places;
-        for (int i = 0; i < kind; ++i) {
-            m_sharks.push_back({kTwoPi * static_cast<float>(i) / static_cast<float>(kind) + 0.5f});
+        const int count = kind == 4 ? stage.pick(3, 4, 5) : 3;
+        for (int i = 0; i < count; ++i) {
+            m_sharks.push_back({kTwoPi * static_cast<float>(i) / static_cast<float>(count) + 0.5f});
             places.push_back(vec3(0.0f));
         }
         setRings(places, false, true, rng);
-        limit(kind == 3 ? 3.6f : 4.3f);
+        limit((0.7f + 0.85f * static_cast<float>(count)) * patience);
         break;
     }
     case Act::Bite:
         setRings({kLeftFin, kRightFin, kThroat, kCrown, kNose + vec3(0.0f, 2.0f, 0.0f)}, true, true, rng);
-        limit(4.6f);
+        limit(4.2f * patience);
         break;
     case Act::Search: {
-        m_places = {{-34.0f, 0.0f, -2.0f}, {-11.0f, 0.0f, 6.0f}, {12.0f, 0.0f, 3.0f}, {34.0f, 0.0f, -4.0f}};
+        m_places = {{-41.0f, 0.0f, -14.0f}, {-14.5f, 0.0f, 0.0f}, {14.5f, 0.0f, -2.0f}, {41.0f, 0.0f, -15.0f}};
         for (size_t i = 3; i > 0; --i)
             std::swap(m_places[i], m_places[rng.next() % (i + 1)]);
         if (kind > 0 && glm::distance(m_places[0], m_lastPlace) < 1.0f) // never twice in the same place
@@ -1288,7 +1437,8 @@ void Dragon::enter(Stage& stage)
         m_kick = vec3(0.0f);
         m_found = m_lit = 0.0f;
         m_noose = 0.0f;
-        limit(7.0f);
+        m_freed = false;
+        limit(6.2f * patience);
         break;
     }
     case Act::Loop:
@@ -1297,7 +1447,7 @@ void Dragon::enter(Stage& stage)
         m_path.clear();
         m_wound = 0.0f;
         m_wayRound = 0.0f;
-        limit(kind == 2 ? 6.4f : kind == 1 ? 5.0f : 4.6f);
+        limit((kind == 2 ? 6.4f : kind == 1 ? 5.0f : 4.6f) * patience);
         break;
     case Act::Tug: {
         m_beats.clear();
@@ -1309,13 +1459,13 @@ void Dragon::enter(Stage& stage)
         const char* keys = kind == 0 ? "     " : kind == 1 ? "ADADAD" : " AD  AD";
         float time = 1.35f;
         for (size_t i = 0; i < steps.size(); ++i) {
-            time += steps[i];
+            time += steps[i] * stage.pick(1.35f, 1.0f, 0.88f);
             m_beats.push_back({time, kind == 2 && i == 6 ? ' ' : keys[i], 0, rng.range(-0.11f, 0.11f)});
         }
         break;
     }
     case Act::Call:
-        limit(helper() == RideId::GhostHouse || helper() == RideId::FerrisWheel ? 5.0f : 4.6f);
+        limit((helper() == RideId::GhostHouse || helper() == RideId::FerrisWheel || helper() == RideId::InkCircle ? 5.0f : 4.6f) * patience);
         m_power = 0.0f;
         m_lastKey = 0;
         m_wound = 0.0f;
@@ -1338,11 +1488,11 @@ void Dragon::enter(Stage& stage)
         case RideId::InkCircle: setRings({kLeftFin, kThroat, kRightFin, kCrown}, true, true, rng); break;
         default: setRings({kLeftEye, kThroat, kRightEye}, true, true, rng); break;
         }
-        limit(helper() == RideId::FerrisWheel ? 3.0f : 1.5f + 0.75f * static_cast<float>(m_rings.size()));
+        limit((helper() == RideId::FerrisWheel ? 3.0f : 1.3f + 0.7f * static_cast<float>(m_rings.size())) * patience);
         break;
     }
     case Act::Stroke:
-        limit(5.5f);
+        limit(5.0f * patience);
         m_path.clear();
         m_stroke = 0.0f;
         break;
@@ -1372,7 +1522,7 @@ bool Dragon::run(Stage& stage, const Input& input)
         }
         if (ringsLeft() > 0 && m_left > 0.0f)
             return false;
-        grade(static_cast<float>(3 - ringsLeft()) / 3.0f * (0.6f + 0.4f * std::min(m_left / 5.0f, 1.0f)));
+        grade(static_cast<float>(3 - ringsLeft()) / 3.0f * (0.35f + 0.65f * quick()));
         return true;
     }
     case Act::Roar: {
@@ -1383,7 +1533,7 @@ bool Dragon::run(Stage& stage, const Input& input)
         camera({-21.0f, 13.0f, 62.0f}, {0.0f, 20.0f, 0.0f}, 0.92f, 5.0f);
         if (!m_flag && m_t > 0.45f) {
             m_flag = true;
-            fx.splash(at(kBottle), 5.0f);
+            fx.splash(at(kHome + vec3(0.0f, 0.0f, 12.0f)), 5.0f);
             fx.soundAt(Sound::BossRoar, onHead(kThroat), 1.0f);
             fx.word("ROAR!", onHead({0.0f, 38.0f, 5.0f}), hud::kRed, 1.4f);
             fx.shake(0.9f);
@@ -1391,7 +1541,7 @@ bool Dragon::run(Stage& stage, const Input& input)
                 const float a = kTwoPi * static_cast<float>(i) / 12.0f;
                 fx.splash(at(kHome + vec3(15.0f * std::sin(a), 0.0f, 15.0f * std::cos(a))), 2.8f);
             }
-            fx.bigWave(at({0.0f, 0.0f, 6.0f}), along({0.0f, 0.0f, 1.0f}), 9.0f, 17.0f); // is gone before it hides the first warning
+            fx.bigWave(at({0.0f, 0.0f, 6.0f}), along({0.0f, 0.0f, 1.0f}), 7.0f, 10.0f); // is gone before it hides the first warning
         }
         if (m_flag && m_t < 1.5f)
             fx.speedLines(0.6f);
@@ -1404,11 +1554,11 @@ bool Dragon::run(Stage& stage, const Input& input)
     case Act::Rockets: return runRockets(stage, input);
     case Act::Bite: return runBite(stage, input);
     case Act::Dive:
-        m_goal = kHome - vec3(0.0f, m_t > 0.5f ? 46.0f : 0.0f, 0.0f);
+        m_goal = kHome + vec3(0.0f, m_t > 0.5f ? -46.0f : 0.0f, 10.0f);
         m_follow = 2.6f;
-        m_mood = kDazed;
-        m_rolling = true;
-        m_turnGoal.x = -0.5f;
+        m_mood = m_beaten ? kDazed : kThreat;
+        m_rolling = m_beaten;
+        m_turnGoal.x = m_beaten ? -0.2f : 0.3f;
         camera({10.0f, 16.0f, 66.0f}, {0.0f, 14.0f, 0.0f}, 0.85f, 3.0f);
         if (m_t > 0.8f && m_t < 1.7f && every(0.1f)) {
             const float a = kTwoPi * scatter(m_clock);
@@ -1450,8 +1600,8 @@ bool Dragon::run(Stage& stage, const Input& input)
         m_mood = kRoar;
         m_mood.jaw += 0.06f * std::sin(43.0f * m_clock);
         m_turnGoal = {-0.22f, 0.0f, 0.0f};
-        for (Arm& arm : m_arms)
-            arm.mode = ArmMode::Flail;
+        for (size_t i = 0; i < m_arms.size(); ++i)
+            m_arms[i].mode = i < 2 ? ArmMode::Flail : ArmMode::Down;
         camera({0.0f, 14.0f, 74.0f}, {0.0f, 20.0f, 0.0f}, 0.9f, 4.0f);
         fx.speedLines(0.4f);
         if (!m_flag && m_t > 0.3f) {
@@ -1484,7 +1634,7 @@ bool Dragon::run(Stage& stage, const Input& input)
         fx.flash(vec3(1.0f, 0.95f, 0.8f), 0.4f);
         return true;
     }
-    case Act::Crack: return runCrack(stage);
+    case Act::Escape: return runEscape(stage);
     }
     return true;
 }
@@ -1495,13 +1645,13 @@ bool Dragon::runSlam(Stage& stage)
 {
     Fx& fx = stage.fx;
     const int kind = m_script[m_at].kind;
-    const bool stays = kind == 5;
-    const float warn = m_round == 2 ? 1.0f : kind == 2 ? 1.15f : 1.05f;
+    const bool stays = kind == 5, both = kind == 2;
     m_goal = kHome;
-    m_mood = m_t < warn ? kThreat : kGrim;
-    m_turnGoal = {m_t < warn ? -0.12f : 0.14f, 0.0f, 0.0f};
+    m_mood = m_t < m_warn ? kThreat : kGrim;
+    m_turnGoal = {m_t < m_warn ? -0.12f : 0.14f, 0.0f, 0.0f};
+    const bool falls = m_t >= m_warn, lies = m_event == 2;
     int used = 0;
-    const bool both = kind == 2;
+    bool down = true;
     for (int lane = 0; lane < 3; ++lane) {
         if (!(m_lanes & (1 << lane)))
             continue;
@@ -1511,25 +1661,44 @@ bool Dragon::runSlam(Stage& stage)
         ++used;
         Arm& arm = m_arms[which];
         arm.target = {x, 0.6f, kBoatZ};
-        if (m_t < warn) {
+        if (!falls) {
             arm.mode = ArmMode::Raise;
             arm.height = 1.0f;
-        } else if (m_t < warn + kBlow + 0.4f || stays) {
-            arm.mode = ArmMode::Strike;
-            const float fall = std::min((m_t - warn) / kBlow, 1.0f);
-            arm.height = 1.0f - fall * fall;
+        } else if (!lies || m_t < m_mark + 0.35f || stays) {
+            if (arm.mode != ArmMode::Idle) { // idle: it has hit and jerks back
+                arm.mode = ArmMode::Strike;
+                const float fall = std::min((m_t - m_warn) / kBlow, 1.0f);
+                arm.height = 1.0f - fall * fall;
+            }
         } else {
+            arm.wet = 0.7f;
             arm.mode = ArmMode::Idle;
         }
+        // It counts where it really comes down, and only while it falls.
+        vec3 where;
+        if (falls && !m_struck && (!lies || m_t < m_mark + 0.05f) && armHits(arm, where)) {
+            hurt(stage, "SMACK!", where);
+            int free = 0;
+            while (m_lanes & (1 << free))
+                ++free;
+            if (std::abs(free - 1 - m_lane) > 1) // to the nearest one
+                free = m_lanes & 2 ? free : 1;
+            m_lane = free - 1; // it is flung out of the way
+            if (!stays) {
+                arm.wet = 0.7f;
+                arm.mode = ArmMode::Idle;
+            }
+        }
+        down = down && (arm.body.point(0.86f).y < 1.6f + 0.8f || arm.mode == ArmMode::Idle);
     }
-    if (m_event == 0 && m_t > warn - 0.05f) {
+    if (m_event == 0 && m_t > m_warn - 0.05f) {
         m_event = 1;
         fx.soundAt(Sound::FanShot, boat(), 0.5f);
     }
-    if (m_event == 1 && m_t >= warn + kBlow) {
+    if (m_event == 1 && falls && (down || m_t > m_warn + kBlow + 0.3f)) {
         m_event = 2;
+        m_mark = m_t;
         m_arm = 1 - m_arm;
-        bool hit = false;
         for (int lane = 0; lane < 3; ++lane) {
             if (!(m_lanes & (1 << lane)))
                 continue;
@@ -1537,27 +1706,24 @@ bool Dragon::runSlam(Stage& stage)
             for (const float z : {kBoatZ - 9.0f, kBoatZ - 2.0f, kBoatZ + 4.0f})
                 fx.splash(at({x, 0.0f, z}), 2.6f);
             fx.ripple(at({x, 0.0f, kBoatZ}), 9.0f, -6.0f);
-            hit = hit || std::abs(m_boatX - x) < 0.5f * kLane;
         }
         fx.shake(0.45f);
         fx.hitStop(0.05f);
         fx.soundAt(Sound::Splash, boat(), 1.3f);
-        if (hit) {
-            hurt(stage, "SMACK!");
-            grade(0.0f);
-        } else {
-            fx.score(80, boat(8.0f));
-            grade(1.0f);
-        }
     }
-    return m_t > warn + kBlow + (stays ? 0.35f : 0.5f);
+    if (m_event < 2 || m_t < m_mark + (stays ? 0.35f : 0.45f))
+        return false;
+    if (!m_struck)
+        fx.score(80, boat(8.0f));
+    grade(m_struck ? 0.0f : 1.0f);
+    return true;
 }
 
 float Dragon::sweepLeft() const
 {
     const float side = m_count % 2 ? -1.0f : 1.0f;
-    const float cross = m_mark + kSweepWarn + kSweepTime * (kSweepReach - side * m_boatX) / (2.0f * kSweepReach);
-    return cross - kJumpLead - m_w;
+    const float cross = m_mark + m_warn + m_sweep * (kSweepReach - side * m_boatX) / (2.0f * kSweepReach) + kArmLag;
+    return cross - kJumpLead * m_jumpTime - m_w;
 }
 
 // An arm mows across all three lanes: only a jump helps. The second one comes from the other side.
@@ -1577,41 +1743,59 @@ bool Dragon::runSweep(Stage& stage, const Input& input)
         fx.splash(boat(), 1.8f);
         fx.soundAt(Sound::FanShot, boat(), 0.5f);
     }
-    const float side = m_count % 2 ? -1.0f : 1.0f, t = m_w - m_mark - kSweepWarn;
+    const float side = m_count % 2 ? -1.0f : 1.0f, t = m_w - m_mark - m_warn;
     m_turnGoal = {0.05f, (t < 0.0f ? 0.35f : -0.35f) * side, 0.12f * side};
     Arm& arm = m_arms[m_count % 2 ? 1 : 0];
-    arm.mode = ArmMode::Sweep;
-    arm.height = t < 0.0f ? 0.22f + 0.1f * std::sin(5.0f * m_w) : 0.0f;
-    arm.target = {side * kSweepReach * (1.0f - 2.0f * glm::clamp(t / kSweepTime, 0.0f, 1.0f)), 3.0f, kBoatZ};
+    const float way = glm::clamp(t / m_sweep, 0.0f, 1.0f);
+    if (m_event != 2) {
+        arm.mode = ArmMode::Sweep;
+        arm.height = t < 0.0f ? 0.22f + 0.1f * std::sin(5.0f * m_w) : 0.0f;
+        arm.target = {side * (kSweepReach * (1.0f - 2.0f * way) + (t < 0.0f ? 5.0f * ease((m_w - m_mark) / m_warn) : 5.0f * (1.0f - way))), 3.0f, kBoatZ};
+    }
     if (t < 0.0f) {
         if (every(0.09f))
             fx.foam(at(vec3(arm.target.x, 0.2f, kBoatZ)), 1.6f);
         return false;
     }
-    if (every(0.035f)) {
-        const vec3 p = at({arm.target.x, 0.0f, kBoatZ});
-        fx.splash(p, 1.7f);
-        fx.puff(p, along({-6.0f * side, 5.0f, 0.0f}), 1.0f);
+    if (m_event != 2 && every(0.035f)) {
+        const vec3 hand = arm.body.point(0.86f);
+        fx.splash({hand.x, 0.0f, hand.z}, 1.7f);
+        fx.puff({hand.x, 0.0f, hand.z}, along({-6.0f * side, 5.0f, 0.0f}), 1.0f);
     }
     fx.speedLines(0.3f);
-    if (m_event == 0 && side * (arm.target.x - m_boatX) < 0.0f) {
-        m_event = 1;
-        const bool over = m_jump > 0.08f && m_jump < 0.94f;
-        const float worth = m_script[m_at].worth;
+    const float worth = m_script[m_at].worth;
+    const auto count = [&](float share) {
         m_script[m_at].worth = worth / static_cast<float>(passes);
-        grade(over ? 1.0f : 0.0f);
+        grade(share);
         m_script[m_at].worth = worth;
-        if (over) {
-            slow(stage, 0.3f); // a look at it from the air
-            fx.score(100, boat(8.0f));
-            fx.word("HOP!", boat(10.0f), hud::kGold, 0.8f);
-            fx.shake(0.15f);
-        } else {
-            hurt(stage, "SMACK!");
-        }
+    };
+    vec3 where;
+    if (m_event < 2 && armHits(arm, where)) { // whatever the ring has said
+        const bool first = m_event == 0;
+        m_event = 2;
+        m_miss = m_w;
+        hurt(stage, "SMACK!", where);
+        if (first)
+            count(0.0f);
+        arm.mode = ArmMode::Idle; // it recoils, and the boat flies up
+        m_jump = std::max(std::min(m_jump, 1.0f - m_jump), 0.02f); // from the height at which it was hit
+        m_kick += vec3(2.0f * side, 0.0f, -2.0f);
     }
-    if (t < kSweepTime)
+    const vec3 hand(glm::inverse(m_frame) * vec4(arm.body.point(0.86f), 1.0f));
+    if (m_event == 0 && side * (hand.x - m_boatX) < 0.0f && m_jump > 0.0f) { // below the boat
+        m_event = 1;
+        slow(stage, 0.3f); // a look at it from the air
+        fx.word("HOP!", boat(9.0f) + along({13.0f, 0.0f, 0.0f}), hud::kGold, 0.8f);
+        fx.shake(0.15f);
+        fx.score(100, boat(8.0f));
+        count(1.0f);
+    }
+    if (t < m_sweep + 0.12f || (m_event == 2 && m_w < m_miss + 0.6f))
         return false;
+    if (m_event == 0) // it has not been there at all
+        count(1.0f);
+    if (m_event != 2)
+        arm.wet = 0.9f;
     arm.mode = ArmMode::Idle;
     ++m_count;
     m_mark = m_w;
@@ -1645,7 +1829,7 @@ bool Dragon::runStuck(Stage& stage, const Input& input)
         if (ringsLeft() == 0) {
             m_flag = true;
             m_mark = m_t;
-            grade(0.6f + 0.4f * std::min(m_left / 1.6f, 1.0f));
+            grade(0.35f + 0.65f * quick());
         } else if (m_left <= 0.0f) {
             m_flag = true;
             m_mark = m_t;
@@ -1681,7 +1865,13 @@ vec3 Dragon::ballPlace(const Ball& ball) const
         const vec3 to = onHead(kNose);
         return glm::mix(ball.from, to, t) + vec3(0.0f, 16.0f * t * (1.0f - t), 0.0f);
     }
-    return glm::mix(onHead(kThroat), boat(4.5f), t) + vec3(0.0f, (ball.big ? 52.0f : 30.0f) * t * (1.0f - t), 0.0f);
+    if (act() != Act::Balls) // spat straight at the boat
+        return glm::mix(onHead(kThroat), boat(4.0f), t) + vec3(0.0f, 20.0f * t * (1.0f - t), 0.0f);
+    // To the place before the pen; whoever lets it pass has it in the boat a moment later.
+    const vec3 to = batSpot(ball.big);
+    if (t > 1.0f)
+        return to + kBallWay * (ball.age - ball.flight) / m_late * glm::normalize(boat(1.8f) + along({2.6f, 0.0f, 0.4f}) - to);
+    return glm::mix(onHead(kThroat), to, t) + vec3(0.0f, (ball.big ? 46.0f : 26.0f) * t * (1.0f - t), 0.0f);
 }
 
 bool Dragon::runBalls(Stage& stage, const Input& input)
@@ -1693,7 +1883,7 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
     const bool swings = input.action && m_swingRest <= 0.0f;
     if (swings) {
         m_swing = 1.0f;
-        m_swingRest = 0.28f;
+        m_swingRest = 0.3f;
         fx.soundAt(Sound::FanShot, boat(), 0.35f);
     }
     bool batted = false;
@@ -1728,10 +1918,20 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
         }
         if (ball.big && left < 0.55f && left > -0.05f)
             slow(stage, 0.4f); // the great one waits for a great blow
-        const float window = ball.big ? 0.8f * kBatWindow : kBatWindow;
-        if (swings && !batted && std::abs(left) < window) {
+        const float worth = m_script[m_at].worth;
+        const auto count = [&](float how) {
+            m_script[m_at].worth = worth * share;
+            grade(how);
+            m_script[m_at].worth = worth;
+        };
+        const float window = ball.big ? 0.8f * m_batWindow : m_batWindow;
+        if (swings && !batted && ball.bat <= 0.0f && left < window) {
             batted = true;
-            const bool perfect = std::abs(left) < 0.1f;
+            ball.bat = std::abs(left) < m_perfect ? 1.0f : 0.6f;
+        }
+        const bool hits = fromBoat(p) < (ball.big ? 1.9f : 0.9f);
+        if (ball.bat > 0.0f && (left < 0.07f || hits)) { // the pen meets it
+            const bool perfect = ball.bat == 1.0f;
             ball.from = p;
             ball.back = true;
             ball.age = 0.0f;
@@ -1743,17 +1943,12 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
             fx.score(perfect ? 120 : 70, p);
             if (perfect)
                 fx.word("PERFECT!", p + vec3(0.0f, 5.0f, 0.0f), hud::kGold, 0.6f);
-            const float worth = m_script[m_at].worth;
-            m_script[m_at].worth = worth * share;
-            grade(perfect ? 1.0f : 0.75f);
-            m_script[m_at].worth = worth;
-        } else if (left < -0.12f) {
+            count(ball.bat);
+        } else if (hits) {
             ball.gone = true;
-            hurt(stage, "SPLAT!");
-            const float worth = m_script[m_at].worth;
-            m_script[m_at].worth = worth * share;
-            grade(0.0f);
-            m_script[m_at].worth = worth;
+            m_shove += 2.0f;
+            hurt(stage, "SPLAT!", p);
+            count(0.0f);
         }
     }
     if (swings && !batted)
@@ -1770,18 +1965,25 @@ vec3 Dragon::sharkPlace(size_t i) const
     const float close = m_limit > 0.0f ? 1.0f - m_left / m_limit : 1.0f; // 1 = they are here
     const float count = static_cast<float>(m_sharks.size());
     const float a = m_sharks[i].angle + (count > 3.0f ? -1.5f : 1.1f) * m_t * (0.5f + 0.5f * close);
-    const float radius = glm::mix(13.5f, 8.5f, close * close);
-    const vec3 hover = vec3(1.45f * radius * std::cos(a) + 0.3f * m_boatX, 19.0f - 6.0f * close + 0.75f * radius * std::sin(a), glm::mix(14.0f, 26.0f, close));
-    const float side = i % 2 ? -1.0f : 1.0f;
-    const vec3 sea(side * (18.0f + 5.0f * static_cast<float>(i)), -6.0f, -4.0f);
-    return at(glm::mix(sea, hover, ease(launch)) + vec3(0.0f, 26.0f * launch * (1.0f - launch), 0.0f));
+    const float radius = glm::mix(13.5f, 11.0f, close * close);
+    const vec3 hover = vec3(1.45f * radius * std::cos(a) + 0.3f * m_boatX, 22.0f - 2.0f * close + 0.7f * radius * std::sin(a), glm::mix(18.5f, 21.0f, close));
+    const vec3 sea(1.35f * radius * std::cos(m_sharks[i].angle), -6.0f, 13.0f + 5.0f * std::sin(m_sharks[i].angle)); // each below its own place
+    vec3 p = glm::mix(sea, hover, ease(launch)) + vec3(0.0f, 26.0f * launch * (1.0f - launch), 0.0f);
+    if (m_sharks[i].dive > 0.0f) { // nobody has hit it: down on the boat
+        const float t = m_sharks[i].dive / 0.45f;
+        p = glm::mix(p, vec3(m_boatX, 4.0f, kBoatZ + m_boatDrag), t * t);
+    }
+    return at(p);
 }
 
 bool Dragon::runRockets(Stage& stage, const Input& input)
 {
     Fx& fx = stage.fx;
-    m_goal = kHome - vec3(0.0f, 4.0f, 5.0f);
+    m_goal = kHome - vec3(0.0f, 17.0f, 4.0f); // it ducks, and they dance above its nose
+    m_follow = 6.0f;
     m_mood = kThreat;
+    for (size_t i = 0; i < 2; ++i) // out of their way
+        m_arms[i].mode = ArmMode::Down;
     if (m_event == 0) {
         m_event = 1;
         fx.soundAt(Sound::Whistle, onHead(kFace), 0.4f);
@@ -1793,7 +1995,7 @@ bool Dragon::runRockets(Stage& stage, const Input& input)
     for (size_t i = 0; i < m_sharks.size(); ++i) {
         m_rings[i].now = sharkPlace(i);
         m_sharks[i].done = m_rings[i].done;
-        if (every(0.035f)) {
+        if (every(0.035f) && !m_sharks[i].gone) {
             if (m_sharks[i].done)
                 fx.puff(sharkPlace(i), along({0.0f, 5.0f, -4.0f}), 0.9f);
             else
@@ -1809,33 +2011,45 @@ bool Dragon::runRockets(Stage& stage, const Input& input)
         if (ringsLeft() == 0 || m_left <= 0.0f) {
             m_flag = true;
             m_mark = m_t;
-            m_event = 2;
             const float hit = 1.0f - static_cast<float>(ringsLeft()) / static_cast<float>(m_rings.size());
-            grade(hit * (0.7f + 0.3f * std::min(m_left / 1.6f, 1.0f)));
-            if (ringsLeft() > 0)
-                hurt(stage, "KABOOM!");
+            grade(hit * (ringsLeft() > 0 ? 0.6f : 0.35f + 0.65f * quick()));
         }
         return false;
     }
-    // One sets off the next.
-    const int due = static_cast<int>((m_t - m_mark) / 0.13f);
-    for (; m_event - 2 <= due && m_event - 2 < static_cast<int>(m_sharks.size()); ++m_event) {
-        const auto i = static_cast<size_t>(m_event - 2);
+    // One sets off the next; the others go for the boat.
+    float due = m_mark;
+    bool busy = false;
+    for (size_t i = 0; i < m_sharks.size(); ++i) {
+        Shark& shark = m_sharks[i];
+        due += 0.13f;
+        if (shark.gone)
+            continue;
         const vec3 p = sharkPlace(i);
-        boom(stage, p, 3.2f);
-        colors(stage, p, 2.4f, 7);
-        fx.shake(0.3f);
-        fx.hitStop(0.05f);
-        if (i + 1 == m_sharks.size() && ringsLeft() == 0) {
-            fx.word("KABOOM!", p + vec3(0.0f, 5.0f, 0.0f), hud::kOrange, 1.4f);
-            fx.score(150, p);
+        const bool last = ringsLeft() == 0 && i + 1 == m_sharks.size();
+        if (shark.done ? m_t > due : fromBoat(p) < 1.6f) {
+            shark.gone = true;
+            boom(stage, p, 3.2f);
+            fx.shake(0.3f);
+            if (shark.done) {
+                colors(stage, p, 2.4f, 7);
+                fx.hitStop(0.05f);
+            } else if (!m_struck) {
+                m_shove += 3.0f;
+                hurt(stage, "KABOOM!", p);
+            }
+            if (last) {
+                fx.word("KABOOM!", p + vec3(0.0f, 5.0f, 0.0f), hud::kOrange, 1.4f);
+                fx.score(150, p);
+            }
+            continue;
         }
+        busy = true;
+        if (!shark.done && m_t > due)
+            shark.dive = std::max(shark.dive, 0.0f) + m_dt;
     }
-    if (m_event - 2 >= static_cast<int>(m_sharks.size()) && m_t > m_mark + 0.13f * static_cast<float>(m_sharks.size())) {
-        m_rings.clear();
-        m_sharks.clear();
-    }
-    return m_t > m_mark + 1.1f;
+    if (busy)
+        m_miss = m_t;
+    return m_t > m_miss + 0.7f;
 }
 
 bool Dragon::runBite(Stage& stage, const Input& input)
@@ -1843,7 +2057,7 @@ bool Dragon::runBite(Stage& stage, const Input& input)
     Fx& fx = stage.fx;
     if (!m_flag) {
         const bool rears = m_t < 0.55f;
-        m_goal = rears ? kHome + vec3(0.0f, 3.0f, -5.0f) : kHome + vec3(0.0f, -3.0f, 15.0f * (1.0f - m_left / m_limit));
+        m_goal = rears ? kHome + vec3(0.0f, 3.0f, -5.0f) : vec3(m_boatX, -3.0f, kHome.z + 11.0f * (1.0f - m_left / m_limit));
         m_follow = rears ? 4.0f : 8.0f;
         m_mood = kRoar;
         m_mood.jaw = rears ? 0.3f : 0.85f;
@@ -1862,23 +2076,26 @@ bool Dragon::runBite(Stage& stage, const Input& input)
         if (ringsLeft() == 0 || m_left <= 0.0f) {
             m_flag = true;
             m_mark = m_t;
-            const bool won = ringsLeft() == 0;
-            grade((1.0f - static_cast<float>(ringsLeft()) / 5.0f) * (0.7f + 0.3f * std::min(m_left / 1.3f, 1.0f)));
+            const bool won = m_beaten = ringsLeft() == 0;
+            grade((1.0f - static_cast<float>(ringsLeft()) / 5.0f) * (won ? 0.35f + 0.65f * quick() : 0.6f));
             if (won) {
                 fx.impact(0.14f);
-                struck(stage, onHead(kNose), {0.0f, 5.0f, -14.0f}, 1.0f);
+                struck(stage, onHead(kNose), {0.0f, 5.0f, -8.0f}, 1.0f);
                 colors(stage, onHead(kFace), 5.0f, 24);
                 fx.word("POW!", at({m_boatX > 0.0f ? -23.0f : 23.0f, 33.0f, 0.0f}), hud::kGold, 1.9f);
                 fx.score(300, onHead(kFace));
                 fx.explosion(onHead(kFace), 5.0f);
             } else {
-                hurt(stage, "CHOMP!");
-                m_mood.jaw = 0.0f;
+                m_event = 2;
             }
         }
         return false;
     }
-    m_goal = kHome;
+    if (m_event == 2) { // the snap itself
+        camera({0.5f * m_boatX - 14.0f, 17.0f, 74.0f}, {0.5f * m_boatX, 12.0f, 10.0f}, 0.85f, 5.0f);
+        return lunge(stage, "CHOMP!");
+    }
+    m_goal = kHome + vec3(0.0f, 0.0f, 9.0f);
     m_mood = kDazed;
     m_rolling = true;
     m_turnGoal = {-0.45f, 0.0f, 0.25f};
@@ -1899,7 +2116,6 @@ bool Dragon::runSearch(Stage& stage, const Input& input)
     m_darkGoal = 0.95f;
     m_page = 0.0f;
     m_rolling = false;
-    m_freed = false;
     m_noose = 0.0f;
     m_boatDrag = glm::mix(m_boatDrag, 0.0f, std::min(4.0f * m_dt, 1.0f));
     for (Arm& arm : m_arms)
@@ -1913,14 +2129,24 @@ bool Dragon::runSearch(Stage& stage, const Input& input)
     if (std::fmod(m_t, 1.3f) > 1.02f)
         m_mood.upperLid = m_mood.lowerLid = -0.2f;
     m_turnGoal = {0.3f, 0.0f, 0.0f}; // its nose is under water: that would give it away
-    if (m_t < 0.25f)
+    if (m_freed || m_t < 0.45f) { // first it gets dark
+        if (m_freed) {
+            m_darkGoal = 0.3f;
+            m_lit = std::min(m_lit + 5.0f * m_pdt, 1.0f);
+            for (Decoy& decoy : m_decoys)
+                decoy.sunk += m_pdt;
+            camera({0.0f, 21.0f, 82.0f}, {0.0f, 13.0f, 6.0f}, 0.9f, 4.0f);
+            return lunge(stage, "GOTCHA!");
+        }
+        m_left = m_limit;
         return false;
+    }
     vec3 place = m_places[static_cast<size_t>(m_place)];
     if (kind == 1) { // all of them swim
-        const float sway = 5.0f * std::sin(0.9f * m_t);
+        const float sway = 6.0f * std::sin(0.9f * (m_t - 0.45f));
         place.x += sway;
         for (size_t i = 0; i < m_decoys.size(); ++i)
-            m_decoys[i].place.x = m_places[i + 1].x - (i % 2 ? sway : -sway);
+            m_decoys[i].place.x = m_places[i + 1].x + sway;
     }
     m_goal = place + vec3(0.0f, kHiding, 0.0f);
     m_follow = 4.0f;
@@ -1951,7 +2177,7 @@ bool Dragon::runSearch(Stage& stage, const Input& input)
         fx.foam(at(place + vec3(4.0f * std::sin(9.0f * m_clock), 0.2f, 14.0f)), 1.2f);
 
     if (m_found > 0.55f) {
-        grade(glm::clamp(0.55f + 0.45f * m_left / 4.6f - 0.2f * static_cast<float>(m_count), 0.1f, 1.0f));
+        grade(glm::clamp(0.35f + 0.65f * quick() - 0.2f * static_cast<float>(m_count), 0.1f, 1.0f));
         fx.score(120, face);
         fx.hitStop(0.08f);
         fx.shake(0.3f);
@@ -1965,9 +2191,7 @@ bool Dragon::runSearch(Stage& stage, const Input& input)
     if (m_left <= 0.0f) {
         grade(0.0f);
         m_freed = true;
-        fx.soundAt(Sound::BossRoar, face, 1.0f);
-        hurt(stage, "GOTCHA!");
-        return true;
+        return false;
     }
     return false;
 }
@@ -1980,7 +2204,7 @@ bool Dragon::runLoop(Stage& stage, const Input& input)
         return true;
     }
     for (Decoy& decoy : m_decoys)
-        decoy.gone = true;
+        decoy.sunk += 1.6f * m_pdt;
     m_darkGoal = 0.35f;
     m_mood = kRoar;
     const vec3 place = m_places[static_cast<size_t>(m_place)];
@@ -2013,7 +2237,7 @@ bool Dragon::runLoop(Stage& stage, const Input& input)
             m_flag = true;
             m_mark = m_t;
             m_noose = 0.01f;
-            grade(0.6f + 0.4f * std::min(m_left / 2.4f, 1.0f));
+            grade(0.35f + 0.65f * quick());
             fx.hitStop(0.07f);
             fx.score(120, center);
             fx.soundAt(Sound::PowerUp, center, 0.8f);
@@ -2046,7 +2270,20 @@ bool Dragon::runTug(Stage& stage, const Input&)
     const int kind = m_script[m_at].kind;
     if (m_freed) {
         grade(0.0f);
-        return m_t > 0.6f;
+        m_goal.y = -44.0f;
+        m_follow = 4.0f;
+        return m_t > 0.7f;
+    }
+    if (m_event == 3) { // pulled under its snout
+        if (!lunge(stage, "IT PULLS YOU IN!"))
+            return false;
+        m_event = 4;
+        m_mark = m_t;
+    }
+    if (m_event == 4) {
+        m_goal.y = -44.0f;
+        m_follow = 4.0f;
+        return kind == 2 || m_t > m_mark + 0.7f;
     }
     m_darkGoal = 0.0f;
     m_noose = 1.0f;
@@ -2059,7 +2296,7 @@ bool Dragon::runTug(Stage& stage, const Input&)
     for (const Beat& beat : m_beats)
         good += beat.result > 0 ? 1 : 0;
     m_goal = {0.0f, 0.0f, -6.0f + 1.8f * static_cast<float>(good)};
-    m_turnGoal = {0.2f + 0.05f * std::sin(5.0f * m_t), 0.3f * std::sin(1.9f * m_t), 0.22f * std::sin(2.6f * m_t)};
+    m_turnGoal = {(kind == 2 ? 0.06f : 0.2f) + 0.05f * std::sin(5.0f * m_t), 0.3f * std::sin(1.9f * m_t), 0.22f * std::sin(2.6f * m_t)};
 
     if (m_key != 0) {
         Beat* nearest = nullptr;
@@ -2068,10 +2305,10 @@ bool Dragon::runTug(Stage& stage, const Input&)
                 nearest = &beat;
         if (nearest) {
             const float away = std::abs(nearest->time - m_t);
-            nearest->result = away < kBeatWindow && nearest->key == m_key ? 1 : -1;
+            nearest->result = away < m_beatWindow && nearest->key == m_key ? 1 : -1;
             if (nearest->result > 0) {
                 m_kick += vec3(0.0f, -1.5f, 6.0f);
-                m_boatDrag += 1.2f;
+                m_shove += 1.2f;
                 m_flash = 0.7f;
                 fx.shake(0.22f);
                 fx.hitStop(0.04f);
@@ -2085,12 +2322,12 @@ bool Dragon::runTug(Stage& stage, const Input&)
     }
     bool all = true;
     for (Beat& beat : m_beats) {
-        if (beat.result == 0 && m_t > beat.time + kBeatWindow)
+        if (beat.result == 0 && m_t > beat.time + m_beatWindow)
             beat.result = -1;
         if (beat.result == -1) { // it pulls instead
             beat.result = -2;
             m_kick += vec3(0.0f, 1.0f, -5.0f);
-            m_boatDrag -= 3.0f;
+            m_shove -= 3.0f;
             fx.miss();
             fx.soundAt(Sound::Splash, boat(), 0.6f);
         }
@@ -2106,7 +2343,8 @@ bool Dragon::runTug(Stage& stage, const Input&)
         grade(share);
         if (share >= 0.5f) {
             m_event = 1;
-            m_kick += vec3(0.0f, 2.0f, 12.0f);
+            m_kick += vec3(0.0f, 1.0f, 3.0f);
+            m_shove += 5.0f;
             struck(stage, onHead(kFace), {0.0f, 0.0f, 0.0f}, 0.8f);
             colors(stage, onHead(kThroat), 5.0f, 22); // it spits out what it has drunk
             fx.word("HEAVE!", at({side * -14.0f, 35.0f, -4.0f}), hud::kOrange, 1.3f);
@@ -2116,14 +2354,14 @@ bool Dragon::runTug(Stage& stage, const Input&)
         } else if (good > 0) {
             slip(stage, "TORN!");
         } else {
-            hurt(stage, "IT PULLS YOU IN!");
+            m_event = 3;
         }
     }
     if (m_event == 1 && m_t < m_mark + 0.45f)
         slow(stage, 0.35f);
     if (m_t > m_mark + 0.35f && kind < 2) {
         m_noose = 0.0f;
-        m_goal.y = -40.0f;
+        m_goal = {0.0f, -40.0f, -14.0f};
         m_mood = kHurtFace;
     }
     return m_t > m_mark + (kind < 2 ? 0.95f : 0.6f);
@@ -2137,13 +2375,13 @@ bool Dragon::runLight(Stage& stage)
         m_noose = 0.0f;
         for (int i = 0; i < 12; ++i) {
             const float b = kTwoPi * static_cast<float>(i) / 12.0f;
-            fx.shatter(onHead({10.5f * std::sin(b), 10.0f, 10.5f * std::cos(b) - 3.0f}), 0.8f, 5, srgb(0xF7B733), 1.0f);
+            fx.shatter(onHead({9.5f * std::sin(b), 10.0f, 12.3f * std::cos(b) - 8.5f}), 0.8f, 5, srgb(0xF7B733), 1.0f);
         }
     }
     m_mood = kDazed;
     m_mood.jaw = 0.9f;
     m_rolling = true;
-    m_goal = kHome + vec3(0.0f, 5.0f, 2.0f);
+    m_goal = kHome + vec3(0.0f, 5.0f, 6.0f);
     m_turnGoal = {-0.5f, 0.0f, 0.0f};
     const float a = 0.45f + 0.2f * m_t;
     camera({62.0f * std::sin(a), 9.0f, 62.0f * std::cos(a)}, {0.0f, 22.0f, 0.0f}, 0.95f, 4.0f);
@@ -2198,6 +2436,13 @@ bool Dragon::runCall(Stage& stage, const Input& input)
     m_turnGoal = {-0.08f, 0.0f, 0.0f};
     for (Arm& arm : m_arms)
         arm.mode = ArmMode::Idle;
+    // The arms make room for what comes from their side.
+    if (helper() == RideId::PirateShip)
+        m_arms[1].mode = m_arms[3].mode = ArmMode::Down;
+    if (helper() == RideId::FerrisWheel)
+        m_arms[0].mode = m_arms[2].mode = ArmMode::Down;
+    if (m_flag)
+        return spit(stage, "TOO LATE!");
     if (m_event == 0) {
         m_event = 1;
         m_tries = 0;
@@ -2256,8 +2501,8 @@ bool Dragon::runCall(Stage& stage, const Input& input)
         done = m_power >= 1.0f;
         break;
     case RideId::InkCircle:
-        if (input.held && off(input.aim, circlePlace(m_power)) < 75.0f) {
-            m_power += m_pdt / 1.7f;
+        if (input.held && off(input.aim, circlePlace(m_power)) < 90.0f) {
+            m_power += m_pdt / m_circleTime;
             if (every(0.03f))
                 fx.shatter(circlePlace(m_power), 0.8f, 2, 1.4f * kInks[4], 0.8f);
         }
@@ -2266,7 +2511,7 @@ bool Dragon::runCall(Stage& stage, const Input& input)
     default: { // the train builds up steam
         const bool held = input.actionHeld || input.action;
         if (held) {
-            m_power += m_pdt / 1.25f;
+            m_power += m_pdt / m_steam;
             if (every(0.05f))
                 fx.puff(boat(6.0f), vec3(0.0f, 9.0f, 0.0f), 0.8f + m_power);
             if (m_power > 1.12f) {
@@ -2284,7 +2529,7 @@ bool Dragon::runCall(Stage& stage, const Input& input)
     }
     }
     if (done) {
-        grade(0.6f + 0.4f * std::min(m_left / (0.45f * m_limit), 1.0f));
+        grade(0.35f + 0.65f * quick());
         fx.score(150, boat(10.0f));
         fx.hitStop(0.06f);
         fx.sound(Sound::PowerUp, 0.8f);
@@ -2295,19 +2540,20 @@ bool Dragon::runCall(Stage& stage, const Input& input)
         return false;
     grade(0.0f);
     m_tries = -1;
-    hurt(stage, "TOO LATE!");
-    return true;
+    m_flag = true;
+    return false;
 }
 
 vec3 Dragon::helperRocket(size_t i, float t) const
 {
     const float f = static_cast<float>(i) - 1.0f;
-    const vec3 stand = at({17.0f * f + 0.3f * m_boatX, 11.0f + 2.5f * std::abs(f) + 1.4f * std::sin(3.0f * m_clock + 2.0f * f), 26.0f - 3.0f * std::abs(f)});
+    // The middle one stands beside the neck of the swan.
+    const vec3 stand = at({19.0f * f + (i == 1 ? 9.0f : 0.0f) + 0.3f * m_boatX, 11.0f + 2.5f * std::abs(f) + 1.4f * std::sin(3.0f * m_clock + 2.0f * f), 24.0f - 1.0f * std::abs(f)});
     if (t <= 0.0f)
         return stand;
     const vec3 to = onHead(f < 0.0f ? kLeftEye : f > 0.0f ? kRightEye : kNose);
-    const float a = 9.0f * t + 2.1f * static_cast<float>(i), wide = 9.0f * std::sin(kPi * std::min(t, 1.0f));
-    return glm::mix(stand, to, t * t) + along({wide * std::cos(a), wide * std::sin(a) + 14.0f * t * (1.0f - t), 0.0f});
+    const float a = 9.0f * t + 2.1f * static_cast<float>(i), wide = 4.0f * std::sin(kPi * std::min(t, 1.0f));
+    return glm::mix(stand, to, t * t) + along({wide * std::cos(a) + 34.0f * f * t * (1.0f - t), wide * std::sin(a) + 26.0f * t * (1.0f - t), 0.0f});
 }
 
 // In the call it swings beside the dragon, higher and higher; then it comes down on it.
@@ -2329,14 +2575,14 @@ glm::mat4 Dragon::rideWheel() const
     if (act() == Act::Call)
         return m_frame * moved(kWheelStand) * turnedY(-0.25f);
     const float x = 52.0f - 44.0f * m_w;
-    const float over = std::exp(-0.004f * x * x);
-    return m_frame * moved({x, kWheelRadius + 27.0f * over, 2.0f}) * turnedY(-0.15f);
+    const float over = std::exp(-0.0022f * x * x);
+    return m_frame * moved({x, kWheelRadius + 33.0f * over, 2.0f}) * turnedY(-0.15f);
 }
 
 glm::mat4 Dragon::trainCar(int car) const
 {
-    // Out of the sea, through the mouth, and down behind the dragon.
-    const std::array<vec3, 8> kWay{{{-16.0f, -26.0f, 76.0f}, {-10.0f, -8.0f, 58.0f}, {-4.0f, 17.0f, 38.0f}, {0.0f, 18.5f, 12.0f}, {1.0f, 20.0f, -14.0f}, {5.0f, 22.0f, -36.0f}, {12.0f, 4.0f, -56.0f}, {20.0f, -26.0f, -70.0f}}};
+    // Out of the sea, against its snout, past its cheek and down behind it.
+    const std::array<vec3, 8> kWay{{{26.0f, -26.0f, 78.0f}, {20.0f, -8.0f, 62.0f}, {13.0f, 17.0f, 44.0f}, {7.0f, 24.0f, 24.0f}, {20.0f, 28.0f, 2.0f}, {30.0f, 23.0f, -22.0f}, {36.0f, 4.0f, -46.0f}, {40.0f, -26.0f, -62.0f}}};
     const float s = glm::clamp((m_w - 0.17f * static_cast<float>(car)) / 0.36f, 0.0f, 4.99f);
     const auto i = static_cast<size_t>(s);
     const auto place = [&](float t) {
@@ -2357,14 +2603,13 @@ glm::mat4 Dragon::ghostPlace(int i) const
     // Round and round; two of them hold its eyes shut in the end.
     const float t = m_w;
     const float a = 0.785f * f + 5.0f * t;
-    const float radius = 24.0f - 7.0f * ease(t / 1.2f);
-    const vec3 center = m_pos + m_kick;
-    vec3 p = center + vec3(radius * std::sin(a), 20.0f + 9.0f * std::sin(1.7f * a + f), 2.0f + radius * std::cos(a));
+    const vec3 center = m_pos + m_kick; // around its fins and its nose
+    vec3 p = center + vec3(26.0f * std::sin(a), 24.0f + 7.0f * std::sin(1.7f * a + f), 7.5f + 30.0f * std::cos(a));
     float turn = a + 0.5f * kPi, size = 1.25f;
     const float hold = i < 2 ? ease((t - 1.0f) / 0.35f) : 0.0f;
     if (hold > 0.0f) {
-        const vec3 eye(glm::inverse(m_frame) * vec4(onHead((i == 0 ? kLeftEye : kRightEye) + vec3(i == 0 ? -0.5f : 0.5f, 0.0f, 2.4f)), 1.0f));
-        p = glm::mix(p, eye, hold);
+        const vec3 eye(glm::inverse(m_frame) * vec4(onHead((i == 0 ? kLeftEye : kRightEye) + vec3(i == 0 ? -0.5f : 0.5f, 0.0f, 3.8f)), 1.0f));
+        p = glm::mix(p, eye, hold) + vec3(0.0f, 14.0f * hold * (1.0f - hold), 0.0f);
         turn = std::remainder(turn, kTwoPi) * (1.0f - hold);
         size = 1.25f + 0.35f * hold;
     }
@@ -2376,6 +2621,10 @@ bool Dragon::runShow(Stage& stage)
     if (m_tries < 0)
         return true;
     Fx& fx = stage.fx;
+    // Room for the helpers.
+    const bool all = helper() == RideId::PirateShip || helper() == RideId::GhostHouse || helper() == RideId::FerrisWheel || helper() == RideId::Coaster;
+    for (size_t i = 0; i < m_arms.size(); ++i)
+        m_arms[i].mode = all || (i < 2 && helper() == RideId::Rockets) ? ArmMode::Down : ArmMode::Idle;
     m_cutSteps = 1; // these cameras are cuts, and move by themselves
     m_follow = 5.0f;
     m_goal = kHome;
@@ -2386,7 +2635,7 @@ bool Dragon::runShow(Stage& stage)
         m_event = 1;
         fx.impact(0.09f);
         struck(stage, p, kick, 1.0f);
-        fx.word(word, helper() == RideId::FerrisWheel ? at({-27.0f, 34.0f, 6.0f}) : helper() == RideId::Rockets || helper() == RideId::Coaster ? at({24.0f, 33.0f, 14.0f}) : at({0.0f, 39.0f, 0.0f}), color,
+        fx.word(word, helper() == RideId::FerrisWheel ? at({-27.0f, 34.0f, 6.0f}) : helper() == RideId::Rockets ? at({24.0f, 33.0f, 14.0f}) : helper() == RideId::Coaster ? at({-6.0f, 45.0f, 0.0f}) : at({0.0f, 39.0f, 0.0f}), color,
                 1.4f);
         fx.score(150, p);
         colors(stage, p, 4.0f, 12);
@@ -2406,7 +2655,7 @@ bool Dragon::runShow(Stage& stage)
                 fx.firework(p, inkOf(static_cast<int>(i)));
                 struck(stage, p, {static_cast<float>(i) * -2.0f + 2.0f, 1.0f, -5.0f}, 0.45f);
                 if (i == 2) {
-                    blow("BANG!", hud::kOrange, p, {0.0f, 2.0f, -7.0f});
+                    blow("BANG!", hud::kOrange, p, {0.0f, 2.0f, -3.0f});
                     m_event = 3;
                 } else {
                     m_event = static_cast<int>(i) + 1;
@@ -2423,8 +2672,8 @@ bool Dragon::runShow(Stage& stage)
         length = 2.2f;
         camera({26.0f, 7.0f + 2.0f * m_w, 54.0f}, {-7.0f + 4.0f * m_w, 21.0f, 0.0f}, 0.98f);
         m_shot.roll = 0.08f;
-        if (m_event == 0 && m_w > hit - 0.06f)
-            blow("CRASH!", hud::kGold, onHead({-9.0f, 24.0f, 4.0f}), {17.0f, 1.0f, -2.0f});
+        if (m_event == 0 && m_w > hit - 0.02f)
+            blow("CRASH!", hud::kGold, onHead({-9.0f, 24.0f, 4.0f}), {11.0f, 1.0f, -1.0f});
         if (m_event)
             m_turnGoal = {0.0f, 0.5f, -0.65f};
         break;
@@ -2436,7 +2685,7 @@ bool Dragon::runShow(Stage& stage)
         if (m_event == 0 && m_w > hit)
             blow("BOO!", hud::kTeal, face, {0.0f, 2.0f, -5.0f});
         m_mood = m_event ? kDazed : kThreat;
-        m_turnGoal = {0.0f, 0.4f * std::sin(7.0f * m_w), 0.3f * std::sin(9.0f * m_w)};
+        m_turnGoal = {0.0f, 0.15f * std::sin(7.0f * m_w), 0.22f * std::sin(9.0f * m_w)};
         if (every(0.06f))
             fx.puff(mapped(ghostPlace(static_cast<int>(50.0f * m_w) % 8), vec3(0.0f)), vec3(0.0f, 2.0f, 0.0f), 0.8f);
         break;
@@ -2451,9 +2700,9 @@ bool Dragon::runShow(Stage& stage)
             fx.shake(0.07f);
         }
         if (m_event == 0 && m_w > hit - 0.05f)
-            blow("CRUNCH!", hud::kPink, onHead({0.0f, 33.0f, 0.0f}), {-2.0f, -17.0f, 0.0f});
+            blow("CRUNCH!", hud::kPink, onHead({0.0f, 33.0f, 0.0f}), {-2.0f, -11.0f, 0.0f});
         if (m_event)
-            m_goal.y -= 8.0f; // stays down for what comes next
+            m_goal.y -= 11.0f; // stays down for what comes next
         break;
     case RideId::InkCircle:
         hit = 1.0f;
@@ -2467,9 +2716,9 @@ bool Dragon::runShow(Stage& stage)
         }
         break;
     default: // the train
-        hit = 0.80f;
+        hit = 0.71f;
         length = 2.2f;
-        camera({-44.0f, 15.0f + 3.0f * m_w, 40.0f - 8.0f * m_w}, {0.0f, 18.0f, 14.0f - 12.0f * m_w}, 0.95f);
+        camera({48.0f, 15.0f + 3.0f * m_w, 48.0f - 6.0f * m_w}, {2.0f, 19.0f, 14.0f - 12.0f * m_w}, 0.95f);
         m_mood = kRoar;
         m_mood.jaw = 1.0f;
         if (m_event == 0) {
@@ -2477,12 +2726,15 @@ bool Dragon::runShow(Stage& stage)
                 fx.puff(mapped(trainCar(0), models::kFunnelTop), vec3(0.0f, 6.0f, 0.0f), 1.0f);
             if (m_w - m_dt <= 0.0f) {
                 fx.sound(Sound::Whistle, 1.0f);
-                fx.splash(at({-8.0f, 0.0f, 54.0f}), 5.0f);
+                fx.splash(at({18.0f, 0.0f, 58.0f}), 5.0f);
             }
             if (m_w > hit)
-                blow("CHOO CHOO!", hud::kGreen, onHead(kThroat), {0.0f, 3.0f, -5.0f});
-        } else if (every(0.05f) && m_w < 1.5f) {
-            boom(stage, onHead({6.0f * (scatter(m_clock) - 0.5f), 16.0f, -11.0f}), 2.0f);
+                blow("CHOO CHOO!", hud::kGreen, onHead(kNose), {-13.0f, 2.0f, -3.0f});
+        } else {
+            m_mood = kHurtFace;
+            m_turnGoal = {-0.1f, -0.45f, 0.45f}; // turned aside, while the cars rush past its cheek
+            if (every(0.06f) && m_w < 1.6f)
+                fx.sparks(mapped(trainCar(1), {-2.5f, 4.0f, 0.0f}), along({-0.6f, 0.6f, 0.4f}), 8);
         }
         break;
     }
@@ -2520,7 +2772,7 @@ bool Dragon::runWeak(Stage& stage, const Input& input)
         if (m_count < kStamps && m_left > 0.0f)
             return false;
         const float share = std::min(static_cast<float>(m_count) / static_cast<float>(kStamps), 1.0f);
-        grade(share * (0.8f + 0.2f * std::min(m_left / 1.0f, 1.0f)));
+        grade(share * (0.35f + 0.65f * quick()));
         m_flag = true;
         m_mark = m_t;
         if (share >= 1.0f) {
@@ -2535,7 +2787,7 @@ bool Dragon::runWeak(Stage& stage, const Input& input)
         if (ringsLeft() > 0 && m_left > 0.0f)
             return false;
         const float share = 1.0f - static_cast<float>(ringsLeft()) / static_cast<float>(m_rings.size());
-        grade(share * (0.7f + 0.3f * std::min(m_left / (0.35f * m_limit), 1.0f)));
+        grade(share * (0.35f + 0.65f * quick()));
         m_flag = true;
         m_mark = m_t;
         if (share >= 1.0f) {
@@ -2550,6 +2802,21 @@ bool Dragon::runWeak(Stage& stage, const Input& input)
 bool Dragon::runStroke(Stage& stage, const Input& input)
 {
     Fx& fx = stage.fx;
+    if (m_flag) { // too slow: it spits, and then there is one more chance
+        if (!spit(stage, "TOO SLOW!"))
+            return false;
+        m_balls.clear();
+        m_flag = false;
+        if (m_tries < 2) {
+            m_tries = 2;
+            m_event = 0;
+            limit(4.5f * stage.pick(1.45f, 1.0f, 0.8f));
+            return false;
+        }
+        grade(0.0f);
+        m_path = {m_from, m_to};
+        return true;
+    }
     slow(stage, 0.08f);
     fx.speedLines(0.25f);
     m_mood = kRoar;
@@ -2582,7 +2849,6 @@ bool Dragon::runStroke(Stage& stage, const Input& input)
     if (finished) {
         grade(1.0f - 0.05f * static_cast<float>(std::min(m_count, 8)) - 0.15f * static_cast<float>(std::max(m_tries - 1, 0)));
         fx.score(500, onHead(kFace));
-        m_health = 0.0f;
         return true;
     }
     if (!input.held) {
@@ -2591,93 +2857,117 @@ bool Dragon::runStroke(Stage& stage, const Input& input)
     }
     if (m_left > 0.0f)
         return false;
-    hurt(stage, "TOO SLOW!");
-    if (m_tries < 2) { // once more
-        m_tries = 2;
-        limit(4.5f);
-        return false;
-    }
-    grade(0.0f);
-    m_health = 0.0f;
-    m_path = {m_from, m_to};
-    return true;
+    m_flag = true;
+    return false;
 }
 
-bool Dragon::runCrack(Stage& stage)
+// Beaten out of its castle, but not yet beaten: it bleeds colours, roars once more and gets away around the castle to the
+// railway. There the train has to finish it.
+bool Dragon::runEscape(Stage& stage)
 {
     Fx& fx = stage.fx;
-    m_mood = kHurtFace;
-    m_goal = kHome + vec3(0.0f, 2.0f - 5.0f * ease(m_w / 3.0f), 0.0f);
-    m_turnGoal = {-0.35f, 0.0f, 0.3f * std::sin(11.0f * m_w) * (1.0f - m_gone)};
-    m_gone = glm::smoothstep(0.35f, 2.9f, m_w);
-    m_filled = std::max(m_filled, ease((m_w - 0.8f) / 3.5f));
-    const float a = 0.09f * m_w, far = 70.0f + 8.0f * ease(m_w / 4.0f);
-    camera({far * std::sin(a), 12.0f + 5.0f * m_w, far * std::cos(a)}, {0.0f, 19.0f + 2.3f * m_w, -4.0f}, 0.95f, 3.0f);
+    constexpr float kRise = 1.0f, kDive = 2.5f, kSwim = 3.3f, kEnd = 7.6f;
+    const vec3 wound = onHead({4.0f, 24.0f, 14.0f});
+    for (size_t i = 0; i < m_arms.size(); ++i)
+        m_arms[i].mode = m_w < 0.8f && i < 2 ? ArmMode::Flail : ArmMode::Down;
     if (m_event == 0) {
         m_event = 1;
         m_path.clear();
-        for (Arm& arm : m_arms)
-            arm.mode = ArmMode::Flail;
-        fx.word("FINISHED!", onHead({0.0f, 42.0f, 8.0f}), hud::kGold, 1.4f);
-        fx.soundAt(Sound::BossRoar, onHead(kThroat), 0.9f);
+        m_kick += vec3(0.0f, 1.0f, -5.0f);
+        fx.soundAt(Sound::MonsterHurt, wound, 1.2f);
         fx.shake(1.0f);
         fx.explosion(onHead(kFace), 5.0f);
     }
-    if (m_w < 0.55f)
+    if (m_w < 0.5f) { // it opens along the stroke, from one end to the other
         slow(stage, 0.45f);
-    // It opens along the stroke, from one end to the other.
-    if (m_w < 0.5f && every(0.05f)) {
-        const vec3 p = glm::mix(m_from, m_to, m_w / 0.5f);
-        fx.explosion(p, 2.6f);
-        colors(stage, p, 2.0f, 6);
-        fx.sparks(p, along({0.0f, 0.5f, 1.0f}), 14);
-    }
-    m_sunk = 1.0f - ease((m_w - 0.75f) / 0.8f); // what it has guarded comes up again
-    m_geyser = ease((m_w - 1.55f) / 0.7f) * (1.0f - ease((m_w - 5.0f) / 1.0f));
-    if (m_gone < 1.0f && every(0.017f)) {
-        const float n = 60.0f * m_clock;
-        fx.shatter(onHead({20.0f * (scatter(n) - 0.5f), 38.0f * scatter(n + 0.3f), 24.0f * scatter(n + 0.6f) - 6.0f}), 2.0f, 6, scatter(n + 0.8f) < 0.4f ? vec3(0.05f, 0.35f, 0.5f) : 1.4f * inkOf(static_cast<int>(n)), 1.3f);
-    }
-    if (m_w < 2.9f && every(0.21f)) {
-        const float n = 5.0f * m_clock;
-        boom(stage, onHead({18.0f * (scatter(n) - 0.5f), 4.0f + 30.0f * scatter(n + 0.4f), 12.0f}), 2.0f + 2.4f * scatter(n + 0.7f));
-        fx.shake(0.3f);
-    }
-    if (m_event == 1 && m_w > 1.55f) { // the fountain breaks through
-        m_event = 2;
-        fx.flash(vec3(1.0f, 0.9f, 0.6f), 0.35f);
-        fx.hitStop(0.08f);
-        fx.shake(0.8f);
-        fx.sound(Sound::PowerUp, 1.0f);
-        fx.soundAt(Sound::Splash, at(kHome), 1.5f);
-        for (Arm& arm : m_arms)
-            arm.mode = ArmMode::Down;
-        for (int i = 0; i < 8; ++i) {
-            const float b = kTwoPi * static_cast<float>(i) / 8.0f;
-            fx.splash(at(kHome + vec3(13.0f * std::sin(b), 0.0f, 13.0f * std::cos(b))), 4.0f);
-            fx.ripple(at(kHome + vec3(20.0f * std::sin(b), 0.0f, 20.0f * std::cos(b))), 7.0f, -5.0f);
+        if (every(0.05f)) {
+            const vec3 p = glm::mix(m_from, m_to, m_w / 0.5f) + (m_kick.z + 2.0f) * along({0.0f, 0.0f, 1.0f});
+            fx.explosion(p, 2.6f);
+            colors(stage, p, 2.0f, 6);
+            fx.sparks(p, along({0.0f, 0.5f, 1.0f}), 14);
         }
     }
-    if (m_event == 2 && m_w < 5.6f) {
-        const vec3 mouth = at(kBottle + vec3(0.0f, 27.0f, 0.0f)); // all of it comes back out of the bottle
-        if (every(0.034f) && m_drops.size() < 95) {
-            for (int i = 0; i < 2; ++i) {
-                const float n = 31.0f * m_clock + 0.37f * static_cast<float>(i), b = kTwoPi * scatter(n), out = 3.0f + 13.0f * scatter(n + 0.2f);
-                m_drops.push_back({mouth, vec3(out * std::sin(b), 27.0f + 13.0f * scatter(n + 0.5f), out * std::cos(b)), static_cast<int>(97.0f * scatter(n + 0.8f)), 0.6f + 1.2f * scatter(n + 0.9f)});
+    if (m_w < kSwim && every(0.05f) && m_drops.size() < 60) { // colours run out of the wound
+        const float n = 31.0f * m_clock;
+        m_drops.push_back({wound, along({9.0f * (scatter(n) - 0.3f), 6.0f + 7.0f * scatter(n + 0.2f), 7.0f + 6.0f * scatter(n + 0.5f)}), static_cast<int>(97.0f * scatter(n + 0.8f)), 0.6f + 0.7f * scatter(n + 0.9f)});
+    }
+    if (m_w < kRise) {
+        m_goal = kHome + vec3(0.0f, -4.0f, 6.0f);
+        m_mood = kHurtFace;
+        m_turnGoal = {-0.3f, 0.05f, 0.08f};
+    } else if (m_w < kDive) {
+        m_goal = kHome + vec3(0.0f, 5.0f, 2.0f);
+        m_follow = 5.0f;
+        m_mood = kRoar;
+        m_mood.jaw += 0.06f * std::sin(43.0f * m_clock);
+        m_turnGoal = {m_w < kRise + 0.25f ? 0.15f : -0.18f, 0.0f, 0.0f};
+        if (m_event == 1 && m_w > kRise + 0.3f) {
+            m_event = 2;
+            fx.word("NOT YET!", at({29.0f, 36.0f, 0.0f}), hud::kRed, 1.5f);
+            fx.soundAt(Sound::BossRoar, onHead(kThroat), 1.3f);
+            fx.shake(0.9f);
+            fx.ripple(at({0.0f, 0.0f, 6.0f}), 14.0f, -7.0f);
+        }
+        if (m_event == 2 && m_w < kRise + 1.0f)
+            fx.speedLines(0.6f);
+    } else if (m_w < kSwim) { // head first
+        m_goal = {8.0f, -46.0f, 6.0f};
+        m_follow = 3.6f;
+        m_mood = kThreat;
+        m_turnGoal = {0.75f, 0.5f, 0.0f};
+        if (every(0.08f)) {
+            const float a = kTwoPi * scatter(m_clock);
+            fx.splash(at({m_pos.x + 11.0f * std::sin(a), 0.0f, m_pos.z + 6.0f + 9.0f * std::cos(a)}), 3.4f);
+        }
+    } else {
+        // Its crest cuts through the water, with a wake behind it.
+        const std::array<vec3, 6> way{{{0.0f, 0.0f, 16.0f}, {14.0f, 0.0f, 10.0f}, {36.0f, 0.0f, -4.0f}, {41.0f, 0.0f, -26.0f}, {38.0f, 0.0f, -48.0f}, {34.0f, 0.0f, -70.0f}}};
+        const float s = 3.0f * std::min((m_w - kSwim) / 3.2f, 1.0f), t = s - std::min(std::floor(s), 2.0f);
+        const auto i = static_cast<size_t>(std::min(std::floor(s), 2.0f));
+        const vec3 &a = way[i], &b = way[i + 1], &c = way[i + 2], &d = way[i + 3];
+        const vec3 p = 0.5f * (2.0f * b + (c - a) * t + (2.0f * a - 5.0f * b + 4.0f * c - d) * t * t + (3.0f * b - a - 3.0f * c + d) * t * t * t);
+        const vec3 heads = glm::normalize((c - a) + 2.0f * (2.0f * a - 5.0f * b + 4.0f * c - d) * t + 3.0f * (3.0f * b - a - 3.0f * c + d) * t * t);
+        const float up = ease((m_w - kSwim) / 0.7f) * (1.0f - ease((m_w - kSwim - 2.7f) / 0.6f));
+        if (m_event == 2) { // out of sight: comes up again on its way
+            m_event = 3;
+            m_turn = m_turnGoal = vec3(0.0f);
+        }
+        m_turnGoal = {0.12f, std::atan2(heads.x, heads.z), 0.0f};
+        m_turnGoal.y = m_turn.y + std::remainder(m_turnGoal.y - m_turn.y, kTwoPi);
+        const vec3 back = 12.0f * heads; // the crest is behind the middle of the head
+        m_goal = m_pos = vec3(p.x, glm::mix(-54.0f, -25.0f, up), p.z) + back;
+        m_kick = vec3(0.0f);
+        m_mood = kGrim;
+        if (up > 0.05f && every(0.045f)) {
+            const vec3 side(heads.z, 0.0f, -heads.x);
+            for (const float k : {-1.0f, 1.0f}) {
+                fx.foam(at(p + 6.0f * k * side), 2.4f);
+                fx.splash(at(p + 9.0f * k * side + 6.0f * heads), 1.8f);
             }
+            fx.ripple(at(p), 8.0f, -3.0f);
         }
-        if (every(0.02f)) {
-            const float n = 50.0f * m_clock;
-            fx.shatter(mouth + vec3(0.0f, 24.0f * scatter(n), 0.0f), 2.2f, 6, 1.6f * inkOf(static_cast<int>(n)), 1.2f);
-            // It rains colours all around.
-            fx.shatter(at({80.0f * (scatter(n + 0.1f) - 0.5f), 34.0f + 14.0f * scatter(n + 0.2f), 60.0f * (scatter(n + 0.3f) - 0.5f)}), 1.5f, 2, 1.6f * inkOf(static_cast<int>(n) + 2), 1.0f);
-        }
-        if (every(0.36f)) {
-            const float n = 11.0f * m_clock;
-            fx.firework(at({76.0f * (scatter(n) - 0.5f), 36.0f + 16.0f * scatter(n + 0.3f), -14.0f}), inkOf(static_cast<int>(n)));
+        if (m_event == 3 && m_w > kSwim + 2.7f) { // the last that can be seen of it
+            m_event = 4;
+            for (int k = 0; k < 6; ++k)
+                fx.splash(at(p + vec3(7.0f * std::sin(static_cast<float>(k)), 0.0f, 7.0f * std::cos(static_cast<float>(k)))), 3.6f);
+            fx.bigWave(at(p), along(heads), 12.0f, 40.0f);
+            fx.soundAt(Sound::BossRoar, at(p), 0.7f);
+            fx.sound(Sound::Whistle, 0.8f); // the train is out there
         }
     }
-    return m_w > 6.0f;
+    // The castle is free, and half of its ink comes back.
+    m_sunk = 1.0f - ease((m_w - 3.6f) / 0.9f);
+    m_filled = std::max(m_filled, 0.45f * ease((m_w - 4.0f) / 1.4f));
+    m_geyser = 0.55f * ease((m_w - 4.3f) / 0.6f) * (1.0f - ease((m_w - 6.2f) / 0.9f));
+    if (m_geyser > 0.1f && every(0.05f)) {
+        const float n = 50.0f * m_clock;
+        fx.shatter(bottle(27.0f + 16.0f * scatter(n)), 1.8f, 5, 1.6f * inkOf(static_cast<int>(n)), 1.1f);
+    }
+    if (m_w < kDive)
+        camera({4.0f * m_w, 14.0f, 84.0f}, {0.0f, 21.0f, 0.0f}, 0.94f, 3.5f);
+    else // after it, over the boat to the railway
+        camera({-10.0f, 30.0f, 78.0f}, {0.35f * (m_event > 2 ? m_pos.x : 0.0f), 9.0f, -14.0f}, 0.95f, 1.8f);
+    return m_w > kEnd;
 }
 
 // ---------------------------------------------------------------- every step
@@ -2729,27 +3019,37 @@ void Dragon::moveBoat(Stage& stage)
     // Between the lanes only where the arms can hit it.
     const bool steers = act() == Act::Slam || (m_round == 0 && act() != Act::Sweep && act() != Act::Bite && act() != Act::Dive) || act() == Act::Balls;
     if (steers && (m_key == 'A' || m_key == 'D')) {
-        const int to = glm::clamp(m_lane + (m_key == 'D' ? 1 : -1), -1, 1);
+        int to = glm::clamp(m_lane + (m_key == 'D' ? 1 : -1), -1, 1);
+        // Where an arm lies in the water there is no way through.
+        const bool lies = (act() == Act::Slam && m_event == 2) || (act() == Act::Stuck && !m_flag);
+        if (lies && (m_lanes & (1 << (to + 1))))
+            to = m_lane;
         if (to != m_lane) {
             stage.fx.foam(boat(), 1.4f);
             stage.fx.soundAt(Sound::Splash, boat(), 0.25f);
         }
         m_lane = to;
     }
-    if (m_round == 1 || act() == Act::Call) // back to the middle, out of the way
+    if (m_round == 1 || (act() == Act::Call && m_t > 1.0f) || act() == Act::Sweep) // back to the middle, out of the way
         m_lane = 0;
     m_boatX += (kLane * static_cast<float>(m_lane) - m_boatX) * (1.0f - std::exp(-11.0f * m_pdt));
     if (m_jump > 0.0f) {
-        m_jump += m_dt / kJump;
+        m_jump += m_dt / m_jumpTime;
         if (m_jump >= 1.0f) {
             m_jump = 0.0f;
             stage.fx.splash(boat(), 2.4f);
             stage.fx.soundAt(Sound::Splash, boat(), 0.6f);
         }
     }
-    m_boatDrag *= std::exp(-0.8f * m_dt);
+    m_tilt += (0.048f * (kLane * static_cast<float>(m_lane) - m_boatX) - m_tilt) * (1.0f - std::exp(-9.0f * m_pdt));
+    const float push = m_shove * (1.0f - std::exp(-13.0f * m_dt)); // of a blow or the rope
+    m_shove -= push;
+    m_boatDrag = (m_boatDrag + push) * std::exp(-0.8f * m_dt);
     m_boatHit = std::max(m_boatHit - 1.3f * m_dt, 0.0f);
     m_swing = std::max(m_swing - 3.6f * m_pdt, 0.0f);
+    // The pen stays on the right, beside the neck of the swan: cocked, forward with a blow, or at rest.
+    const vec2 pen = m_swing > 0.15f ? vec2(-0.3f, -0.12f) : act() == Act::Balls ? vec2(-2.1f, -0.35f) : vec2(-1.0f, -0.85f);
+    m_pen += (pen - m_pen) * (1.0f - std::exp(-(m_swing > 0.15f ? 26.0f : 9.0f) * m_pdt));
     m_swingRest -= m_pdt;
 }
 
@@ -2779,7 +3079,7 @@ void Dragon::moveDragon(Stage& stage)
         }
         m_pose.gaze[i] += (gaze - m_pose.gaze[i]) * (1.0f - std::exp(-12.0f * m_dt));
     }
-    if (act() != Act::Nap && act() != Act::Crack)
+    if (act() != Act::Escape)
         m_sunk = std::min(m_sunk + 2.0f * m_dt, 1.0f);
     const float wanted = m_round == 0 ? 0.0f : m_round == 1 ? 0.8f : 2.0f;
     stage.world.bossRage += glm::clamp(wanted - stage.world.bossRage, -m_dt, m_dt);
@@ -2799,6 +3099,8 @@ void Dragon::moveArms()
     for (size_t i = 0; i < m_arms.size(); ++i) {
         Arm& arm = m_arms[i];
         TentaclePose pose{1.0f, 0.12f, 0.35f, 2.6f, 0.36f};
+        arm.wet -= m_dt;
+        const bool below = arm.mode == ArmMode::Down || (arm.mode == ArmMode::Idle && arm.wet > 0.0f);
         float direction = arm.out, rate = 2.2f;
         const bool aims = arm.mode == ArmMode::Raise || arm.mode == ArmMode::Strike || arm.mode == ArmMode::Sweep || arm.mode == ArmMode::Stuck;
         arm.share = glm::clamp(arm.share + (aims ? 2.6f : -2.2f) * m_dt, 0.0f, 1.0f);
@@ -2821,9 +3123,9 @@ void Dragon::moveArms()
         } else {
             arm.body.reachFor(vec3(0.0f), 0.0f);
         }
-        if (arm.mode == ArmMode::Down) {
+        if (below) {
             pose = {0.0f, 0.3f, 0.6f, 1.2f, 0.2f};
-            rate = 3.0f;
+            rate = 5.0f;
         } else if (arm.mode == ArmMode::Flail) {
             const float turn = 4.0f * m_clock + 1.3f * static_cast<float>(i);
             pose = {1.0f, 0.2f + 0.2f * std::sin(turn), 0.5f, 1.6f, 0.9f};
@@ -2881,7 +3183,7 @@ void Dragon::addBuilding(World& world, const Stage& stage, float restored) const
     const float bounce = 1.0f - full;
     for (const float side : {-1.0f, 1.0f}) {
         // The right one has sunk to one side.
-        const glm::mat4 tower = frame * moved({17.0f * side, side > 0.0f ? -5.0f * bounce : -0.5f * bounce, -14.0f}) * turnedZ(side > 0.0f ? -0.2f * bounce : 0.05f * bounce);
+        const glm::mat4 tower = frame * moved({17.0f * side, side > 0.0f ? -5.0f * bounce : -0.5f * bounce, kGateZ}) * turnedZ(side > 0.0f ? -0.2f * bounce : 0.05f * bounce);
         world.props.push_back(meshProp(towerMesh(), tower));
         const bool on = full < 0.5f || std::fmod(2.0f * time + side, 2.0f) > 0.3f;
         world.props.push_back(meshProp(towerLampMesh(), tower, on ? lamp : 0.4f * lamp, full > 0.05f));
@@ -2903,13 +3205,13 @@ void Dragon::addBuilding(World& world, const Stage& stage, float restored) const
     if (full > 0.02f) { // the star of the gate comes out, and flags are hung up
         const float in = hud::easeOutBack(full);
         const float beat = 1.0f + 0.07f * std::sin(4.0f * time);
-        const glm::mat4 top = frame * moved({0.0f, 38.0f, -14.0f});
+        const glm::mat4 top = frame * moved({0.0f, 38.0f, kGateZ});
         world.props.push_back(meshProp(signMesh(), top * turnedZ(0.16f * std::sin(1.3f * time)) * sized(in * beat), vec4(1.5f, 1.25f, 0.8f, 1.0f), true));
         world.props.push_back(meshProp(raysMesh(), top * moved({0.0f, 0.0f, -0.6f}) * turnedZ(0.5f * time) * sized(in), vec4(1.5f, 0.35f, 0.6f, 1.0f), true));
-        world.props.push_back(meshProp(flagsMesh(), frame * moved({0.0f, 0.0f, -14.0f}) * sized({1.0f, in, 1.0f + 0.6f * std::sin(2.2f * time)})));
+        world.props.push_back(meshProp(flagsMesh(), frame * moved({0.0f, 0.0f, kGateZ}) * sized({1.0f, in, 1.0f + 0.05f * std::sin(2.2f * time)})));
     }
-    // The wreck becomes a ship again.
-    const glm::mat4 ship = frame * moved(glm::mix(vec3(-13.5f, -1.5f, 3.0f), vec3(-13.0f, 0.6f * std::sin(1.4f * time), 5.0f), full)) * turnedY(glm::mix(2.6f, 0.45f, full)) * turnedX(-0.75f * bounce + 0.03f * std::sin(1.1f * time) * full)
+    // The wreck becomes a ship again. While the dragon is up it lies below, like the bottle.
+    const glm::mat4 ship = frame * moved(glm::mix(vec3(-14.5f, -1.5f, -7.0f), vec3(-14.0f, 0.6f * std::sin(1.4f * time), -5.0f), full) - vec3(0.0f, 24.0f * m_sunk, 0.0f)) * turnedY(glm::mix(2.6f, 0.45f, full)) * turnedX(-0.75f * bounce + 0.03f * std::sin(1.1f * time) * full)
                          * turnedZ(0.42f * bounce) * sized(0.8f);
     const vec4 rot = glm::mix(vec4(0.42f, 0.40f, 0.52f, 1.0f), vec4(1.0f), full);
     world.props.push_back(meshProp(shipMesh(), ship, rot));
@@ -2931,9 +3233,9 @@ void Dragon::addActors(World& world, const Stage& stage) const
     // The dragon
     const glm::mat4 h = head();
     const auto part = [&](ModelId model, const glm::mat4& m, const vec4& tint, bool emissive) {
-        world.props.push_back({model, m, tint, m_gone, emissive});
+        world.props.push_back({model, m, tint, 0.0f, emissive});
     };
-    if (m_gone < 1.0f && m_pos.y > -44.0f) {
+    if (m_pos.y > -44.0f) {
         // In the dark it is a black shape with two lights, just like the false ones.
         const bool hides = act() == Act::Search && m_lit < 0.5f;
         const vec4 skin(vec3(act() == Act::Search ? glm::mix(0.05f, 1.0f, m_lit) : 1.0f + 2.2f * m_flash), 1.0f);
@@ -2956,20 +3258,16 @@ void Dragon::addActors(World& world, const Stage& stage) const
             part(ModelId::BossBrow, h * parts.brows[i], skin, false);
         }
         if (m_noose > 0.0f) {
-            const float radius = glm::mix(24.0f, 10.5f, ease(m_noose));
-            world.props.push_back(meshProp(nooseMesh(), h * moved({0.0f, 10.0f, -3.0f}) * turnedX(0.2f) * sized({radius, 8.0f, radius}), vec4(1.3f, 1.2f, 1.1f, 1.0f)));
+            const float radius = glm::mix(17.5f, 9.5f, ease(m_noose));
+            world.props.push_back(meshProp(nooseMesh(), h * moved({0.0f, 10.0f, -8.5f}) * turnedX(0.1f) * sized({radius, 8.0f, 1.3f * radius}), vec4(1.3f, 1.2f, 1.1f, 1.0f)));
         }
     }
-    // Seen from the left, the arm in front would hide everything.
-    const bool fromLeft = act() == Act::Show && (helper() == RideId::Rockets || helper() == RideId::Coaster);
     for (const Arm& arm : m_arms)
-        if (!(fromLeft && &arm == &m_arms[1]) && (arm.body.path().back().position.y > -3.0f || arm.body.path()[12].position.y > -3.0f))
+        if ((arm.body.path().back().position.y > -3.0f || arm.body.path()[12].position.y > -3.0f))
             world.dynamicMeshes.push_back(arm.body.mesh());
 
     // The boat of the player
-    const float tilt = 0.03f * (kLane * static_cast<float>(m_lane) - m_boatX);
-    const glm::mat4 swan = moved(boat()) * glm::mat4(glm::mat3(m_frame)) * turnedY(kPi + kTwoPi * ease(m_boatHit) * (m_boatHit > 0.0f ? 1.0f : 0.0f)) * turnedZ(1.6f * tilt + 0.05f * std::sin(1.7f * time))
-                         * turnedX(0.04f * std::sin(2.3f * time) - 0.05f * m_boatDrag * (act() == Act::Tug ? 1.0f : 0.0f)) * sized(1.12f);
+    const glm::mat4 swan = this->swan(m_clock) * sized(1.12f);
     const bool inTheWay = act() == Act::Show && (helper() == RideId::PirateShip || helper() == RideId::FerrisWheel);
     if (!inTheWay)
         world.props.push_back(meshProp(swanMesh(), swan));
@@ -2981,12 +3279,11 @@ void Dragon::addActors(World& world, const Stage& stage) const
     });
     if (!inTheWay)
         world.props.push_back(meshProp(rider, swan * moved({0.0f, 1.7f, -1.2f}) * sized(1.45f)));
-    const float swing = m_swing > 0.0f ? glm::mix(-1.9f, 1.4f, m_swing * m_swing) : -1.0f;
     if (!inTheWay)
-        world.props.push_back(meshProp(penMesh(), swan * moved({0.0f, 3.6f, 0.4f}) * turnedY(swing) * turnedX(m_swing > 0.0f ? -0.15f : -0.85f) * sized(0.85f)));
+        world.props.push_back(meshProp(penMesh(), swan * moved({-0.5f, 3.6f, 0.4f}) * turnedY(m_pen.x) * turnedX(m_pen.y) * sized(0.85f)));
 
     if (act() == Act::Tug && m_noose > 0.0f) { // the rope
-        const vec3 a = boat(4.5f), b = onHead({0.0f, 10.0f, 7.0f});
+        const vec3 a = boat(4.5f), b = onHead({0.0f, 9.6f, 4.2f});
         std::vector<vec3> points;
         std::vector<float> radii;
         const float slack = m_flag ? 0.3f : 1.2f + 1.2f * std::max(-m_kick.z * 0.3f, 0.0f);
@@ -2999,7 +3296,7 @@ void Dragon::addActors(World& world, const Stage& stage) const
     }
 
     if (m_geyser > 0.02f) { // five colours twist around each other as they shoot up
-        const vec3 mouth = at(kBottle + vec3(0.0f, 26.0f - 34.0f * m_sunk, 0.0f));
+        const vec3 mouth = bottle(26.0f - 34.0f * m_sunk);
         for (int k = 0; k < 5; ++k) {
             const float beat = 1.0f + 0.12f * std::sin(13.0f * time + 1.9f * static_cast<float>(k));
             const float wide = 0.15f + 0.85f * m_geyser;
@@ -3019,13 +3316,13 @@ void Dragon::addActors(World& world, const Stage& stage) const
     if (act() == Act::Slam && m_event < 2)
         for (int lane = 0; lane < 3; ++lane)
             if (m_lanes & (1 << lane))
-                spot(kLane * static_cast<float>(lane - 1), std::min(m_t / 1.25f, 1.0f));
+                spot(kLane * static_cast<float>(lane - 1), std::min(m_t / (m_warn + kBlow), 1.0f));
 
     // Ink
-    const float alive = 1.0f - m_gone;
-    ink::addBossPool(world.ink, vec3(h[3]) - vec3(0.0f, act() == Act::Search ? 9.0f : 0.0f, 0.0f), alive, time);
+    if (act() != Act::Escape || m_w < 2.6f)
+        ink::addBossPool(world.ink, vec3(h[3]) - vec3(0.0f, act() == Act::Search ? 9.0f : 0.0f, 0.0f), 1.0f, time);
     for (const Ball& ball : m_balls) {
-        if (act() != Act::Balls || ball.gone)
+        if (ball.gone)
             continue;
         const float size = ball.big ? 3.4f : 2.1f;
         if (ball.age < 0.0f) {
@@ -3041,10 +3338,12 @@ void Dragon::addActors(World& world, const Stage& stage) const
             world.ink.push_back({ballPlace(past) + 0.6f * vec3(std::sin(9.0f * ball.age + static_cast<float>(i)), std::cos(7.0f * ball.age + 2.0f * static_cast<float>(i)), 0.0f), size * (0.85f - 0.16f * static_cast<float>(i))});
         }
     }
-    if (act() == Act::Call)
+    if (act() == Act::Call && !m_flag)
         ink::addMouthful(world.ink, h * moved({0.0f, 15.0f, 15.5f}), 1.0f - m_left / m_limit, time);
 
     for (size_t i = 0; i < m_sharks.size() && act() == Act::Rockets; ++i) {
+        if (m_sharks[i].gone)
+            continue;
         const vec3 p = sharkPlace(i);
         glm::mat4 m = heading(p, m_t < 0.45f ? vec3(0.0f, 1.0f, 0.0f) : boat(6.0f) - p);
         if (m_sharks[i].done)
@@ -3052,22 +3351,26 @@ void Dragon::addActors(World& world, const Stage& stage) const
         world.props.push_back(meshProp(sharkMesh(), m * sized(1.3f), m_sharks[i].done ? vec4(2.0f, 1.2f, 0.8f, 1.0f) : vec4(1.0f)));
     }
 
-    if (act() == Act::Search) {
+    if (act() == Act::Search || act() == Act::Loop) {
         for (const Decoy& decoy : m_decoys) {
             if (decoy.gone)
                 continue;
-            const float up = 13.0f * ease((m_t - 0.25f) / 0.8f) - 7.0f;
+            if (decoy.sunk > 1.0f)
+                continue;
+            const float up = act() == Act::Loop ? 6.0f - 24.0f * ease(decoy.sunk) : 24.0f * ease((m_t - 0.45f) / 0.8f) - 18.0f - 24.0f * ease(decoy.sunk);
             const float shiver = decoy.lit > 0.0f ? 0.4f * std::sin(60.0f * m_clock) * decoy.lit : 0.0f;
             const glm::mat4 m = m_frame * moved(decoy.place + vec3(shiver, up + 0.7f * std::sin(1.4f * time + decoy.place.x), 8.0f));
-            world.props.push_back(meshProp(decoyMesh(), m * sized(1.8f), vec4(vec3(decoy.lit > 0.0f ? 1.0f : 0.06f), 1.0f)));
+            world.props.push_back(meshProp(decoyMesh(), m * sized(1.5f), vec4(vec3(decoy.lit > 0.0f ? 1.0f : 0.06f), 1.0f)));
             for (const float side : {-1.0f, 1.0f})
-                eyesInTheDark(world, m * moved({5.7f * side, 2.6f, 5.4f}));
+                if (up > -3.0f) // they would shine through the water
+                    eyesInTheDark(world, m * moved({4.9f * side, 2.6f, 4.9f}));
         }
     }
 
     // The rides that help
     if (m_round == 2 && (act() == Act::Call || (act() == Act::Show && m_tries > 0))) {
         const bool call = act() == Act::Call;
+        const size_t before = world.props.size();
         switch (helper()) {
         case RideId::Rockets:
             for (size_t i = 0; i < 3; ++i) {
@@ -3118,15 +3421,18 @@ void Dragon::addActors(World& world, const Stage& stage) const
             }
             break;
         }
+        if (call && m_flag && !m_balls.empty()) // nobody has called them in time
+            for (size_t i = before; i < world.props.size(); ++i)
+                world.props[i].transform = moved({0.0f, -60.0f * ease(m_balls.front().age / 1.1f), 0.0f}) * world.props[i].transform;
     }
     // Everybody has come for the end.
-    if (act() == Act::Rear || act() == Act::Stroke || act() == Act::Freeze || act() == Act::Crack) {
+    if (act() == Act::Rear || act() == Act::Stroke || act() == Act::Freeze || act() == Act::Escape) {
         const float in = act() == Act::Rear ? ease(m_t / 1.0f) : 1.0f;
-        addShip(world, m_frame * moved({-42.0f, -18.0f * (1.0f - in) + 0.8f * std::sin(1.7f * time), -4.0f}) * turnedY(0.7f) * sized(0.95f));
-        addWheel(world, m_frame * moved({41.0f, 17.0f - 34.0f * (1.0f - in), -10.0f}) * turnedY(-0.3f), 0.7f * time);
+        addShip(world, m_frame * moved({-58.0f, -18.0f * (1.0f - in) + 0.8f * std::sin(1.7f * time), -26.0f}) * turnedY(0.7f) * sized(0.95f));
+        addWheel(world, m_frame * moved({66.0f, 17.0f - 34.0f * (1.0f - in), -34.0f}) * turnedY(-0.3f), 0.7f * time);
         for (int i = 0; i < 4; ++i) {
             const float f = static_cast<float>(i);
-            const vec3 p((i < 2 ? -1.0f : 1.0f) * (25.0f + 7.0f * static_cast<float>(i % 2)), 27.0f + 6.0f * static_cast<float>(i % 2) + 1.8f * std::sin(2.6f * time + f) + 30.0f * (1.0f - in), 6.0f);
+            const vec3 p((i < 2 ? -1.0f : 1.0f) * (43.0f + 9.0f * static_cast<float>(i % 2)), 33.0f + 6.0f * static_cast<float>(i % 2) + 1.8f * std::sin(2.6f * time + f) + 30.0f * (1.0f - in), -14.0f);
             world.props.push_back(meshProp(ghostMesh(), m_frame * moved(p) * turnedY(i < 2 ? 0.5f : -0.5f)));
         }
     }
@@ -3280,7 +3586,7 @@ void Dragon::drawTug(const hud::Canvas& c) const
         const float x = p.x + reach * (beat->time - m_t) * u;
         if (beat->result != 0 || x > p.x + 480.0f * u)
             continue;
-        const bool now = std::abs(beat->time - m_t) < kBeatWindow;
+        const bool now = std::abs(beat->time - m_t) < m_beatWindow;
         drawKey(c, ImVec2(x, p.y), (now ? 52.0f : 44.0f) * u, beat->key, now ? hud::kGold : beat->key == 'A' ? hud::kTeal : beat->key == 'D' ? hud::kPink : hud::kPaper);
     }
     c.list->AddCircle(p, 46.0f * u, hud::kInk, 40, 13.0f * u);
@@ -3299,15 +3605,15 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
     const float u = c.u;
     const float share = m_limit > 0.0f ? m_left / m_limit : -1.0f;
     const Act now = act();
-    if (now == Act::Freeze || now == Act::Stroke || now == Act::Loop)
+    if (now == Act::Freeze || (now == Act::Stroke && !m_flag) || now == Act::Loop)
         drawPath(c, now == Act::Loop ? (m_wayRound != 0.0f ? hud::kPink : hud::kGold) : now == Act::Freeze ? hud::kRed : hud::kPaper, now == Act::Loop ? 11.0f : 26.0f);
-    if (now != Act::Freeze && now != Act::Crack && now != Act::Show && now != Act::Light) {
+    if (now != Act::Freeze && now != Act::Escape && now != Act::Show && now != Act::Light) {
         const float w = 360.0f * u;
         c.bar(0.5f * (c.width - w), 40.0f * u, w, 20.0f * u, m_shownHealth, hud::kRed, 3);
         c.text(0.5f * c.width, 10.0f * u, 24.0f * u, hud::kPaper, "THE DRAGON", hud::Canvas::Align::Center);
     }
     const bool finished = m_flag && (now == Act::Stuck || now == Act::Rockets || now == Act::Bite || now == Act::Weak || now == Act::Loop);
-    if (!finished && (now != Act::Bite || m_t > 0.55f) && (now != Act::Rockets || m_t > 0.5f))
+    if (!finished && !(now == Act::Call && m_flag) && (now != Act::Bite || m_t > 0.55f) && (now != Act::Rockets || m_t > 0.5f))
         drawRings(c);
     switch (now) {
     case Act::Nap: drawPrompt(c, "[MOUSE] 1 - 2 - 3: tickle it awake", hud::kGold, -1.0f); break;
@@ -3351,11 +3657,11 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
     case Act::Balls: {
         drawPrompt(c, "[SPACE] when the ring closes", hud::kViolet, -1.0f);
         for (const Ball& ball : m_balls) {
-            if (ball.gone || ball.back || ball.age < 0.0f)
+            if (ball.gone || ball.back || ball.bat > 0.0f || ball.age < 0.0f)
                 continue;
             const float left = std::max(ball.flight - ball.age, 0.0f);
-            const hud::ScreenPoint p = c.project(boat(4.5f));
-            const bool hit = left < (ball.big ? 0.8f : 1.0f) * kBatWindow;
+            const hud::ScreenPoint p = c.project(batSpot(ball.big));
+            const bool hit = left < (ball.big ? 0.8f : 1.0f) * m_batWindow;
             const float base = (ball.big ? 74.0f : 56.0f) * u;
             c.list->AddCircle(p.position, base, hud::withAlpha(hud::kPaper, 0.8f), 44, 4.0f * u);
             c.list->AddCircle(p.position, base + 150.0f * left * u, hud::kInk, 48, 10.0f * u);
@@ -3364,6 +3670,8 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
         break;
     }
     case Act::Search:
+        if (m_freed)
+            break;
         drawPrompt(c, m_script[m_at].kind == 0 ? "[MOUSE] move the light: find it" : m_script[m_at].kind == 1 ? "[MOUSE] they swim: which one is it?" : "[MOUSE] only the real one blinks!", hud::kGold, share);
         break;
     case Act::Loop: {
@@ -3383,13 +3691,16 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
         break;
     }
     case Act::Tug:
-        if (m_freed)
+        if (m_freed || m_event >= 3)
             break;
         if (!m_flag)
             drawTug(c);
         drawPrompt(c, m_script[m_at].kind == 0 ? "[SPACE] pull on the beat" : m_script[m_at].kind == 1 ? "[A] [D] left, right, on the beat" : "[A] [D] [SPACE] on the beat", hud::kGold, -1.0f);
         break;
-    case Act::Call: drawCall(c); break;
+    case Act::Call:
+        if (!m_flag)
+            drawCall(c);
+        break;
     case Act::Weak:
         if (finished || m_tries < 0)
             break;
@@ -3408,7 +3719,9 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
         }
         break;
     case Act::Stroke: {
-        c.text(0.5f * c.width, 74.0f * u, 54.0f * u, hud::kGold, "ONE LAST STROKE!", hud::Canvas::Align::Center);
+        if (m_flag)
+            break;
+        c.text(0.5f * c.width, 74.0f * u, 54.0f * u, hud::kGold, "DRIVE IT OUT!", hud::Canvas::Align::Center);
         drawPrompt(c, "[DRAG] from the ring to the arrow", hud::kGold, share);
         const ImVec2 a = c.project(m_from).position, b = c.project(m_to).position;
         for (int i = 1; i < 18; ++i) {
@@ -3428,6 +3741,14 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
         c.arrow(b, way, 30.0f * u, hud::kRed);
         break;
     }
+    case Act::Escape:
+        if (m_w > 3.4f) {
+            const float in = hud::easeOutBack(std::min((m_w - 3.4f) / 0.3f, 1.0f));
+            c.text(0.5f * c.width, 70.0f * u, 58.0f * in * u, hud::kRed, "IT GOT AWAY!", hud::Canvas::Align::Center);
+            if (m_w > 4.6f)
+                drawPrompt(c, "It is after the train!", hud::kRed, -1.0f);
+        }
+        break;
     default: break;
     }
 }
@@ -3473,7 +3794,7 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
             clickRing(0.4f);
         }
         break;
-    case Act::Sweep: input.action = m_count < kind && m_jump <= 0.0f && m_event == 0 && sweepLeft() < 0.03f + (m_count % 2 ? -m_handSlip : m_handSlip); break;
+    case Act::Sweep: input.action = m_count < kind && m_jump <= 0.0f && m_event == 0 && m_w - m_mark < m_warn + m_sweep && sweepLeft() < 0.03f + (m_count % 2 ? -m_handSlip : m_handSlip); break;
     case Act::Rockets: if (!m_flag) clickRing(0.95f); break;
     case Act::Bite: if (!m_flag) clickRing(1.0f); break;
     case Act::Slam: {
@@ -3488,12 +3809,12 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
     }
     case Act::Balls:
         for (const Ball& ball : m_balls)
-            if (!ball.gone && !ball.back && ball.age > 0.0f && ball.flight - ball.age < 0.04f + ball.slip * (ball.big ? 0.6f : 1.0f) && m_swingRest <= 0.0f)
+            if (!ball.gone && !ball.back && ball.bat <= 0.0f && ball.age > 0.0f && ball.flight - ball.age < 0.04f + ball.slip * (ball.big ? 0.6f : 1.0f) && m_swingRest <= 0.0f)
                 input.action = true;
         break;
     case Act::Search: {
         // From one pair of eyes to the next; what turns out to be a mine is left again.
-        if (m_t < 0.75f)
+        if (m_t < 1.1f || m_freed)
             break;
         std::vector<std::pair<vec2, bool>> eyes{{onCanvas(view, onHead({0.0f, 27.0f, 8.0f})), true}};
         for (const Decoy& decoy : m_decoys)
@@ -3501,14 +3822,14 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
         std::sort(eyes.begin(), eyes.end(), [](const auto& a, const auto& b) { return a.first.x < b.first.x; });
         size_t look = std::min(static_cast<size_t>(m_count), eyes.size() - 1);
         if (kind == 2) // it has blinked
-            while (m_t > 1.45f && !eyes[look].second)
+            while (m_t > 2.0f && !eyes[look].second)
                 look = (look + 1) % eyes.size();
         else
-            look = std::min(static_cast<size_t>((m_t - 0.75f) / 0.72f), eyes.size() - 1);
+            look = std::min(static_cast<size_t>((m_t - 1.1f) / 0.72f), eyes.size() - 1);
         for (size_t i = 0; i < look && kind != 2; ++i)
             if (eyes[i].second)
                 look = i;
-        reach(eyes[look].first, kind == 2 && m_t < 1.45f ? 2.0f : 9.0f);
+        reach(eyes[look].first, kind == 2 && m_t < 2.0f ? 2.0f : 9.0f);
         break;
     }
     case Act::Loop: {
@@ -3536,6 +3857,8 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
         }
         break;
     case Act::Call:
+        if (m_flag)
+            break;
         if (m_t < (helper() == RideId::GhostHouse ? 0.85f : 0.65f) && helper() != RideId::Rockets)
             break;
         switch (helper()) {
@@ -3570,9 +3893,9 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
         break;
     case Act::Stroke: {
         const vec2 a = onCanvas(view, m_from), b = onCanvas(view, m_to);
-        if (m_event == 0)
+        if (m_event == 0 || m_flag)
             break;
-        const float t = (m_t - 1.0f) / 0.5f;
+        const float t = (m_limit - m_left - 1.0f) / 0.5f;
         reach(t < 0.0f ? a : glm::mix(a, b, ease(t)) + vec2(0.0f, -14.0f * std::sin(kPi * std::min(t, 1.0f))), t < 0.0f ? 8.0f : 28.0f);
         down = t > -0.1f;
         input.pressed = down && !m_handDown;

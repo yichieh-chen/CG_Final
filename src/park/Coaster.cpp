@@ -1,5 +1,6 @@
 #include "core/ModelKit.h"
 #include "park/Attraction.h"
+#include "park/Solid.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -8,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -22,7 +24,7 @@ using namespace models::kit;
 using MeshPtr = std::shared_ptr<const MeshData>;
 
 constexpr float kTwoPi = 6.2831853f;
-constexpr float kNose = 4.5f;   // of the locomotive, ahead of the place of the train
+constexpr float kNose = 3.2f;   // of the locomotive, ahead of the place of the train
 constexpr float kTail = 20.0f;  // the end of the caboose, behind it
 constexpr float kStart = 25.0f; // the whole train stands behind the seam of the track
 
@@ -37,6 +39,12 @@ float eased(float t)
 {
     t = glm::clamp(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+// From 0 to 1 with a swing back before and a little too far after, like a body that throws itself round.
+float thrown(float t)
+{
+    t = glm::clamp(t, 0.0f, 1.0f);
+    return t - 1.5f / kTwoPi * std::sin(kTwoPi * t);
 }
 template <typename Build>
 MeshPtr made(Build build)
@@ -416,20 +424,30 @@ const MeshPtr& postsMesh() // two posts and a girder over the track
     return mesh;
 }
 
+// Where the block begins at a height. A train that leans away has 1.1 to spare, an upright one runs into it.
+constexpr float blockEdge(float y) { return 4.9f - 0.623f * y; }
+
 const MeshPtr& blockMesh() // hangs on the +X side; its edge is as a leaning train
 {
     static const MeshPtr mesh = made([](MeshData& m) {
-        const auto edge = [](float y) { return 1.1f + 2.7f * (12.5f - y) / 8.5f; }; // where it begins at a height
+        const auto edge = [](float y) { return blockEdge(y); };
         constexpr int kBands = 6;
         for (int i = 0; i < kBands; ++i) {
             const float low = 4.0f + 8.5f * static_cast<float>(i) / kBands, high = low + 8.5f / kBands;
             m.append(prism({{edge(low), low}, {8.1f, low}, {8.1f, high}, {edge(high), high}}, 1.8f, i % 2 ? srgb(0xFFD21E) : kIron));
         }
         for (const float z : {-1.0f, 1.0f}) { // the way past it
-            m.append(prism({{7.4f, 7.2f}, {7.4f, 9.4f}, {5.4f, 9.4f}, {5.4f, 10.8f}, {2.6f, 8.3f}, {5.4f, 5.8f}, {5.4f, 7.2f}}, 0.25f, kCream), moved({0.0f, 0.0f, z}));
+            m.append(prism({{7.2f, 7.2f}, {7.2f, 9.4f}, {4.6f, 9.4f}, {4.6f, 10.8f}, {1.4f, 8.3f}, {4.6f, 5.8f}, {4.6f, 7.2f}}, 0.25f, kCream), moved({0.0f, 0.0f, z}));
         }
     });
     return mesh;
+}
+
+const MeshPtr& plankMesh(bool yellow) // what is left of a block
+{
+    static const std::array<MeshPtr, 2> meshes{{made([](MeshData& m) { m.append(bevelBox({2.3f, 0.65f, 0.8f}, 0.15f, kIron)); }),
+                                                made([](MeshData& m) { m.append(bevelBox({2.3f, 0.65f, 0.8f}, 0.15f, srgb(0xFFD21E))); })}};
+    return meshes[yellow ? 1 : 0];
 }
 
 const MeshPtr& gloveBoxMesh() // on the +X side
@@ -483,6 +501,8 @@ const MeshPtr& paperMesh(bool torn)
             };
             constexpr std::array<float, 5> kRings{{0.0f, 0.24f, 0.48f, 0.72f, 1.0f}};
             for (int i = 0; i < kSpokes; ++i) {
+                if (hole && i >= 19 && i < 29) // the wheels have taken the lower edge with them
+                    continue;
                 const float a = kTwoPi * static_cast<float>(i) / kSpokes, b = kTwoPi * static_cast<float>(i + 1) / kSpokes;
                 for (size_t k = hole ? 3 : 0; k + 1 < kRings.size(); ++k) {
                     const auto at = [&](float angle, float r, int spoke, float z) {
@@ -660,7 +680,7 @@ const MeshPtr& brokenEndMesh() // of the rails; +Z is towards the gap
 {
     static const MeshPtr mesh = made([](MeshData& m) {
         for (const float x : {-2.5f, 2.5f}) {
-            m.append(tube({{x, -0.3f, -1.0f}, {x, -0.2f, 1.2f}, {1.15f * x, 0.6f, 2.8f}, {1.4f * x, 2.1f, 3.8f}}, {0.34f, 0.34f, 0.3f, 0.16f}, 6, kSteel));
+            m.append(tube({{x, -0.3f, -1.0f}, {x, -0.2f, 1.2f}, {1.3f * x, 0.3f, 2.8f}, {1.75f * x, 1.7f, 3.8f}}, {0.34f, 0.34f, 0.3f, 0.16f}, 6, kSteel));
             m.append(bevelBox({0.45f, 0.35f, 2.2f}, 0.1f, kDarkWood), place({0.8f * x, -1.5f, 0.6f}, {24.0f, 8.0f * x, 5.0f}));
         }
         m.append(bevelBox({3.4f, 0.35f, 0.45f}, 0.1f, kWood), place({0.6f, -1.2f, 0.8f}, {14.0f, 16.0f, 10.0f}));
@@ -716,14 +736,18 @@ const std::array<std::vector<glm::vec3>, 3> kTracks{{
     // A wide ring with soft hills, where one can see far ahead
     {{-22, 14, 44}, {4, 13, 46}, {30, 14, 44}, {54, 17, 30}, {66, 20, 4}, {56, 18, -24}, {32, 14, -44}, {4, 12, -47}, {-24, 13, -44},
      {-46, 17, -28}, {-54, 20, 2}, {-44, 17, 30}},
-    // Three ramps; the last flight leads through a loop in front of the building
-    {{43, 12, 22}, {44, 12, 4}, {42, 11, -14}, {31, 11, -30}, {16, 15, -36}, {4, 23, -37}, {-10, 25, -36}, {-22, 17, -33}, {-31, 12, -24},
-     {-35, 11, -6}, {-34, 11, 14}, {-24, 12, 36}, {-4, 13, 52}, {22, 14, 60}, {46, 16, 57}, {62, 19, 44}, {67, 20, 26}, {67, 26, 10},
-     {67, 31, -6}, {67, 28, -22}, {64, 19, -40}, {52, 16, -57}, {30, 24, -65}, {4, 34, -65}, {-24, 40, -59}, {-46, 39, -42}, {-56, 30, -22},
-     {-58, 20, 0}, {-52, 20, 18}, {-36, 27, 31}, {-14, 28, 37}, {16, 28, 37}, {34, 19, 34}},
+    // Three ramps. The rails lie in one line before and behind each gap, since nothing turns in the air. The points in
+    // a gap follow the flight.
+    {{68, 11.5f, 24}, {67, 11.5f, 9}, {59, 11.5f, -7}, {48, 11.5f, -22}, {35, 12, -34}, {24.5f, 14, -38}, {14.5f, 17.8f, -38}, {4, 22, -38},
+     {-6.5f, 25, -38}, {-17, 25.7f, -38}, {-27.5f, 24, -38}, {-38, 19.9f, -38}, {-48.5f, 14.7f, -38}, {-59, 11.5f, -36}, {-67, 11, -26},
+     {-69, 11, -12}, {-66, 11, 4}, {-58, 11, 20}, {-46, 12, 34}, {-30, 12, 47}, {-10, 13, 55}, {14, 13, 60}, {40, 14, 60}, {64, 15, 57}, {80, 17, 45},
+     {86, 19, 31}, {86, 23.2f, 20.5f}, {86, 27.2f, 10}, {86, 30.5f, -2}, {86, 31.3f, -14}, {86, 29.7f, -26}, {86, 25.5f, -38}, {86, 20.1f, -50},
+     {83, 16, -62}, {74, 15, -73}, {58, 16, -79}, {40, 20, -77}, {20, 26, -74}, {0, 31, -74}, {-22, 34, -73}, {-45, 34, -67}, {-66, 31, -53}, {-79, 27, -34},
+     {-82, 23, -14}, {-78, 18, 6}, {-69, 15.5f, 24}, {-55, 17, 35}, {-45, 22.65f, 37}, {-36, 28.5f, 37}, {-23, 35.4f, 37}, {-10, 39.3f, 37},
+     {3, 40.2f, 37}, {16, 38, 37}, {29, 32.8f, 37}, {42, 24.6f, 37}, {51, 17.9f, 37}, {61, 13, 36}},
 }};
-constexpr std::array<int, 3> kLoopAfter{{30, -1, 30}};
-constexpr std::array<float, 3> kBank{{6.0f, 3.0f, 6.0f}};
+constexpr std::array<int, 3> kLoopAfter{{30, -1, -1}};
+constexpr std::array<float, 3> kBank{{6.0f, 1.0f, 6.0f}}; // the obstacles want a level train
 
 // ---- The ride ----------------------------------------------------------------------------------------------------------
 
@@ -733,30 +757,96 @@ struct Bend {
     int side = 1; // it turns to the right, or to the left for -1
     float most = 0.0f; // the highest speed in it
     bool done = false, tipped = false;
+    unsigned broken = 0; // one bit for each board on its outside that a train has knocked off
 };
+constexpr float kBoards = 6.6f; // from one to the next
 
 struct Obstacle {
     enum class Kind { Star, Block, Glove, Paper, Whale, Hammer, Wall } kind = Kind::Star;
     float place = 0.0f;
     int side = 0; // where it is; a star may be in the middle
     bool passed = false, hit = false;
-    float clock = -1.0f; // runs from when the train comes near
+    float clock = -1.0f;  // runs from when the train comes near
+    float hitFor = -1.0f; // seconds since the train has run into it
+    float sight = 56.0f;  // from here on the hammers strike and the whale comes
+    float reach = 1.0f;   // of the glove: where the train has stopped it
 };
 
 struct Jump {
-    float begin, end;
+    glm::vec3 from, to; // the ends of the rails, in the coordinates of the pad
     float least, most; // speed at the edge
     int tricks;
     float seconds; // of the player, in the air
 };
-constexpr std::array<Jump, 3> kJumps{{{84.0f, 126.0f, 30.0f, 99.0f, 2, 3.4f}, {322.0f, 382.0f, 25.0f, 33.0f, 3, 4.4f}, {577.0f, 767.0f, 44.0f, 99.0f, 4, 8.2f}}};
+constexpr std::array<Jump, 3> kJumps{{{{4.0f, 22.0f, -38.0f}, {-38.0f, 19.9f, -38.0f}, 30.0f, 99.0f, 2, 3.6f},
+                                      {{86.0f, 27.2f, 10.0f}, {86.0f, 25.5f, -38.0f}, 25.0f, 33.0f, 3, 4.6f},
+                                      {{-36.0f, 28.5f, 37.0f}, {42.0f, 24.6f, 37.0f}, 44.0f, 99.0f, 4, 7.0f}}};
+constexpr float kMiddle = 3.0f; // of the locomotive, behind the place of the train
+constexpr float kNextCar = Train::kCarLength + Train::kCarGap;
+constexpr float kRing = 0.86f; // share of the last flight where the fire burns
+const glm::vec3 kHeart(0.0f, 4.2f, 0.0f); // of a car: it turns about this in the air
+
+// One turn in the air. Every car does it by itself, as soon as it is clear of the rails.
+struct Turn {
+    std::array<float, 2> age{{0.0f, -0.14f}}; // of each car, seconds of the player
+    float length = 0.9f;
+    float roll = 0.0f, pitch = 0.0f; // the whole way; to the right, and the nose up
+    bool good = true;                // or only a stagger
+};
+
+constexpr float kStarWorth = 0.15f, kStarSide = 6.2f, kStarUp = 6.2f; // to the side of the track and above it
+
+float nearestPlace(const Track& track, const glm::vec3& p)
+{
+    float best = 0.0f, nearest = 1e9f;
+    const auto search = [&](float from, float to, float step) {
+        for (float s = from; s < to; s += step) {
+            const float d = glm::distance(track.frameAt(s).position, p);
+            if (d < nearest) {
+                nearest = d;
+                best = s;
+            }
+        }
+    };
+    search(0.0f, track.length(), 1.0f);
+    search(best - 1.0f, best + 1.0f, 0.05f);
+    return best;
+}
 
 constexpr float kFallPull = 19.0f; // half of what pulls the ink out of the loop
 
 struct Chunk {
     glm::vec3 position, velocity, axis;
     float age = 0.0f;
+    MeshPtr mesh;
+    glm::vec4 tint{1.0f};
+    bool glows = false;
 };
+
+// Where a car meets something, if it does. A touch that nobody could see is forgiven.
+constexpr float kMercy = 0.25f;
+glm::vec3 nearestOf(const Solid& car, const glm::vec3& p)
+{
+    const glm::vec3 local(glm::inverse(car.at) * glm::vec4(p, 1.0f));
+    return glm::vec3(car.at * glm::vec4(glm::clamp(local, -car.half, car.half), 1.0f));
+}
+std::optional<glm::vec3> contact(const std::vector<Solid>& cars, Solid thing)
+{
+    thing.half = glm::max(thing.half - kMercy, glm::vec3(0.05f));
+    for (const Solid& car : cars) {
+        if (touch(car, thing))
+            return nearestOf(car, glm::vec3(thing.at[3]));
+    }
+    return std::nullopt;
+}
+std::optional<glm::vec3> contact(const std::vector<Solid>& cars, const glm::vec3& center, float radius)
+{
+    for (const Solid& car : cars) {
+        if (touch(car, center, radius - kMercy))
+            return nearestOf(car, center);
+    }
+    return std::nullopt;
+}
 
 class Coaster final : public Attraction {
 public:
@@ -806,7 +896,7 @@ private:
         const glm::vec3 y(0.0f, 1.0f, 0.0f);
         return glm::mat4(glm::vec4(glm::cross(y, z), 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(f.position, 1.0f));
     }
-    glm::vec3 trainAt(const World& world) const { return on(world, m_way - 3.0f, 0.0f, 4.0f); }
+    glm::vec3 trainAt(const World& world) const { return world.train.loose.empty() ? on(world, m_way - kMiddle, 0.0f, 4.0f) : world.train.loose.front().center; }
 
     void slow(Stage& stage, float scale)
     {
@@ -814,48 +904,95 @@ private:
         m_slow = scale;
         m_slowed = true;
     }
-    void hurt(Stage& stage, const glm::vec3& p, const char* word)
+    void hurt(Stage& stage, const glm::vec3& p, const char* word) // p: where the two touch
     {
         stage.fx.hurt(p);
         stage.fx.word(word, p + glm::vec3(0.0f, 4.0f, 0.0f), hud::kRed, 1.0f);
         stage.fx.explosion(p, 1.3f);
         m_safe = 1.2f;
+        m_earned[static_cast<size_t>(m_round)] -= 0.2f * m_possible[static_cast<size_t>(m_round)];
     }
     // The train loses its speed at once; the cruise control alone would take a second.
-    void stopAt(Stage& stage, float speed)
+    void stopAt(Stage& stage, float speed, float recoil = 0.0f) // recoil: thrown back as fast as this
     {
         World& world = stage.world;
         world.train.place(world.track, world.train.position());
         m_v = speed;
+        m_recoil = recoil;
     }
-    void setGap(World& world, int jump) const
+    void setGap(World& world, int jump)
     {
-        const Jump& j = kJumps[static_cast<size_t>(jump)];
-        world.gapBegin = j.begin;
-        world.gapEnd = j.end;
+        m_gap = jump;
+        world.gapBegin = m_leaps[static_cast<size_t>(jump)].begin;
+        world.gapEnd = m_leaps[static_cast<size_t>(jump)].end;
     }
+    glm::mat4 boardPose(const World& world, const Bend& bend, int i) const; // the red arrows on the outside of a bend
+    static int boardsOf(const Bend& bend) { return static_cast<int>((bend.end - bend.begin + 6.0f) / kBoards) + 1; }
+    glm::vec3 beastHead(const Stage& stage) const;
+    glm::vec3 fallAt(const Stage& stage) const // out of the loop and past the rails below, towards the open sea
+    {
+        return m_fallFrom - glm::vec3(0.0f, m_fall + kFallPull * m_fall * m_fall, 0.0f) + stage.along({0.0f, 0.0f, 12.5f * std::min(m_fall, 1.6f)});
+    }
+    float beastSize() const { return 4.3f + 0.6f * beastBite(); }
+    float beastBite() const { return glm::clamp(1.0f - (m_way - kTail - m_beast - 6.0f) / 16.0f, 0.0f, 1.0f); }
+    void chomp(Stage& stage, const glm::vec3& p);
 
+    // The moving parts of the obstacles, for the picture and for the rules alike.
+    glm::mat4 blockPose(const World& world, const Obstacle& o) const { return facing(world, o.place, o.side < 0); }
+    glm::mat4 glovePose(const World& world, const Obstacle& o) const;
+    glm::mat4 whalePose(const World& world, const Obstacle& o) const;
+    float hammerLift(const Obstacle& o) const;
+    glm::mat4 hammerPose(const World& world, const Obstacle& o) const;
+    std::optional<glm::vec3> meets(const World& world, const std::vector<Solid>& cars, const Obstacle& o) const;
+    static glm::vec3 starAt(const World& world, const Obstacle& o) { return glm::vec3(facing(world, o.place) * glm::vec4(kStarSide * static_cast<float>(o.side), kStarUp, 0.0f, 1.0f)); }
+    void takeStars(Stage& stage, const std::vector<Solid>& cars, int points);
+    void smash(Stage& stage, const Obstacle& block);
+
+    void spread(World& world) const;
+    TrainCarPose secondPose(const World& world) const;
     void findBends(const World& world);
     void drive(Stage& stage, float acceleration, float least, float most, float dt);
     void updateBends(Stage& stage, const Input& input, float dt, float seconds);
     void updateShake(Stage& stage, const Input& input, float seconds);
     void updateBeast(Stage& stage, float dt);
     void addStars(World& world, float t) const;
+    void addChunks(World& world) const;
     void drawStars(const hud::Canvas& c, const World& world) const;
     void updateObstacles(Stage& stage, const Input& input, float dt, float seconds);
     void updateJumps(Stage& stage, const Input& input, float dt, float seconds);
     void breakWall(Stage& stage, Obstacle& wall, bool clean);
     float roundQuality(int round) const { return glm::clamp(m_earned[static_cast<size_t>(round)] / std::max(m_possible[static_cast<size_t>(round)], 1.0f), 0.0f, 1.0f); }
     float beastWay() const { return m_beast; }
-    float airShare() const
+    // How far a car has got on its flight; below 0 it is still on the rails, from 1 on again.
+    float carShare(int car) const
     {
-        const Jump& j = kJumps[static_cast<size_t>(m_jump)];
-        return glm::clamp((m_way - j.begin) / (j.end - j.begin), 0.0f, 1.0f);
+        const float k = static_cast<float>(car);
+        const float gone = m_way - kMiddle - kNextCar * k - m_flight.begin;
+        const float apart = std::sin(glm::pi<float>() * glm::clamp(gone / m_flight.whole, 0.0f, 1.0f)); // room for a somersault
+        return (gone - 4.5f * k * apart * apart) / m_flight.whole;
     }
+    float airShare() const { return glm::clamp(carShare(0), 0.0f, 1.0f); }
+    glm::vec3 flightAt(float share) const;
+    glm::vec3 flightWay(float share) const;
+    glm::mat4 askew(float share) const // leaning on the wheels of one side
+    {
+        const glm::vec3 wheel(std::copysign(2.5f, -m_askew), 0.0f, 0.0f);
+        return moved(wheel) * turned(share * m_askew, {0.0f, 0.0f, 1.0f}) * moved(-wheel);
+    }
+    glm::mat4 flyingPose(int car, float share) const;
+    glm::mat4 ringPose() const // of the ring of fire: the last flight leads through its middle
+    {
+        const glm::vec3 z = glm::normalize(m_ringWay), x = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), z));
+        return glm::mat4(glm::vec4(x, 0.0f), glm::vec4(glm::cross(z, x), 0.0f), glm::vec4(z, 0.0f), glm::vec4(m_ringAt, 1.0f));
+    }
+    void takeOff(Stage& stage, bool fast);
+    void updateFlight(Stage& stage, float dt, float seconds);
+    void touchDown(Stage& stage, int car, const TrainCarPose& pose);
+    void crunch(Stage& stage, const glm::vec3& p);
     std::pair<float, float> trickWindow(int k) const // shares of the flight
     {
         const int n = kJumps[static_cast<size_t>(m_jump)].tricks;
-        const float from = 0.07f, to = 0.86f, step = (to - from) / static_cast<float>(n);
+        const float from = 0.09f, to = 0.72f, step = (to - from) / static_cast<float>(n);
         return {from + step * static_cast<float>(k), from + step * (static_cast<float>(k) + 0.93f)};
     }
     void dial(const hud::Canvas& c, float low, float high, const char* note) const;
@@ -884,6 +1021,7 @@ private:
     float m_way = kStart;     // of the train since the seam; goes on from lap to lap
     float m_lastPlace = 0.0f;
     float m_v = 0.0f;
+    float m_recoil = 0.0f;    // the train flies back from what it has hit, units per second
     float m_lean = 0.0f;      // to the right of the driver
     float m_emit = 0.0f;
     bool m_emitNow = false;
@@ -898,6 +1036,9 @@ private:
     float m_wrong = 0.0f;
     float m_loopBegin = 0.0f, m_loopTop = 0.0f, m_loopEnd = 0.0f;
     float m_loopSpeed = 0.0f;
+    float m_crash = 0.0f;     // seconds of the player for a look at it
+    bool m_lunge = false;     // the ink jumps at a train that is too slow for the loop
+    float m_chew = 0.0f;      // seconds that it is busy with what it has bitten off
     enum class Shake { ToCome, On, Done } m_shake = Shake::ToCome; // the ink holds the caboose
     float m_shakeTime = 0.0f; // seconds of the player
     int m_shakes = 0, m_shakeSide = 0; // so many swings, and the side of the last one
@@ -911,8 +1052,12 @@ private:
     // Two
     std::vector<Obstacle> m_obstacles;
     std::array<bool, 3> m_weakHit{};
-    float m_wallTime = 0.0f;
+    float m_wallTime = 0.0f, m_wallFor = 3.8f, m_wallLeft = 0.0f;
     float m_dash = 0.0f;
+    float m_leanFor = 0.0f;   // seconds that the train goes on leaning
+    int m_leanTo = 0;
+    float m_tear = 35.0f;     // speed that tears the paper
+    float m_brisk = 1.0f;
     std::vector<Chunk> m_chunks;
     bool m_wallGone = false;
 
@@ -923,12 +1068,30 @@ private:
     float m_edge = 0.0f;      // how well, 0..1
     bool m_failed = false;
     std::array<char, 4> m_keys{};
+    std::array<float, 4> m_trickWell{}; // how fast, 0..1
     std::array<int, 4> m_trick{}; // 0 = to come, 1 = done, -1 = missed
     int m_trickNow = 0;
-    float m_spin = 0.0f, m_spinTo = 0.0f;
+    std::vector<Turn> m_turns;
+    struct Leap {
+        float begin = 0.0f, end = 0.0f; // of the gap, on the track
+    };
+    std::array<Leap, 3> m_leaps{};
+    int m_gap = 0; // the jump whose rails are missing
+    struct Flight {
+        float begin = 0.0f, whole = 1.0f; // of the way of a car's middle
+        glm::vec3 from{0.0f}, to{0.0f}, way0{0.0f}, way1{0.0f}, up0{0.0f}, up1{0.0f};
+        float sag = 0.0f; // it falls so far too short
+        bool on = false;  // until all cars are down and at rest
+    } m_flight;
+    glm::vec3 m_ringAt{0.0f}, m_ringWay{0.0f, 0.0f, 1.0f};
+    float m_askew = 0.0f;   // a train that has lost count of its turns comes down on one rail
+    float m_crunch = -1.0f; // seconds since a train that falls short has hit the ends of the rails
+    std::array<float, 2> m_down{{-1.0f, -1.0f}}; // seconds since each car has touched the rails
     float m_early = 0.0f;
     float m_fired = 0.0f;     // seconds since the ring of fire was left, 0 = not yet
     float m_fallingTo = 0.0f; // the rails that break behind the train
+    float m_calm = 27.0f, m_chance = 1.9f, m_now = 17.0f, m_after = 4.0f, m_airTime = 1.0f; // what the difficulty changes: see begin
+    float m_lastBlow = 5.6f;
     float m_reaction = 0.0f;  // of the good player
 };
 
@@ -962,6 +1125,16 @@ void Coaster::begin(Stage& stage, int round)
     train.useArcLength = true;
     train.usePhysics = false;
     train.cruiseSpeed = train.boost = train.lean = 0.0f;
+    train.loose.clear();
+    m_calm = stage.pick(24.0f, 27.0f, 33.5f);
+    m_chance = stage.pick(2.4f, 1.8f, 1.2f);
+    m_now = stage.pick(24.0f, 16.0f, 11.0f);
+    m_after = stage.pick(6.5f, 4.0f, 1.0f);
+    m_airTime = stage.pick(1.2f, 1.0f, 0.72f);
+    m_lastBlow = stage.pick(6.6f, 5.8f, 5.4f);
+    m_tear = stage.pick(31.0f, 35.0f, 37.0f);
+    m_leanFor = 0.0f;
+    m_wallFor = stage.pick(5.0f, 3.8f, 2.9f);
 
     m_over = m_slowed = m_wallGone = m_taken = m_failed = m_splashed = false;
     m_cut = true;
@@ -977,7 +1150,12 @@ void Coaster::begin(Stage& stage, int round)
     m_fall = -1.0f;
     m_jump = 0;
     m_phase = Phase::Run;
-    m_spin = m_spinTo = 0.0f;
+    m_recoil = m_crash = m_chew = 0.0f;
+    m_lunge = false;
+    m_turns.clear();
+    m_flight = {};
+    m_crunch = -1.0f;
+    m_down = {{-1.0f, -1.0f}};
     m_bends.clear();
     m_obstacles.clear();
     m_chunks.clear();
@@ -991,33 +1169,58 @@ void Coaster::begin(Stage& stage, int round)
     } else if (round == 1) {
         using Kind = Obstacle::Kind;
         const int a = stage.rng.uniform() < 0.5f ? 1 : -1, b = stage.rng.uniform() < 0.5f ? 1 : -1;
-        const auto add = [&](Kind kind, float place, int side) { m_obstacles.push_back({kind, place, side}); };
-        for (int i = 0; i < 4; ++i) {
-            add(Kind::Star, 66.0f + 6.0f * static_cast<float>(i), a);
-            add(Kind::Star, 106.0f + 6.0f * static_cast<float>(i), -a);
-        }
-        add(Kind::Block, 172.0f, a);
-        add(Kind::Glove, 222.0f, -a);
-        add(Kind::Paper, 278.0f, 0);
-        add(Kind::Glove, 326.0f, b);
-        add(Kind::Glove, 356.0f, -b);
-        add(Kind::Whale, 436.0f, 0);
-        for (int i = 0; i < 4; ++i)
-            add(Kind::Star, 466.0f + 6.0f * static_cast<float>(i), -b);
-        add(Kind::Block, 512.0f, b);
-        add(Kind::Hammer, 572.0f, a);
-        add(Kind::Hammer, 612.0f, -a);
-        add(Kind::Block, 656.0f, -b);
-        for (int i = 0; i < 4; ++i)
-            add(Kind::Paper, 716.0f + 34.0f * static_cast<float>(i), 0);
-        add(Kind::Wall, 884.0f, 0);
+        float place = 26.0f;
+        const auto add = [&](Kind kind, float after, int side) {
+            const bool again = kind == Kind::Hammer && !m_obstacles.empty() && m_obstacles.back().kind == kind;
+            place += after;
+            m_obstacles.push_back({kind, place, side});
+            m_obstacles.back().sight = kind == Kind::Whale ? stage.pick(60.0f, 58.0f, 50.0f) : again ? 42.0f : stage.pick(58.0f, 56.0f, 47.0f);
+        };
+        const auto stars = [&](int side) {
+            for (int i = 0; i < 4; ++i)
+                add(Kind::Star, i == 0 ? 40.0f : 6.0f, side);
+        };
+        const bool easy = stage.difficulty == Difficulty::Easy, hard = stage.difficulty == Difficulty::Hard;
+        stars(a);
+        stars(-a);
+        add(Kind::Block, 50.0f, a);
+        add(Kind::Glove, 50.0f, -a);
+        if (hard)
+            add(Kind::Block, 46.0f, a);
+        add(Kind::Paper, 58.0f, 0);
+        add(Kind::Glove, 54.0f, b);
+        if (!easy)
+            add(Kind::Glove, 48.0f, -b);
+        add(Kind::Whale, 86.0f, 0);
+        stars(-b);
+        add(Kind::Block, 50.0f, b);
+        if (hard)
+            add(Kind::Glove, 46.0f, -b);
+        add(Kind::Hammer, 70.0f, a);
+        if (!easy)
+            add(Kind::Hammer, 46.0f, -a);
+        add(Kind::Block, 50.0f, -b);
+        if (hard)
+            add(Kind::Glove, 44.0f, b);
+        for (int i = 0; i < (easy ? 2 : 4); ++i)
+            add(Kind::Paper, i == 0 ? 64.0f : 40.0f, 0);
+        add(Kind::Wall, 70.0f, 0);
         m_possible[1] = 0.0f;
         for (const Obstacle& o : m_obstacles)
-            m_possible[1] += o.kind == Kind::Star ? 0.1f : o.kind == Kind::Wall ? 2.0f : 1.0f;
+            m_possible[1] += o.kind == Kind::Star ? kStarWorth : o.kind == Kind::Wall ? 2.0f : 1.0f;
     } else {
+        for (size_t k = 0; k < kJumps.size(); ++k) // where the track passes the ends of the rails
+            m_leaps[k] = {nearestPlace(world.track, stage.at(kJumps[k].from)), nearestPlace(world.track, stage.at(kJumps[k].to))};
         setGap(world, 0);
+        m_jump = 2; // where the ring of fire belongs: on the way of a good flight
+        m_failed = false;
+        takeOff(stage, false);
+        m_ringWay = flightWay(kRing);
+        m_ringAt = flightAt(kRing) + glm::normalize(glm::cross(m_ringWay, glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), m_ringWay))) * kHeart.y;
+        m_flight = {};
+        m_jump = 0;
         int side = stage.rng.uniform() < 0.5f ? 1 : -1;
-        for (const float from : {168.0f, 214.0f, 418.0f, 462.0f}) { // something to do between the jumps
+        for (const float from : {m_leaps[0].end + 62.0f, m_leaps[0].end + 108.0f, m_leaps[1].end + 62.0f, m_leaps[1].end + 108.0f}) { // something to do between the jumps
             for (int i = 0; i < 3; ++i)
                 m_obstacles.push_back({Obstacle::Kind::Star, from + 7.0f * static_cast<float>(i), side});
             side = -side;
@@ -1044,8 +1247,44 @@ void Coaster::end(Stage& stage)
     train.cruiseSpeed = m_kept.cruise;
     train.boost = m_kept.boost;
     train.lean = m_kept.lean;
+    train.loose.clear();
     world.gapBegin = m_kept.gapBegin;
     world.gapEnd = m_kept.gapEnd;
+}
+
+// Rigid cars would run into each other with their roofs in a loop, and with their corners in a narrow bend. There
+// the coupling gives way.
+void Coaster::spread(World& world) const
+{
+    Train& train = world.train;
+    if (m_flight.on || train.carCount() < 2)
+        return;
+    train.loose.clear();
+    const TrainCarPose first = train.carPose(world.track, 0), second = train.carPose(world.track, 1);
+    const TrainCarPose apart = secondPose(world);
+    if (apart.body != second.body)
+        train.loose = {first, apart};
+}
+
+TrainCarPose Coaster::secondPose(const World& world) const
+{
+    Train behind = world.train;
+    behind.loose.clear();
+    const glm::mat4 first = behind.carPose(world.track, 0).body;
+    TrainCarPose second = behind.carPose(world.track, 1);
+    for (int i = 0; i < 3; ++i) {
+        const glm::vec3 along = glm::normalize(glm::vec3(first[2] + second.body[2]));
+        float room = 1e9f;
+        for (const float x : {-2.75f, 2.75f}) {
+            for (const float y : {0.8f, 8.1f})
+                room = std::min(room, glm::dot(along, glm::vec3(first * glm::vec4(x, y, -5.0f, 1.0f) - second.body * glm::vec4(x, y, 5.0f, 1.0f))));
+        }
+        if (room > 0.3f)
+            break;
+        behind.nudge(world.track, room - 0.31f);
+        second = behind.carPose(world.track, 1);
+    }
+    return second;
 }
 
 // Reads the bends from the track itself, so the limits are always true.
@@ -1094,6 +1333,14 @@ void Coaster::findBends(const World& world)
 
 void Coaster::drive(Stage& stage, float acceleration, float least, float most, float dt)
 {
+    if (m_recoil > 0.0f) {
+        Train& train = stage.world.train;
+        train.place(stage.world.track, train.position());
+        train.cruiseSpeed = 0.0f;
+        train.nudge(stage.world.track, -m_recoil * dt);
+        m_recoil -= 60.0f * dt;
+        return;
+    }
     m_v += glm::clamp(acceleration, -19.0f, 19.0f) * dt; // no more than the train can follow
     m_v = m_v < least ? std::min(m_v + 19.0f * dt, least) : m_v > most ? std::max(m_v - 19.0f * dt, most) : m_v;
     stage.world.train.cruiseSpeed = m_v;
@@ -1130,9 +1377,21 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
         for (const float side : {-2.5f, 2.5f})
             stage.fx.sparks(on(world, m_way - 1.0f, side, 0.2f), -glm::vec3(world.track.frameAt(m_way).tangent) + glm::vec3(0.0f, 0.5f, 0.0f), 3);
     }
+    spread(world);
+    const std::vector<Solid> cars = m_chunks.empty() ? std::vector<Solid>{} : trainSolids(world);
     for (Chunk& c : m_chunks) {
         c.age += dt;
         c.velocity.y -= 26.0f * dt;
+        for (const Solid& car : cars) { // bounces off the train
+            const glm::vec3 away = c.position - nearestOf(car, c.position);
+            const float far = glm::length(away);
+            if (far > 2.4f)
+                continue;
+            const glm::vec3 local(glm::inverse(car.at) * glm::vec4(c.position, 1.0f));
+            const glm::vec3 out = far > 0.05f ? away / far : glm::vec3(car.at * glm::vec4(local.x < 0.0f ? -1.0f : 1.0f, 0.4f, 0.0f, 0.0f));
+            c.position += (far > 0.05f ? 2.4f - far : 1.5f) * out;
+            c.velocity += std::max(14.0f - glm::dot(c.velocity, out), 0.0f) * out;
+        }
         const bool above = c.position.y > 0.0f;
         c.position += dt * c.velocity;
         if (above && c.position.y <= 0.0f)
@@ -1143,7 +1402,6 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
 }
 
 constexpr float kGrabAt = 290.0f; // where the ink jumps at the train: the only long straight between the bends
-constexpr int kShakes = 6;
 constexpr float kShakeTime = 4.4f;
 const glm::vec3 kInkChips{0.2f, 0.04f, 0.42f};
 
@@ -1159,14 +1417,17 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
         if (m_loopSpeed == 0.0f) {
             m_loopSpeed = m_v;
             if (m_v < 29.0f) {
-                hurt(stage, on(world, m_way - kTail, 0.0f, 5.0f), "CHOMP!");
-                m_loopSpeed = 33.0f;
+                m_lunge = true; // too slow: the ink comes in a leap
+                m_loopSpeed = 30.0f;
+                fx.word("TOO SLOW!", trainAt(world) + glm::vec3(0.0f, 14.0f, 0.0f), hud::kViolet, 0.9f);
+                fx.sound(Sound::BossRoar, 0.5f);
             } else {
-                m_earned[0] += 1.5f;
+                m_earned[0] += 0.75f + 0.75f * glm::clamp((m_v - 29.0f) / 9.0f, 0.0f, 1.0f);
                 fx.score(200, trainAt(world));
                 fx.sound(Sound::Whistle);
             }
             m_beast = std::max(m_beast, m_way - kTail - 24.0f);
+            m_chew = 0.0f;
         }
         const float up = glm::clamp((world.track.frameAt(m_way - 8.0f).position.y - 12.0f) / 32.0f, 0.0f, 1.0f);
         if (m_fall >= 0.0f && !m_splashed) // stays to watch
@@ -1205,7 +1466,7 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
             bend.done = true;
             if (!bend.tipped) {
                 const bool brave = bend.most > 0.8f * bend.limit;
-                m_earned[0] += brave ? 1.0f : 0.7f;
+                m_earned[0] += glm::clamp(0.45f + 2.2f * (bend.most / bend.limit - 0.72f), 0.45f, 1.0f); // courage pays
                 fx.score(brave ? 100 : 50, p);
                 if (brave)
                     fx.word("SMOOTH!", p + glm::vec3(0.0f, 5.0f, 0.0f), hud::kTeal, 0.7f);
@@ -1217,19 +1478,48 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
     float wish = 0.0f; // lean, to the right
     if (m_tipping >= 0) {
         Bend& bend = m_bends[static_cast<size_t>(m_tipping)];
-        constexpr float kChance = 1.9f; // seconds to answer
         m_tip += seconds;
         const int key = (input.right ? 1 : 0) - (input.left ? 1 : 0);
         if (key == -bend.side)
             m_wrong += seconds;
         slow(stage, 0.17f);
-        wish = -static_cast<float>(bend.side) * (0.22f + 0.5f * eased((m_tip + m_wrong) / kChance));
+        const float share = std::min((m_tip + m_wrong) / m_chance, 1.0f);
+        wish = -static_cast<float>(bend.side) * (0.2f + 0.72f * share * share * (1.6f - 0.6f * share)); // slowly first, then for good
         if (m_emitNow) // the outer rail burns
             fx.sparks(on(world, m_way - 4.0f, -2.5f * static_cast<float>(bend.side), 0.3f), world.track.frameAt(m_way).tangent * -1.0f + glm::vec3(0.0f, 0.7f, 0.0f), 4);
-        if (key == bend.side && m_tip > 0.15f) {
+        std::optional<glm::vec3> crash; // it falls onto the boards beside the track
+        const std::vector<Solid> cars = trainSolids(world);
+        for (int i = 0; i < boardsOf(bend); ++i) {
+            if (bend.broken & (1u << i))
+                continue;
+            const glm::mat4 board = boardPose(world, bend, i);
+            const std::optional<glm::vec3> p = contact(cars, {board, {2.6f, 1.5f, 0.3f}});
+            if (!p)
+                continue;
+            crash = p;
+            bend.broken |= 1u << i;
+            Chunk c;
+            c.position = glm::vec3(board[3]);
+            c.velocity = -16.0f * glm::vec3(board[2]) + 0.5f * m_v * world.track.frameAt(m_way).tangent + glm::vec3(0.0f, stage.rng.range(9.0f, 17.0f), 0.0f);
+            c.axis = glm::normalize(glm::vec3(stage.rng.range(-1.0f, 1.0f), 0.6f, stage.rng.range(-1.0f, 1.0f)));
+            c.mesh = chevronMesh();
+            c.tint = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
+            c.glows = true;
+            m_chunks.push_back(c);
+        }
+        if (!crash && share >= 1.0f && std::abs(m_lean) > 0.88f)
+            crash = on(world, m_way - kMiddle, -6.0f * static_cast<float>(bend.side), 2.0f);
+        if (crash) {
+            m_tipping = -1;
+            m_crash = 0.55f;
+            hurt(stage, *crash, "CRASH!");
+            fx.hitStop(0.1f);
+            fx.shatter(*crash, 2.5f, 40, {0.9f, 0.1f, 0.06f}, 1.4f);
+            stopAt(stage, 13.0f);
+        } else if (key == bend.side && m_tip > 0.15f) {
             m_tipping = -1;
             m_v = std::min(m_v, bend.limit);
-            m_earned[0] += 0.6f;
+            m_earned[0] += 0.35f;
             const glm::vec3 p = trainAt(world);
             fx.hitStop(0.08f);
             fx.shake(0.5f);
@@ -1237,11 +1527,11 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
             fx.word("SAVED!", p + glm::vec3(0.0f, 6.0f, 0.0f), hud::kGreen, 1.0f);
             fx.sparks(on(world, m_way - 2.0f, 2.5f * static_cast<float>(bend.side), 0.3f), {0.0f, 1.0f, 0.0f}, 24);
             fx.soundAt(Sound::WeakHit, p, 0.8f);
-        } else if (m_tip + m_wrong > kChance) {
-            m_tipping = -1;
-            hurt(stage, trainAt(world), "CRASH!");
-            stopAt(stage, 11.0f);
         }
+    }
+    if (m_crash > 0.0f) {
+        m_crash -= seconds;
+        slow(stage, 0.4f);
     }
     if (m_shake == Shake::ToCome && m_way > kGrabAt && m_tipping < 0) {
         m_shake = Shake::On;
@@ -1278,7 +1568,7 @@ void Coaster::updateShake(Stage& stage, const Input& input, float seconds)
     m_shakeTime += seconds;
     slow(stage, 0.14f);
     const float tail = m_way - kTail;
-    m_beast += (tail - 4.5f - m_beast) * std::min(9.0f * seconds, 1.0f);
+    m_beast += (tail - 9.5f - m_beast) * std::min(9.0f * seconds, 1.0f);
     const glm::vec3 p = on(world, tail, 0.0f, 5.0f);
     const int key = (input.right && !m_wasRight ? 1 : 0) - (input.left && !m_wasLeft ? 1 : 0);
     if (key != 0 && key != m_shakeSide) {
@@ -1289,10 +1579,10 @@ void Coaster::updateShake(Stage& stage, const Input& input, float seconds)
         fx.sparks(on(world, m_way - 12.0f, 2.5f * static_cast<float>(key), 0.3f), {0.0f, 1.0f, 0.0f}, 10);
         fx.soundAt(Sound::WeakHit, p, 0.4f + 0.08f * static_cast<float>(m_shakes));
     }
-    if (m_shakes >= kShakes) {
+    if (m_shakes >= stage.pick(5, 6, 8)) {
         m_shake = Shake::Done;
         m_flung = 1.15f;
-        m_earned[0] += 1.0f;
+        m_earned[0] += glm::clamp(1.5f - m_shakeTime / kShakeTime, 0.4f, 1.0f); // the sooner the better
         fx.hitStop(0.1f);
         fx.impact(0.1f);
         fx.shake(0.8f);
@@ -1305,10 +1595,40 @@ void Coaster::updateShake(Stage& stage, const Input& input, float seconds)
     } else if (m_shakeTime > kShakeTime) {
         m_shake = Shake::Done;
         m_cut = true;
-        m_beast = tail - 30.0f;
-        hurt(stage, p, "CHOMP!");
-        m_v = 24.0f;
+        chomp(stage, p);
     }
+}
+
+// It has bitten off a piece, and chews on it while the train gets away.
+void Coaster::chomp(Stage& stage, const glm::vec3& p)
+{
+    hurt(stage, p, "CHOMP!");
+    stage.fx.shatter(p, 2.2f, 36, {0.75f, 0.1f, 0.08f}, 1.4f);
+    stage.fx.sound(Sound::BossRoar, 0.5f);
+    m_v = std::max(m_v, 26.0f); // it throws the train ahead
+    m_chew = 1.4f;
+}
+
+glm::vec3 Coaster::beastHead(const Stage& stage) const
+{
+    const Frame head = stage.world.track.frameAt(m_beast);
+    glm::vec3 middle = head.position + (4.2f + 0.7f * std::sin(7.0f * stage.time)) * head.up;
+    if (m_shake == Shake::On) { // hangs on to the caboose, wherever that swings
+        const glm::mat4 caboose = stage.world.train.carPose(stage.world.track, stage.world.train.carCount() - 1).body;
+        middle = glm::mix(middle, glm::vec3(caboose * glm::vec4(0.0f, 8.6f + 0.6f * std::sin(7.0f * stage.time), -10.6f, 1.0f)), eased(4.0f * m_shakeTime));
+    }
+    if (m_flung > 0.0f)
+        middle.y += 5.0f * m_flung / 1.15f + 9.0f * std::sin(glm::pi<float>() * glm::clamp(1.0f - m_flung / 1.15f, 0.0f, 1.0f));
+    if (m_fall >= 0.0f)
+        middle = fallAt(stage);
+    return middle;
+}
+
+glm::mat4 Coaster::boardPose(const World& world, const Bend& bend, int i) const
+{
+    const Frame f = world.track.frameAt(bend.begin - 4.0f + kBoards * static_cast<float>(i));
+    const glm::vec3 out = static_cast<float>(bend.side) * f.right; // away from the inside
+    return glm::mat4(glm::vec4(glm::cross(f.up, -out), 0.0f), glm::vec4(f.up, 0.0f), glm::vec4(-out, 0.0f), glm::vec4(f.position + 8.3f * out + 3.2f * f.up, 1.0f));
 }
 
 // The ink that woke up: it eats who is too slow, and falls out of the loop.
@@ -1319,14 +1639,15 @@ void Coaster::updateBeast(Stage& stage, float dt)
     const float tail = m_way - kTail;
     if (m_fall >= 0.0f) {
         m_fall += dt;
-        const float y = m_fallFrom.y - m_fall - kFallPull * m_fall * m_fall;
+        const glm::vec3 at = fallAt(stage);
+        const float y = at.y;
         if (!m_splashed) {
             slow(stage, m_fall < 0.9f ? 0.36f : 0.55f);
             if (m_emitNow)
-                fx.shatter({m_fallFrom.x, y + 4.0f, m_fallFrom.z}, 3.0f, 4, kInkChips, 1.4f);
+                fx.shatter(at + glm::vec3(0.0f, 4.0f, 0.0f), 3.0f, 4, kInkChips, 1.4f);
             if (y < 1.0f) {
                 m_splashed = true;
-                const glm::vec3 p(m_fallFrom.x, 0.0f, m_fallFrom.z);
+                const glm::vec3 p(at.x, 0.0f, at.z);
                 fx.splash(p, 6.0f);
                 fx.ripple(p, 14.0f, -9.0f);
                 for (int i = 0; i < 9; ++i) { // a crown of ink
@@ -1348,8 +1669,8 @@ void Coaster::updateBeast(Stage& stage, float dt)
             const float before = m_done;
             m_done += dt;
             for (int i = 0; i < 4; ++i) { // jets around the place where it went down
-                const float at = 0.15f + 0.22f * static_cast<float>(i);
-                if (before < at && m_done >= at) {
+                const float when = 0.15f + 0.22f * static_cast<float>(i);
+                if (before < when && m_done >= when) {
                     const float a = 1.7f * static_cast<float>(i);
                     fx.firework(m_fallFrom + glm::vec3(16.0f * std::sin(a), 4.0f + 3.0f * static_cast<float>(i), 16.0f * std::cos(a)), i % 2 ? glm::vec3(1.0f, 0.6f, 0.05f) : glm::vec3(0.1f, 0.75f, 0.9f));
                 }
@@ -1357,9 +1678,22 @@ void Coaster::updateBeast(Stage& stage, float dt)
         }
         return;
     }
+    // It bites where its head touches the caboose.
+    const auto bites = [&]() { return distance(trainSolids(world).back(), beastHead(stage)) < beastSize() - kMercy; };
+    if (m_lunge) {
+        m_beast += (m_v + 34.0f) * dt;
+        if (m_emitNow)
+            fx.shatter(beastHead(stage), 3.0f, 3, kInkChips, 1.3f);
+        if (bites()) {
+            m_lunge = false;
+            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)));
+            m_loopSpeed = 36.0f;
+        }
+        return;
+    }
     if (m_loopSpeed > 0.0f) { // right behind, until the top
         m_beast += (tail - 9.0f - m_beast) * std::min(3.0f * dt, 1.0f) + m_v * dt * 0.7f;
-        m_beast = std::min(m_beast, tail - 6.0f);
+        m_beast = std::min(m_beast, tail - 16.0f); // its face behind the caboose, on the short way inside of the loop
         if (m_beast > m_loopTop - 2.0f) {
             m_fall = 0.0f;
             const Frame f = world.track.frameAt(m_beast);
@@ -1377,15 +1711,17 @@ void Coaster::updateBeast(Stage& stage, float dt)
             fx.shatter(on(world, m_beast, 0.0f, 8.0f), 3.0f, 4, kInkChips, 1.3f);
         return;
     }
+    if (m_chew > 0.0f) {
+        m_chew -= dt;
+        m_beast += 4.0f * dt;
+        return;
+    }
     const float gap = tail - m_beast;
-    m_beast += glm::clamp(16.0f + 0.4f * (gap - 14.0f), 11.0f, 43.0f) * dt;
-    if (m_beast > tail - 5.0f && m_tipping < 0) {
-        if (m_safe <= 0.0f) {
-            hurt(stage, on(world, tail, 0.0f, 5.0f), "CHOMP!");
-            fx.sound(Sound::BossRoar, 0.5f);
-            m_v = std::max(m_v, 20.0f); // it throws the train ahead
-        }
-        m_beast = tail - 30.0f;
+    m_beast += glm::clamp(stage.pick(14.0f, 16.0f, 18.5f) + 0.4f * (gap - 14.0f), 11.0f, 43.0f) * dt;
+    if (m_tipping < 0) {
+        if (bites() && m_safe <= 0.0f)
+            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)));
+        m_beast = std::min(m_beast, tail - 4.0f); // not into the caboose
     }
     if (m_emitNow && gap < 40.0f)
         fx.shatter(on(world, m_beast + 2.0f, 0.0f, 1.0f), 2.5f, 1, {0.03f, 0.02f, 0.05f}, 1.2f);
@@ -1393,9 +1729,146 @@ void Coaster::updateBeast(Stage& stage, float dt)
 
 // ---- Two: obstacles ------------------------------------------------------------------------------------------------------
 
-constexpr float kCalm = 27.0f, kDash = 46.0f;
+constexpr float kDash = 46.0f;
 constexpr float kWallNear = 50.0f; // where the time slows down before the last wall
-constexpr float kWallTime = 3.8f;
+
+constexpr float kTailPast = -(kNose + kTail + 1.0f); // so far behind the nose the whole train is through
+constexpr float kWindUp = 0.32f, kPunch = 0.11f, kHold = 0.1f, kBack = 0.35f; // of the glove, seconds
+constexpr float kLeapFrom = 1.2f, kLeapTime = 2.0f; // of the whale, seconds since it was seen
+constexpr float kWhaleOut = 2.95f, kHammerOut = 2.85f; // from then on the way is free
+
+glm::mat4 Coaster::glovePose(const World& world, const Obstacle& o) const
+{
+    const float c = o.clock;
+    float out = 0.0f;
+    if (o.hitFor >= 0.0f)
+        out = o.reach * (1.0f - eased((o.hitFor - 0.12f) / 0.3f)); // it stays where it has met the train, then springs back
+    else if (c >= 0.0f && c < kWindUp)
+        out = -0.14f * eased(1.3f * c / kWindUp);
+    else if (c >= kWindUp && c < kWindUp + kPunch)
+        out = glm::mix(-0.14f, 1.0f, (c - kWindUp) / kPunch);
+    else if (c >= kWindUp + kPunch) {
+        const float back = c - kWindUp - kPunch - kHold;
+        out = 1.0f - eased(back / kBack) + 0.05f * std::sin(30.0f * std::max(back, 0.0f)) * std::exp(-4.0f * std::max(back, 0.0f));
+    }
+    const float ahead = o.place - m_way - kNose;
+    const float ready = c < kWindUp && ahead < 60.0f ? 0.3f * std::sin(40.0f * m_clock) : 0.0f; // it trembles
+    const float flat = o.hitFor >= 0.0f ? 1.0f - 0.35f * std::exp(-9.0f * o.hitFor) : 1.0f; // squashed by the blow
+    const float size = 1.0f + 0.25f * std::max(out, 0.0f);
+    return facing(world, o.place, o.side < 0) * moved({7.6f - 6.0f * out, 5.4f + 0.3f * ready, ready}) * scaled({size * flat, size / std::sqrt(flat), size / std::sqrt(flat)});
+}
+
+// It leaps over the track. A train that it falls upon throws it up again.
+glm::mat4 Coaster::whalePose(const World& world, const Obstacle& o) const
+{
+    const glm::mat4 at = facing(world, o.place);
+    const float k = (o.clock - kLeapFrom) / kLeapTime, water = -at[3].y;
+    const float top = 13.0f - water;
+    float y = water - 5.0f + top * 4.0f * k * (1.0f - k), roll = 0.35f * std::sin(3.0f * k);
+    float pitch = std::atan2(top * 4.0f * (1.0f - 2.0f * k), 50.0f);
+    if (o.hitFor >= 0.0f) {
+        const float t = std::min(o.hitFor / 1.1f, 1.0f);
+        y += 11.0f * std::sin(glm::pi<float>() * std::pow(t, 0.6f));
+        roll += kTwoPi * eased(t); // rolls over the roof
+    }
+    return at * moved({glm::mix(25.0f, -25.0f, k), y, 0.0f}) * turned(-0.5f * glm::pi<float>(), {0.0f, 1.0f, 0.0f}) * turned(-pitch, {1.0f, 0.0f, 0.0f}) *
+           turned(roll, {0.0f, 0.0f, 1.0f}) * scaled(glm::vec3(1.12f));
+}
+
+// Three blows, then it rests, and one more for those who sleep. 1 is up, 0 lies on the rails.
+float Coaster::hammerLift(const Obstacle& o) const
+{
+    const float c = o.clock;
+    const auto blow = [c](float at) {
+        if (c < at) {
+            const float t = glm::clamp((at - c) / 0.2f, 0.0f, 1.0f); // falls faster and faster
+            return 1.0f - (1.0f - t) * (1.0f - t) + 0.13f * std::max(1.0f - std::abs(at - 0.32f - c) / 0.14f, 0.0f);
+        }
+        return eased((c - at - 0.2f) / 0.45f);
+    };
+    const float lift = c < 0.0f ? 1.0f : c < 0.85f ? blow(0.35f) : c < 1.85f ? blow(1.35f) : c < 4.0f ? blow(2.35f) : blow(m_lastBlow);
+    if (o.hitFor < 0.0f)
+        return lift;
+    return glm::mix(o.reach, 1.0f, eased(o.hitFor / 0.35f)) + 0.12f * std::exp(-3.0f * o.hitFor) * std::sin(14.0f * o.hitFor); // bounces off
+}
+
+glm::mat4 Coaster::hammerPose(const World& world, const Obstacle& o) const
+{
+    return facing(world, o.place, o.side < 0) * moved({12.0f, 4.6f, 0.0f}) * turned(-1.15f * hammerLift(o), {0.0f, 0.0f, 1.0f});
+}
+
+// Where the train touches an obstacle as it is drawn right now.
+std::optional<glm::vec3> Coaster::meets(const World& world, const std::vector<Solid>& cars, const Obstacle& o) const
+{
+    using Kind = Obstacle::Kind;
+    if (std::abs(o.place - m_way + 10.0f) > 45.0f)
+        return std::nullopt;
+    switch (o.kind) {
+    case Kind::Block: { // the slanting side towards the track
+        const glm::vec3 low(blockEdge(4.0f), 4.0f, 0.0f), high(blockEdge(12.5f), 12.5f, 0.0f);
+        const float turn = std::atan2(low.x - high.x, high.y - low.y);
+        return contact(cars, Solid{blockPose(world, o) * moved(0.5f * (low + high)) * turned(turn, {0.0f, 0.0f, 1.0f}) * moved({2.0f, 0.0f, 0.0f}), {2.0f, 0.5f * glm::distance(low, high), 0.9f}});
+    }
+    case Kind::Glove: {
+        const glm::mat4 m = glovePose(world, o);
+        return contact(cars, glm::vec3(m * glm::vec4(2.2f, 0.0f, 0.0f, 1.0f)), 2.2f * glm::length(glm::vec3(m[1])));
+    }
+    case Kind::Whale: {
+        if (o.clock < kLeapFrom)
+            return std::nullopt;
+        const glm::mat4 m = whalePose(world, o);
+        constexpr std::array<glm::vec2, 6> kBody{{{-9.0f, 1.2f}, {-5.0f, 2.3f}, {-1.0f, 3.5f}, {3.0f, 4.3f}, {6.0f, 4.1f}, {8.6f, 3.0f}}}; // place and radius
+        for (const glm::vec2& ball : kBody) {
+            if (const std::optional<glm::vec3> p = contact(cars, glm::vec3(m * glm::vec4(0.0f, 0.0f, ball.x, 1.0f)), 1.12f * ball.y))
+                return p;
+        }
+        return std::nullopt;
+    }
+    case Kind::Hammer: return contact(cars, Solid{hammerPose(world, o) * moved({-12.0f, 0.0f, 0.0f}), {2.8f, 4.0f, 2.8f}});
+    default: return std::nullopt;
+    }
+}
+
+// A star is taken by the car that touches it.
+void Coaster::takeStars(Stage& stage, const std::vector<Solid>& cars, int points)
+{
+    World& world = stage.world;
+    Fx& fx = stage.fx;
+    for (Obstacle& o : m_obstacles) {
+        if (o.kind != Obstacle::Kind::Star || o.passed || o.place - m_way > 10.0f)
+            continue;
+        const glm::vec3 star = starAt(world, o);
+        if (std::any_of(cars.begin(), cars.end(), [&](const Solid& car) { return distance(car, star) < 2.0f; })) {
+            o.passed = o.hit = true;
+            fx.score(points, star);
+            fx.shatter(star, 0.8f, 14, {1.0f, 0.7f, 0.05f}, 0.8f);
+            fx.sound(Sound::Pickup, 0.6f);
+            if (m_round == 1)
+                m_earned[1] += kStarWorth;
+            else if (m_jump == 2) // steam for the turbo
+                m_v = std::min(m_v + 2.0f, 50.0f);
+        } else if (o.place - m_way < kTailPast + kNose) {
+            o.passed = true;
+            fx.miss();
+        }
+    }
+}
+
+// The block breaks off and flies ahead of the train.
+void Coaster::smash(Stage& stage, const Obstacle& block)
+{
+    const glm::mat4 at = blockPose(stage.world, block);
+    const glm::vec3 ahead = stage.world.track.frameAt(block.place).tangent;
+    for (int i = 0; i < 12; ++i) {
+        const float y = 4.7f + 1.42f * static_cast<float>(i / 2), x = blockEdge(y) + (i % 2 ? 6.6f : 2.2f);
+        Chunk c;
+        c.position = glm::vec3(at * glm::vec4(std::min(x, 7.0f), y, 0.0f, 1.0f));
+        c.velocity = ahead * stage.rng.range(16.0f, 34.0f) + glm::vec3(at[0]) * stage.rng.range(6.0f, 20.0f) + glm::vec3(0.0f, stage.rng.range(5.0f, 19.0f), 0.0f);
+        c.axis = glm::normalize(glm::vec3(stage.rng.range(-1.0f, 1.0f), 0.7f, stage.rng.range(-1.0f, 1.0f)));
+        c.mesh = plankMesh(i / 2 % 2 == 1);
+        m_chunks.push_back(c);
+    }
+}
 
 void Coaster::breakWall(Stage& stage, Obstacle& wall, bool clean)
 {
@@ -1412,6 +1885,7 @@ void Coaster::breakWall(Stage& stage, Obstacle& wall, bool clean)
         c.position = glm::vec3(at * glm::vec4(from, 1.0f));
         c.velocity = ahead * stage.rng.range(6.0f, 34.0f) + glm::vec3(at[0]) * (1.7f * from.x + stage.rng.range(-5.0f, 5.0f)) + glm::vec3(0.0f, stage.rng.range(4.0f, 22.0f), 0.0f);
         c.axis = glm::normalize(glm::vec3(stage.rng.range(-1.0f, 1.0f), 1.1f, stage.rng.range(-1.0f, 1.0f)));
+        c.mesh = brickMesh();
         m_chunks.push_back(c);
     }
     fx.explosion(p, 4.0f);
@@ -1426,7 +1900,7 @@ void Coaster::breakWall(Stage& stage, Obstacle& wall, bool clean)
         fx.flash({1.0f, 0.9f, 0.6f}, 0.25f);
         fx.word("KA-BOOM!", p + glm::vec3(0.0f, 19.0f, 0.0f), hud::kOrange, 1.9f);
         fx.score(400, p);
-        m_earned[1] += 2.0f;
+        m_earned[1] += 1.2f + 0.8f * glm::clamp(2.0f * m_wallLeft, 0.0f, 1.0f);
     }
 }
 
@@ -1438,109 +1912,134 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
     const Obstacle& wall = m_obstacles.back();
     const float toWall = wall.place - m_way - kNose;
 
-    const int side = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    int side = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    m_leanFor = side != 0 ? stage.pick(0.55f, 0.18f, 0.0f) : m_leanFor - seconds; // a finger that slips does no harm at once
+    if (side != 0)
+        m_leanTo = side;
+    else if (m_leanFor > 0.0f)
+        side = m_leanTo;
     m_lean += (0.56f * static_cast<float>(side) - m_lean) * std::min(10.0f * dt, 1.0f);
     world.train.lean = std::abs(m_lean) < 0.004f ? 0.0f : -m_lean;
-    const int lane = m_lean > 0.2f ? 1 : m_lean < -0.2f ? -1 : 0;
 
     const bool last = !wall.passed && toWall < kWallNear;
     const bool dashing = (input.dash && !input.down) || last || m_wallGone;
     if (dashing && m_dash <= 0.0f && !last && !m_wallGone)
         fx.sound(Sound::PowerUp, 0.35f);
     m_dash = glm::clamp(m_dash + (dashing ? 5.0f : -5.0f) * seconds, 0.0f, 1.0f);
-    const float wish = input.down && !last ? 3.0f : dashing ? kDash : kCalm;
-    drive(stage, m_v < wish ? 19.0f : -19.0f, 3.0f, std::max(wish, m_v), dt);
-    if (m_v < wish + 0.4f && m_v > wish - 0.4f)
-        m_v = wish;
+    const float wish = input.down && !last ? 3.0f : dashing ? kDash : m_calm;
+    drive(stage, (wish - m_v) / std::max(dt, 1e-4f), 0.0f, std::max(wish, m_v), dt);
     if (dashing && m_emitNow) {
         for (const float x : {-1.9f, 1.9f})
             fx.trail(on(world, m_way - kTail, x, 1.6f), 1.3f);
     }
 
+    const std::vector<Solid> cars = trainSolids(world);
+    takeStars(stage, cars, 25);
+    m_brisk = 1.0f;
     for (Obstacle& o : m_obstacles) {
         const float ahead = o.place - m_way - kNose; // of the buffers
         if (o.clock >= 0.0f)
             o.clock += dt;
-        if (o.passed || ahead > 70.0f)
+        if (o.hitFor >= 0.0f)
+            o.hitFor += dt;
+        if (o.passed || ahead > 70.0f || o.kind == Kind::Star)
             continue;
-        const glm::vec3 front = on(world, m_way + kNose, 0.0f, 5.0f);
-        const auto fail = [&](const char* word, float speed) {
-            o.passed = o.hit = true;
-            if (m_safe <= 0.0f) {
-                hurt(stage, front, word);
-                stopAt(stage, speed);
-            }
+        const float hand = static_cast<float>(o.side);
+        const auto fail = [&](const glm::vec3& p, const char* word, float speed, float recoil) {
+            o.hit = true;
+            o.hitFor = 0.0f;
+            fx.miss();
+            if (m_safe > 0.0f)
+                return; // one blow at a time
+            hurt(stage, p, word);
+            fx.hitStop(0.1f);
+            stopAt(stage, speed, recoil);
         };
-        const auto pass = [&](int points) {
+        const auto pass = [&](int points, float worth) {
             o.passed = true;
-            m_earned[1] += o.kind == Kind::Star ? 0.1f : 1.0f;
-            fx.score(points, front + glm::vec3(0.0f, 5.0f, 0.0f));
+            m_earned[1] += worth;
+            fx.score(points, trainAt(world) + glm::vec3(0.0f, 5.0f, 0.0f));
         };
+        const auto comes = [&](float when) { return o.clock >= when && o.clock - dt < when; };
+        const std::optional<glm::vec3> touched = o.hit ? std::nullopt : meets(world, cars, o);
         switch (o.kind) {
-        case Kind::Star:
-            if (ahead < 1.0f) {
-                if (lane == o.side) {
-                    pass(25);
-                    o.hit = true;
-                    fx.shatter(on(world, o.place, 6.2f * static_cast<float>(o.side), 6.5f), 0.8f, 12, {1.0f, 0.7f, 0.05f}, 0.8f);
-                    fx.sound(Sound::Pickup, 0.6f);
-                } else {
-                    o.passed = true;
-                    fx.miss();
-                }
+        case Kind::Star: break;
+        case Kind::Block:
+            if (touched) {
+                fail(*touched, "BONK!", 0.0f, 20.0f);
+                m_lean = -0.45f * hand; // thrown aside by its slanting edge
+                smash(stage, o);
+                fx.shatter(*touched, 2.0f, 30, {1.0f, 0.8f, 0.1f}, 1.4f);
+            } else if (ahead < kTailPast) {
+                if (!o.hit)
+                    pass(80, 1.0f);
+                o.passed = true;
             }
             break;
-        case Kind::Block:
         case Kind::Glove:
-            if (o.kind == Kind::Glove && o.clock < 0.0f && ahead < 15.0f) {
+            // The blow is meant for the middle of the locomotive
+            if (o.clock < 0.0f && ahead + kNose + kMiddle < (kWindUp + kPunch) * std::max(m_v, 6.0f)) {
                 o.clock = 0.0f;
-                fx.soundAt(Sound::FanShot, on(world, o.place, 8.0f * static_cast<float>(o.side), 5.0f), 0.8f);
+                fx.soundAt(Sound::FanShot, on(world, o.place, 8.0f * hand, 5.0f), 0.8f);
             }
-            if (ahead < 0.0f) {
-                if (lane == -o.side) {
-                    pass(80);
-                    fx.streak(front, front - 14.0f * world.track.frameAt(m_way).tangent, 0.4f);
-                    if (o.kind == Kind::Glove)
-                        fx.word("WHIFF!", on(world, o.place, 7.0f * static_cast<float>(o.side), 9.0f), hud::kTeal, 0.65f);
-                } else {
-                    fail(o.kind == Kind::Glove ? "POW!" : "BONK!", 13.0f);
-                }
+            if (touched) {
+                const float moving = (o.clock - kWindUp) / kPunch;
+                for (o.reach = glm::clamp(glm::mix(-0.14f, 1.0f, moving), 0.0f, 1.0f), o.hitFor = 0.0f; o.reach > 0.05f && meets(world, cars, o);)
+                    o.reach -= 0.02f; // it does not get into the train
+                fail(*touched, "POW!", 13.0f, 0.0f);
+                m_lean = -0.62f * hand; // knocked over to the other side
+                fx.sparks(*touched, on(world, o.place, 0.0f, 3.0f) - on(world, o.place, hand, 0.0f), 26);
+            } else if (!o.hit && comes(kWindUp + kPunch + 0.05f)) {
+                fx.word("WHIFF!", on(world, o.place, 7.0f * hand, 11.5f), hud::kTeal, 0.65f);
+                fx.puff(on(world, o.place, 1.5f * hand, 5.4f), 6.0f * hand * world.track.frameAt(o.place).right, 1.2f);
+            }
+            if (ahead < kTailPast) {
+                if (!o.hit)
+                    pass(80, 1.0f);
+                o.passed = true;
             }
             break;
         case Kind::Paper:
-            if (ahead < 0.5f) {
-                const glm::vec3 p = on(world, o.place, 0.0f, 6.0f);
-                o.hit = true;
-                fx.shatter(p, 4.5f, 50, {1.0f, 0.88f, 0.68f}, 1.5f);
-                fx.shatter(p, 3.0f, 26, {0.85f, 0.06f, 0.04f}, 1.3f);
-                if (m_v > 37.0f) {
-                    pass(100);
+            if (o.hit) { // it has thrown the train back, and gives way to the next push
+                if (ahead < kTailPast)
+                    o.passed = true;
+            } else if (ahead < 0.2f) {
+                const glm::vec3 p = on(world, o.place, 0.0f, 5.0f);
+                const auto tear = [&](int count) {
+                    fx.shatter(p, 4.5f, count, {1.0f, 0.88f, 0.68f}, 1.5f);
+                    fx.shatter(p, 3.0f, count / 2, {0.85f, 0.06f, 0.04f}, 1.3f);
+                };
+                if (m_v > m_tear) {
+                    o.hit = true;
+                    o.hitFor = 1.0f;
+                    pass(100, glm::clamp(0.4f + 0.6f * (m_v - m_tear) / 9.0f, 0.4f, 1.0f)); // the faster the better
+                    tear(50);
                     fx.hitStop(0.05f);
                     fx.shake(0.45f);
-                    fx.word("RRRIP!", p + glm::vec3(0.0f, 6.0f, 0.0f), hud::kPink, 1.0f);
+                    fx.word("RRRIP!", p + glm::vec3(0.0f, 7.0f, 0.0f), hud::kPink, 1.0f);
                     fx.soundAt(Sound::FishLeap, p);
                     for (int i = -2; i <= 2; ++i)
                         fx.streak(p, p + 26.0f * world.track.frameAt(o.place).tangent + glm::vec3(0.0f, 3.0f * static_cast<float>(i), 0.0f) + 3.0f * static_cast<float>(i) * world.track.frameAt(o.place).right, 0.35f);
                 } else {
-                    fail("BOING!", 9.0f);
+                    fail(p, "BOING!", 0.0f, 22.0f);
+                    tear(16);
                 }
             }
             break;
         case Kind::Whale: {
-            if (o.clock < 0.0f && ahead < 58.0f) {
+            m_brisk = glm::clamp(1.35f - 0.4f * (o.clock - kWhaleOut), 0.3f, 1.0f); // who sleeps at the green light gets less
+            if (o.clock < 0.0f && ahead < o.sight) {
                 o.clock = 0.0f;
                 fx.word("!", on(world, o.place, 0.0f, 16.0f), hud::kRed, 1.2f);
                 fx.sound(Sound::Whirlpool, 0.6f);
             }
-            const float t = o.clock;
-            const auto passes = [&](float when) { return t >= when && t - dt < when; };
-            if (passes(1.35f)) {
+            if (comes(kLeapFrom)) {
                 const glm::vec3 p = on(world, o.place, 25.0f, 0.0f);
                 fx.splash({p.x, 0.0f, p.z}, 4.0f);
                 fx.ripple({p.x, 0.0f, p.z}, 9.0f, -5.0f);
                 fx.sound(Sound::Splash);
             }
-            if (passes(3.35f)) {
+            if (comes(kLeapFrom + kLeapTime)) {
                 const glm::vec3 p = on(world, o.place, -25.0f, 0.0f);
                 fx.splash({p.x, 0.0f, p.z}, 6.0f);
                 fx.ripple({p.x, 0.0f, p.z}, 13.0f, -8.0f);
@@ -1548,24 +2047,25 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                 fx.word("SPLOOSH!", {p.x, 9.0f, p.z}, hud::kBlue, 1.1f);
                 fx.sound(Sound::Splash);
             }
-            if (t > 1.2f && t < 3.0f && m_emitNow) {
-                const glm::vec3 p = on(world, o.place, glm::mix(25.0f, -25.0f, (t - 1.35f) / 2.0f), 2.0f);
-                fx.puff(p, {0.0f, -3.0f, 0.0f}, 1.0f);
+            if (o.clock > kLeapFrom && o.clock < kLeapFrom + 0.9f * kLeapTime && m_emitNow)
+                fx.puff(glm::vec3(whalePose(world, o)[3]) - glm::vec3(0.0f, 4.0f, 0.0f), {0.0f, -3.0f, 0.0f}, 1.0f);
+            if (touched) {
+                fail(*touched, "WHALE!", 0.0f, 24.0f);
+                fx.splash(*touched, 2.5f);
             }
-            if (ahead < -1.0f) {
-                if (t < 2.85f)
-                    fail("WHALE!", 8.0f);
-                else
-                    pass(120);
+            if (ahead < kTailPast) {
+                if (!o.hit)
+                    pass(120, m_brisk);
+                o.passed = true;
             }
             break;
         }
         case Kind::Hammer: {
-            if (o.clock < 0.0f && ahead < (o.place < 600.0f ? 56.0f : 41.0f))
+            m_brisk = glm::clamp(1.35f - 0.4f * (o.clock - kHammerOut), 0.3f, 1.0f);
+            if (o.clock < 0.0f && ahead < o.sight)
                 o.clock = 0.0f;
-            const auto lands = [&](float when) { return o.clock >= when && o.clock - dt < when; };
-            for (const float when : {0.35f, 1.35f, 2.35f, 5.6f}) {
-                if (lands(when)) {
+            for (const float when : {0.35f, 1.35f, 2.35f, m_lastBlow}) {
+                if (comes(when) && o.hitFor < 0.0f && !touched) {
                     const glm::vec3 p = on(world, o.place, 0.0f, 0.5f);
                     fx.shake(0.4f);
                     fx.sparks(p, {0.0f, 1.0f, 0.0f}, 26);
@@ -1574,13 +2074,19 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                     fx.soundAt(Sound::Explosion, p, 0.4f);
                 }
             }
-            if (ahead < -1.0f) {
-                if (o.clock < 2.75f || (o.clock > 5.4f && o.clock < 6.4f)) {
-                    fail("BAM!", 8.0f);
-                } else {
-                    pass(120);
+            if (touched) {
+                o.reach = hammerLift(o);
+                const glm::vec3 roof(glm::inverse(cars.front().at) * glm::vec4(*touched, 1.0f));
+                const bool ran = roof.z > cars.front().half.z - 0.5f; // into it, or it has fallen on the roof
+                fail(*touched, ran ? "CLANG!" : "BAM!", ran ? 0.0f : 7.0f, ran ? 22.0f : 0.0f);
+                fx.sparks(*touched, {0.0f, 1.0f, 0.0f}, 30);
+            }
+            if (ahead < kTailPast) {
+                if (!o.hit) {
+                    pass(120, m_brisk);
                     fx.sound(Sound::Whistle, 0.5f);
                 }
+                o.passed = true;
             }
             break;
         }
@@ -1588,11 +2094,12 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
             if (toWall < kWallNear) {
                 m_wallTime += seconds;
                 // As much time as the player has, spread over the way that is left
-                const float left = std::max(kWallTime - m_wallTime, 0.05f);
-                slow(stage, glm::clamp((toWall - 12.0f) / (left * std::max(m_v, 20.0f)), 0.06f, 0.6f));
+                const float left = m_wallFor - m_wallTime;
+                const bool open = m_weakHit[0] && m_weakHit[1] && m_weakHit[2];
+                slow(stage, open || left < 0.0f ? 0.75f : glm::clamp((toWall - 9.0f) / (std::max(left, 0.05f) * std::max(m_v, 20.0f)), 0.06f, 0.6f));
                 float nearest = 0.062f; // radians: about 50 units of the canvas
                 size_t aimed = kWeak.size();
-                for (size_t i = 0; i < kWeak.size() && input.pressed; ++i) {
+                for (size_t i = 0; i < kWeak.size() && input.pressed && left > 0.0f; ++i) {
                     const glm::vec3 p(facing(world, o.place) * glm::vec4(kWeak[i], 1.0f));
                     const float off = std::acos(glm::clamp(glm::dot(glm::normalize(p - input.aim.origin), input.aim.direction), -1.0f, 1.0f));
                     if (!m_weakHit[i] && off < nearest) {
@@ -1611,15 +2118,14 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                     fx.score(80, p);
                     fx.sound(Sound::WeakHit);
                 }
-                if (m_weakHit[0] && m_weakHit[1] && m_weakHit[2]) {
-                    if (toWall > 3.0f)
-                        slow(stage, 0.75f); // off it goes
-                    else
-                        breakWall(stage, o, true);
-                } else if (m_wallTime > kWallTime) {
-                    hurt(stage, front, "OUCH!");
-                    breakWall(stage, o, false);
-                    stopAt(stage, 14.0f);
+                if (left >= 0.0f)
+                    m_wallLeft = left / m_wallFor;
+                if (toWall < 0.3f) { // there it is
+                    if (!open)
+                        hurt(stage, on(world, m_way + kNose, 0.0f, 5.0f), "OUCH!");
+                    breakWall(stage, o, open);
+                    if (!open)
+                        stopAt(stage, 14.0f);
                 }
             }
             break;
@@ -1642,7 +2148,192 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
 
 // ---- Three: jumps --------------------------------------------------------------------------------------------------------
 
-constexpr float kEarly = 17.0f; // before the edge the jump counts from here
+// All cars take the same way, one after the other: a throw from the end of the rails to where they go on.
+glm::vec3 Coaster::flightAt(float share) const
+{
+    const float t = share, t2 = t * t, t3 = t2 * t;
+    return (2.0f * t3 - 3.0f * t2 + 1.0f) * m_flight.from + (t3 - 2.0f * t2 + t) * m_flight.way0 + (3.0f * t2 - 2.0f * t3) * m_flight.to + (t3 - t2) * m_flight.way1;
+}
+glm::vec3 Coaster::flightWay(float share) const
+{
+    const float t = share, t2 = t * t;
+    return (6.0f * t2 - 6.0f * t) * (m_flight.from - m_flight.to) + (3.0f * t2 - 4.0f * t + 1.0f) * m_flight.way0 + (3.0f * t2 - 2.0f * t) * m_flight.way1;
+}
+
+glm::mat4 Coaster::flyingPose(int car, float share) const
+{
+    const glm::vec3 sky(0.0f, 1.0f, 0.0f);
+    const float middle = std::sin(glm::pi<float>() * share);
+    const glm::vec3 forward = glm::normalize(flightWay(std::max(share - 0.06f * middle, 0.0f))); // the nose follows the way a little late
+    const glm::vec3 rough = glm::mix(glm::mix(m_flight.up0, sky, eased(share / 0.2f)), m_flight.up1, eased((share - 0.8f) / 0.2f));
+    const glm::vec3 right = glm::normalize(glm::cross(rough, forward));
+    const glm::mat4 m(glm::vec4(right, 0.0f), glm::vec4(glm::cross(forward, right), 0.0f), glm::vec4(forward, 0.0f), glm::vec4(flightAt(share), 1.0f));
+
+    float roll = 0.05f * middle * std::sin(5.0f * m_age + 1.3f * static_cast<float>(car)), pitch = 0.0f;
+    for (const Turn& turn : m_turns) {
+        const float t = turn.age[static_cast<size_t>(std::min(car, 1))] / turn.length;
+        const float gone = turn.good ? thrown(t) : 0.07f * std::sin(glm::pi<float>() * eased(t)) * (1.0f + 0.5f * std::sin(18.0f * t));
+        roll += turn.roll * gone;
+        pitch += turn.pitch * gone;
+    }
+    float drop = -0.5f * eased((share - 0.6f) / 0.2f) * (1.0f - eased((share - 0.9f) / 0.1f)); // the wheels come over the ends of the rails
+    if (m_failed) { // it hangs in the air like a stone
+        roll += 0.3f * middle * std::sin(7.0f * m_clock + 1.1f * static_cast<float>(car));
+        pitch -= 0.16f * middle;
+        drop = m_flight.sag * eased(share / 0.8f);
+        if (m_crunch >= 0.0f) { // and is thrown up onto the rails
+            drop *= 1.0f - eased(m_crunch / 0.22f);
+            drop -= 2.6f * std::sin(glm::pi<float>() * glm::clamp(m_crunch / 0.5f, 0.0f, 1.0f));
+            pitch += 0.3f * std::sin(glm::pi<float>() * glm::clamp(m_crunch / 0.45f, 0.0f, 1.0f));
+        }
+    }
+    return moved(-drop * sky) * m * askew(eased((share - 0.79f) / 0.15f)) * moved(kHeart) * turned(-pitch, {1.0f, 0.0f, 0.0f}) * turned(roll, {0.0f, 0.0f, 1.0f}) * moved(-kHeart);
+}
+
+void Coaster::takeOff(Stage& stage, bool fast)
+{
+    const Track& track = stage.world.track;
+    const Leap& leap = m_leaps[static_cast<size_t>(m_jump)];
+    const float down = leap.end + (fast ? 16.0f : 3.0f); // here the rear wheels are on the rails as well
+    const Frame a = track.frameAt(leap.begin), b = track.frameAt(down);
+    m_flight = {};
+    m_flight.on = true;
+    m_flight.begin = leap.begin;
+    m_flight.whole = down - leap.begin;
+    m_flight.from = a.position;
+    m_flight.to = b.position;
+    m_flight.up0 = a.up;
+    m_flight.up1 = b.up;
+    const auto flat = [](const glm::vec3& v) { return glm::length(glm::vec2(v.x, v.z)); };
+    const float far = flat(b.position - a.position); // the same speed over the sea all the way
+    m_flight.way0 = far / flat(a.tangent) * a.tangent;
+    m_flight.way1 = far / flat(b.tangent) * b.tangent - glm::vec3(0.0f, fast ? 0.35f * far : 0.0f, 0.0f);
+    m_flight.sag = m_failed && !fast ? 3.4f : 0.0f;
+    m_turns.clear();
+    m_askew = 0.0f;
+    m_crunch = -1.0f;
+    m_down = {{-1.0f, -1.0f}};
+}
+
+// Puts the cars where the flight has them, until the last one has come to rest on the rails.
+void Coaster::updateFlight(Stage& stage, float dt, float seconds)
+{
+    World& world = stage.world;
+    Train& train = world.train;
+    train.loose.clear();
+    if (!m_flight.on)
+        return;
+    for (size_t car = 0; car < m_down.size(); ++car) {
+        const float share = carShare(static_cast<int>(car));
+        if (share * m_flight.whole < 6.5f)
+            continue;
+        const float left = std::max(1.0f - 10.5f / m_flight.whole - share, 0.01f) * m_flight.whole / std::max(m_v * m_slow, 1.0f);
+        float before = 1.0f; // how far the turn before this one has got: one after the other
+        for (Turn& turn : m_turns) { // faster where it would not get round before its nose is over the rails
+            if (before < 0.8f)
+                break;
+            turn.age[car] += seconds * std::max((turn.length - turn.age[car]) / left, 1.0f);
+            before = turn.age[car] / turn.length;
+        }
+    }
+    if (m_crunch >= 0.0f)
+        m_crunch += dt;
+    constexpr float kRest = 1.0f; // seconds of bouncing
+    bool busy = false;
+    std::vector<TrainCarPose> poses;
+    for (int car = 0; car < train.carCount(); ++car) {
+        const float share = carShare(car);
+        TrainCarPose pose = car == 1 ? secondPose(world) : train.carPose(world.track, car);
+        float& down = m_down[static_cast<size_t>(std::min(car, 1))];
+        if (share <= 0.0f) {
+            busy = true;
+        } else {
+            if (share < 1.0f) {
+                pose.body = flyingPose(car, share);
+                busy = true;
+            } else {
+                if (down < 0.0f) {
+                    down = 0.0f;
+                    touchDown(stage, car, pose);
+                } else {
+                    down += dt;
+                }
+                const float hop = std::exp(-5.0f * down) * (1.0f - eased((down - 0.7f) / 0.3f));
+                const float size = m_failed ? 1.7f : 1.0f;
+                pose.body = pose.body * askew(std::exp(-7.0f * down) * std::cos(9.0f * down) * (1.0f - eased((down - 0.7f) / 0.3f))) * moved({0.0f, 1.5f * size * hop * std::abs(std::sin(12.0f * down)), 0.0f}) * moved({0.0f, 0.0f, -3.0f}) *
+                            turned(-0.12f * size * hop * std::abs(std::sin(12.0f * down)), {1.0f, 0.0f, 0.0f}) * moved({0.0f, 0.0f, 3.0f}) *
+                            turned(0.05f * size * hop * std::sin(12.0f * down), {0.0f, 0.0f, 1.0f});
+                busy = busy || down < kRest;
+            }
+            pose.frontBogie = pose.body * moved({0.0f, 0.0f, 0.5f * Train::kBogieSpacing});
+            pose.rearBogie = pose.body * moved({0.0f, 0.0f, -0.5f * Train::kBogieSpacing});
+            pose.center = glm::vec3(pose.body * glm::vec4(0.0f, 3.5f, 0.0f, 1.0f));
+        }
+        poses.push_back(pose);
+    }
+    if (busy)
+        train.loose = std::move(poses);
+    else
+        m_flight.on = false;
+}
+
+// A car comes down on the rails.
+void Coaster::touchDown(Stage& stage, int car, const TrainCarPose& pose)
+{
+    World& world = stage.world;
+    Fx& fx = stage.fx;
+    const glm::vec3 p = glm::vec3(pose.body[3]);
+    for (const float side : {-2.5f, 2.5f})
+        fx.sparks(glm::vec3(pose.body * glm::vec4(side, 0.2f, -2.0f, 1.0f)), glm::vec3(pose.body[2]) + glm::vec3(0.0f, 0.4f, 0.0f), 30);
+    fx.puff(p, {0.0f, 3.0f, 0.0f}, 2.0f);
+    fx.shake(car == 0 ? 0.7f : 0.45f);
+    fx.soundAt(Sound::WeakHit, p, 0.9f);
+    if (car > 0) {
+        m_cut = true; // back behind the train
+        return;
+    }
+    const Jump& jump = kJumps[static_cast<size_t>(m_jump)];
+    m_phase = Phase::Run;
+    m_taken = false;
+    if (m_failed) {
+        if (m_crunch < 0.0f)
+            crunch(stage, p);
+        stopAt(stage, 17.0f);
+    } else if (m_askew != 0.0f) {
+        const glm::vec3 side(pose.body * glm::vec4(std::copysign(2.5f, -m_askew), 0.3f, 3.0f, 1.0f));
+        fx.sparks(side, glm::vec3(pose.body[2]) + glm::vec3(0.0f, 0.6f, 0.0f), 60);
+        m_earned[2] += 0.35f;
+        hurt(stage, side, "CRUNCH!");
+        fx.hitStop(0.1f);
+        stopAt(stage, 24.0f);
+    } else {
+        int done = 0;
+        float well = 0.0f;
+        for (size_t k = 0; k < static_cast<size_t>(jump.tricks); ++k) {
+            done += m_trick[k] > 0 ? 1 : 0;
+            well += m_trick[k] > 0 ? m_trickWell[k] : 0.0f;
+        }
+        m_earned[2] += 0.35f + 0.2f * m_edge + 0.45f * well / static_cast<float>(jump.tricks);
+        fx.hitStop(0.09f);
+        fx.explosion(p, 1.6f);
+        fx.word(done == jump.tricks ? "WHAT A LANDING!" : "LANDED!", p + glm::vec3(0.0f, 10.0f, 0.0f), hud::kGold, done == jump.tricks && m_jump < 2 ? 1.0f : 0.75f);
+        fx.score(100 + 100 * done, p);
+        fx.sound(Sound::Win, 0.35f);
+    }
+    ++m_jump;
+    m_fallingTo = world.gapEnd;
+}
+
+void Coaster::crunch(Stage& stage, const glm::vec3& p)
+{
+    m_crunch = 0.0f;
+    hurt(stage, p, "CRUNCH!");
+    stage.fx.hitStop(0.12f);
+    stage.fx.shatter(p, 2.5f, 40, kWood, 1.7f);
+    stage.fx.sparks(p, {0.0f, 1.0f, 0.0f}, 50);
+    stage.fx.shake(0.6f);
+}
+
 
 void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seconds)
 {
@@ -1666,6 +2357,7 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             for (const float x : {-1.9f, 1.9f})
                 fx.trail(on(world, m_way - kTail, x, 1.6f), 1.4f);
         }
+        updateFlight(stage, dt, seconds); // the last car may still be in the air
         if (m_jump >= 3) {
             const float before = m_done;
             m_done += seconds;
@@ -1682,55 +2374,48 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             return;
         }
         const Jump& jump = kJumps[static_cast<size_t>(m_jump)];
-        const float ahead = jump.begin - m_way;
-        const int wish = ahead > 55.0f ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0;
+        const Leap& leap = m_leaps[static_cast<size_t>(m_jump)];
+        const float ahead = leap.begin - m_way - kNose; // of the buffers
+        const int wish = ahead > 50.0f && !m_flight.on ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0;
         m_lean += (0.56f * static_cast<float>(wish) - m_lean) * std::min(10.0f * dt, 1.0f);
         world.train.lean = std::abs(m_lean) < 0.004f ? 0.0f : -m_lean;
-        for (Obstacle& o : m_obstacles) {
-            if (o.passed || o.place - m_way - kNose > 1.0f)
-                continue;
-            o.passed = true;
-            if (m_lean * static_cast<float>(o.side) < 0.2f)
-                continue;
-            o.hit = true;
-            const glm::vec3 p = on(world, o.place, 6.2f * static_cast<float>(o.side), 6.5f);
-            fx.score(40, p);
-            fx.shatter(p, 0.8f, 14, {1.0f, 0.7f, 0.05f}, 0.8f);
-            fx.sound(Sound::Pickup, 0.6f);
-            if (m_jump == 2) // steam for the turbo
-                m_v = std::min(m_v + 2.0f, 50.0f);
-        }
-        // Behind the first landing the old rails fall to pieces; it looks worse than it is.
-        if (m_jump == 1 && m_way - m_fallingTo > 44.0f) {
-            m_fallingTo = std::max(m_fallingTo, 140.0f) + 13.0f;
-            if (m_fallingTo < m_way - 25.0f && m_fallingTo < jump.begin - 30.0f) {
-                const glm::vec3 p = on(world, m_fallingTo, 0.0f, 0.0f);
+        takeStars(stage, trainSolids(world), 40);
+        // Behind the first landing the old rails fall to pieces.
+        if (m_gap < m_jump && m_way - m_fallingTo > 44.0f) {
+            const float end = m_leaps[static_cast<size_t>(m_gap)].end;
+            if (m_jump == 1 && m_fallingTo < end + 60.0f) {
+                m_fallingTo += 13.0f;
+                world.gapEnd = m_fallingTo;
+                const glm::vec3 p = on(world, m_fallingTo - 6.0f, 0.0f, 0.0f);
                 fx.explosion(p, 1.7f);
                 fx.shatter(p, 2.0f, 18, kWood, 1.6f);
                 fx.shake(0.16f);
                 fx.soundAt(Sound::TrackBreak, p, 0.6f);
+            } else if (m_way > m_fallingTo + 60.0f || ahead < 150.0f) {
+                setGap(world, m_jump);
             }
         }
         const bool fits = m_v >= jump.least - 0.5f && m_v <= jump.most + 0.5f;
-        if (ahead < 30.0f && ahead > -2.0f && !m_taken)
+        if (ahead < m_now + 13.0f && !m_taken)
             slow(stage, 0.45f);
-        if (input.action && !m_taken && ahead < 60.0f) {
-            if (ahead > kEarly) {
+        if (input.action && !m_taken && ahead < 60.0f && ahead > -m_after) {
+            if (ahead > m_now) {
                 m_early = 0.7f;
             } else {
                 m_taken = true;
-                m_edge = glm::clamp(1.0f - (ahead - 6.0f) / (kEarly - 6.0f), 0.35f, 1.0f);
+                m_edge = glm::clamp(1.0f - (ahead - 4.0f) / (m_now - 4.0f), 0.0f, 1.0f); // the later, the better
                 fx.puff(on(world, m_way, 0.0f, 9.0f), {0.0f, 8.0f, 0.0f}, 2.0f);
                 fx.sound(Sound::Whistle);
             }
         }
-        if (ahead <= 0.0f) {
+        if (m_way - kMiddle >= leap.begin) { // the middle of the locomotive is over the edge
             m_phase = Phase::Air;
-            m_lean = 0.0f;
+            m_lean = world.train.lean = 0.0f;
             m_failed = !m_taken || !fits;
+            takeOff(stage, m_taken && m_v > jump.most);
             m_trick = {};
             m_trickNow = 0;
-            m_spin = m_spinTo = 0.0f;
+            m_trickWell = {};
             constexpr std::array<char, 3> kChoice{{'A', 'D', 'A'}};
             const size_t turn = stage.rng.uniform() < 0.5f ? 0u : 1u;
             for (size_t k = 0; k < m_keys.size(); ++k)
@@ -1739,9 +2424,9 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
                 m_keys[1] = m_keys[0]; // twice the same way
             if (m_jump == 2)
                 m_keys[0] = 'S'; // pull back
-            const glm::vec3 p = on(world, jump.begin, 0.0f, 1.0f);
+            const glm::vec3 p = on(world, leap.begin, 0.0f, 1.0f);
             fx.explosion(p, 1.6f);
-            fx.sparks(p, world.track.frameAt(jump.begin).tangent, 40);
+            fx.sparks(p, world.track.frameAt(leap.begin).tangent, 40);
             fx.shake(0.4f);
             if (m_failed) {
                 fx.word(!m_taken ? "TOO LATE!" : m_v < jump.least ? "TOO SLOW!" : "TOO FAST!", trainAt(world) + glm::vec3(0.0f, 6.0f, 0.0f), hud::kRed, 1.0f);
@@ -1755,36 +2440,53 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             if (m_jump == 2) // the sea rises under the last flight
                 fx.bigWave(stage.at({0.0f, 0.0f, 84.0f}), stage.along({0.0f, 0.0f, -1.0f}), 9.0f, 100.0f);
         }
+        updateFlight(stage, 0.0f, 0.0f);
         return;
     }
 
     // In the air. The way through the gap is a part of the track that nobody sees.
     const Jump& jump = kJumps[static_cast<size_t>(m_jump)];
     const float share = airShare();
-    m_v = std::max(m_v, 27.0f);
-    drive(stage, m_jump == 2 && m_v < 44.0f ? 19.0f : 0.0f, 27.0f, 52.0f, dt);
+    const float least = m_crunch >= 0.0f ? 20.0f : 27.0f;
+    drive(stage, m_jump == 2 && m_v < 44.0f && !m_failed ? 19.0f : 0.0f, least, 52.0f, dt);
     if (m_failed) {
-        m_spinTo = 0.45f * std::sin(9.0f * m_clock); // it wobbles down
-        m_spin += (m_spinTo - m_spin) * std::min(8.0f * dt, 1.0f);
-        slow(stage, 0.75f);
+        slow(stage, m_crunch >= 0.0f ? 0.7f : 0.5f);
+        if (m_crunch < 0.0f && m_flight.sag > 0.0f) { // the ends of the rails are in the way
+            const Solid rails{world.track.frameAt(world.gapEnd).matrix() * moved({0.0f, -0.6f, 1.2f}), {3.2f, 0.9f, 1.2f}};
+            if (const std::optional<glm::vec3> p = contact({trainSolids(world).front()}, rails))
+                crunch(stage, *p);
+        }
         if (m_emitNow)
             fx.puff(trainAt(world), {0.0f, 2.0f, 0.0f}, 1.6f);
     } else {
-        const float whole = (jump.end - jump.begin) / (m_v * jump.seconds);
-        slow(stage, share < 0.9f ? std::min(whole, 0.7f) : 0.8f);
+        // Fast off the edge and down to the rails, slow where the tricks are
+        const float pace = glm::mix(1.7f, 0.86f, eased(share / 0.14f)) + 0.7f * eased((share - 0.86f) / 0.1f);
+        if (m_trickNow >= jump.tricks && m_askew == 0.0f && share > 0.7f) { // too many went wrong
+            const int missed = static_cast<int>(std::count(m_trick.begin(), m_trick.begin() + jump.tricks, -1));
+            if (missed * stage.pick(1, 2, 3) > jump.tricks) {
+                m_askew = m_trickNow % 2 ? 0.42f : -0.42f;
+                fx.word("WOBBLY!", trainAt(world) + glm::vec3(0.0f, 9.0f, 0.0f), hud::kOrange, 0.8f);
+            }
+        }
+        slow(stage, std::min(pace * m_flight.whole / (m_v * m_airTime * jump.seconds), 0.9f));
         const int count = jump.tricks;
         if (m_trickNow < count) {
             const size_t k = static_cast<size_t>(m_trickNow);
             const auto [from, to] = trickWindow(m_trickNow);
             const int pressed = (left ? 1 : 0) + (right ? 1 : 0) + (pull ? 1 : 0);
-            if (share >= from - 0.3f / jump.seconds && pressed > 0) { // a little early is not too early
+            if (share >= from - 0.3f / m_airTime * jump.seconds && pressed > 0) { // a little early is not too early
                 const bool good = pressed == 1 && ((m_keys[k] == 'A' && left) || (m_keys[k] == 'D' && right) || (m_keys[k] == 'S' && pull));
                 m_trick[k] = good ? 1 : -1;
+                m_trickWell[k] = glm::clamp(1.0f - 0.75f * (share - from) / (to - from), 0.25f, 1.0f); // who is quick shines
+                Turn turn;
+                turn.good = good;
+                turn.length = m_keys[k] == 'S' ? 1.25f : 0.95f;
+                turn.pitch = pull ? kTwoPi : 0.0f;
+                turn.roll = pull ? 0.0f : right ? kTwoPi : -kTwoPi;
+                m_turns.push_back(turn);
                 ++m_trickNow;
                 const glm::vec3 p = trainAt(world);
                 if (good) {
-                    if (m_keys[k] != 'S')
-                        m_spinTo += (right ? 1.0f : -1.0f) * kTwoPi;
                     constexpr std::array<const char*, 4> kWords{{"WOOSH!", "TWIST!", "CRAZY!", "LEGEND!"}};
                     fx.word(m_keys[k] == 'S' ? "BACKFLIP!" : kWords[k], p + glm::vec3(0.0f, m_jump == 2 ? 13.0f : 7.0f, 0.0f), k % 2 ? hud::kPink : hud::kTeal, 0.75f + 0.12f * static_cast<float>(k));
                     fx.score(80 + 40 * static_cast<int>(k), p);
@@ -1801,19 +2503,18 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
                 fx.miss();
             }
         }
-        m_spin += (m_spinTo - m_spin) * std::min(5.5f * seconds, 1.0f);
-        if (m_emitNow) {
+        if (m_emitNow && !world.train.loose.empty()) { // sparks and smoke of its own wheels
             for (const float x : {-2.2f, 2.2f})
-                fx.trail(on(world, m_way - kTail, x, 0.8f), m_jump == 2 ? 2.0f : 1.3f);
+                fx.trail(glm::vec3(world.train.loose.back().body * glm::vec4(x, 0.8f, -5.0f, 1.0f)), m_jump == 2 ? 1.8f : 1.3f);
         }
         if (m_jump == 2 && m_fired == 0.0f && m_emitNow) { // it burns
-            const Frame f = world.track.frameAt(glm::mix(jump.begin, jump.end, 0.9f));
+            const glm::mat4 f = ringPose();
             for (int i = 0; i < 7; ++i) {
                 const float a = stage.rng.range(0.0f, kTwoPi);
-                fx.trail(f.position + 3.5f * f.up + (kFireRadius + stage.rng.range(0.0f, 2.0f)) * (std::cos(a) * f.right + std::sin(a) * f.up), stage.rng.range(1.2f, 2.4f));
+                fx.trail(glm::vec3(f * glm::vec4((kFireRadius + stage.rng.range(0.0f, 2.0f)) * glm::vec2(std::cos(a), std::sin(a)), 0.0f, 1.0f)), stage.rng.range(1.2f, 2.4f));
             }
         }
-        if (m_jump == 2 && m_fired == 0.0f && share > 0.89f) { // through the ring of fire
+        if (m_jump == 2 && m_fired == 0.0f && share > kRing - 0.04f) { // through the ring of fire
             m_fired = 0.001f;
             const glm::vec3 p = trainAt(world);
             fx.impact(0.14f);
@@ -1830,38 +2531,14 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             }
         }
     }
+    if (m_jump == 2 && m_failed && m_fired == 0.0f && share > kRing - 0.06f) { // too low: the hoop bursts on its roof
+        m_fired = 0.001f;
+        fx.explosion(trainAt(world), 2.6f);
+        fx.shake(0.5f);
+    }
     if (m_fired > 0.0f)
         m_fired += seconds;
-    world.train.lean = std::abs(m_spin) < 0.004f || std::abs(std::abs(m_spin) - kTwoPi) < 0.004f ? 0.0f : -m_spin;
-    if (m_way < jump.end)
-        return;
-
-    // Down again
-    const glm::vec3 p = on(world, m_way, 0.0f, 1.0f);
-    world.train.lean = 0.0f;
-    m_spin = m_spinTo = 0.0f;
-    m_phase = Phase::Run;
-    m_taken = false;
-    fx.sparks(p, world.track.frameAt(m_way).tangent + glm::vec3(0.0f, 0.4f, 0.0f), 60);
-    if (m_failed) {
-        hurt(stage, p, "CRUNCH!");
-        stopAt(stage, 17.0f);
-    } else {
-        int done = 0;
-        for (int k = 0; k < jump.tricks; ++k)
-            done += m_trick[static_cast<size_t>(k)] > 0 ? 1 : 0;
-        m_earned[2] += 0.45f + 0.15f * m_edge + 0.4f * static_cast<float>(done) / static_cast<float>(jump.tricks);
-        fx.hitStop(0.09f);
-        fx.shake(0.7f);
-        fx.explosion(p, 1.6f);
-        fx.word(done == jump.tricks ? "WHAT A LANDING!" : "LANDED!", p + glm::vec3(0.0f, 9.0f, 0.0f), hud::kGold, done == jump.tricks && m_jump < 2 ? 1.0f : 0.75f);
-        fx.score(100 + 100 * done, p);
-        fx.sound(Sound::Win, 0.35f);
-    }
-    ++m_jump;
-    m_fallingTo = m_way - 30.0f;
-    if (m_jump < 3)
-        setGap(world, m_jump);
+    updateFlight(stage, dt, seconds);
 }
 
 // ---- The camera ------------------------------------------------------------------------------------------------------------
@@ -1898,7 +2575,7 @@ Shot Coaster::shot(const Stage& stage) const
             s.eye = glm::vec3(middle.x, 7.0f, middle.z) + 33.0f * out + stage.along({-27.0f, 0.0f, 0.0f});
             glm::vec3 look = train;
             if (m_fall >= 0.0f)
-                look = glm::mix(train, glm::vec3(m_fallFrom.x, std::max(m_fallFrom.y - kFallPull * m_fall * m_fall, 6.0f), m_fallFrom.z), 0.85f);
+                look = glm::mix(train, glm::max(fallAt(stage), glm::vec3(-1e9f, 6.0f, -1e9f)), 0.85f);
             s.target = glm::mix(glm::vec3(middle.x, 22.0f, middle.z), look, 0.5f);
             s.fov = 1.12f;
             s.roll = 0.05f * std::sin(0.8f * m_age);
@@ -1955,32 +2632,32 @@ Shot Coaster::shot(const Stage& stage) const
         }
         return s;
     }
-    if (m_phase == Phase::Air) {
+    if (m_phase == Phase::Air || (m_flight.on && m_down.back() < 0.0f)) { // until the caboose is down as well
         const float t = airShare();
-        const Frame f = world.track.frameAt(m_way - 8.0f);
-        const glm::vec3 flat = glm::normalize(glm::vec3(f.tangent.x, 0.0f, f.tangent.z));
-        if (m_jump == 2) { // from the crest of the wave: train, loop, ring and building
-            s.eye = stage.at({glm::mix(-26.0f, 24.0f, eased(t)), 13.0f, 82.0f});
-            s.target = glm::mix(stage.at({0.0f, 34.0f, 36.0f}), train, 0.55f);
-            s.fov = 1.0f;
-            s.roll = 0.1f * std::sin(5.0f * t);
+        const glm::vec3 far = m_flight.to - m_flight.from, flat = glm::normalize(glm::vec3(far.x, 0.0f, far.z));
+        const glm::vec3 middle = 0.5f * (trainAt(world) + (world.train.loose.empty() ? trainAt(world) - 11.5f * flat : world.train.loose.back().center));
+        if (m_gap == 2) { // from the crest of the wave: train, loop, ring and building
+            const glm::vec3 here(glm::inverse(stage.pad) * glm::vec4(middle, 1.0f));
+            s.eye = stage.at({here.x + glm::mix(15.0f, -13.0f, eased(t)), glm::mix(23.0f, 27.0f, t), 72.0f - 3.0f * std::sin(3.1f * t)});
+            s.target = middle + stage.along({glm::mix(3.0f, 9.0f, t), 0.0f, 0.0f});
+            s.fov = 0.94f;
             s.follow = t < 0.05f ? 14.0f : 6.0f;
             s.cut = m_cut || (t < 0.015f);
             return s;
         }
         // Around the train while it turns
-        const glm::vec3 side = m_jump == 0 ? -f.right : f.right;
-        const float a = glm::mix(2.75f, 1.0f, eased(t));
-        const float reach = m_jump == 0 ? 24.0f : 28.0f;
-        s.eye = f.position + reach * (std::cos(a) * flat + std::sin(a) * side) + (6.0f + 4.0f * std::sin(3.0f * t)) * up;
-        s.target = f.position + 3.0f * flat + 3.5f * up;
+        const glm::vec3 side = glm::cross(flat, up); // away from the building
+        const float a = glm::mix(2.45f, 0.95f, eased(t));
+        const float reach = m_gap == 0 ? 24.0f : 26.0f;
+        s.eye = middle + reach * (std::cos(a) * flat + std::sin(a) * side) + (1.0f + 5.0f * std::sin(3.0f * t)) * up;
+        s.target = middle + 1.5f * flat;
         s.fov = 0.98f;
         s.roll = 0.13f * std::sin(3.1f * t);
         s.follow = 6.0f;
         return s;
     }
     if (m_jump < 3) {
-        const float ahead = kJumps[static_cast<size_t>(m_jump)].begin - m_way;
+        const float ahead = m_leaps[static_cast<size_t>(m_jump)].begin - m_way;
         chase(34.0f, 11.0f, 18.0f, 3.5f);
         if (ahead < 34.0f) { // down to the rails before the edge
             const float t = eased((34.0f - ahead) / 24.0f);
@@ -2062,8 +2739,16 @@ void Coaster::addStars(World& world, float t) const
         const float ahead = o.place - m_way;
         if (o.kind != Obstacle::Kind::Star || o.hit || ahead < -26.0f || ahead > 125.0f)
             continue;
-        const glm::mat4 m = facing(world, o.place) * moved({6.2f * static_cast<float>(o.side), 6.0f + 0.5f * std::sin(4.0f * t + o.place), 0.0f}) * turned(3.0f * t + 0.4f * o.place, {0.0f, 1.0f, 0.0f});
+        const glm::mat4 m = facing(world, o.place) * moved({kStarSide * static_cast<float>(o.side), kStarUp + 0.4f * std::sin(4.0f * t + o.place), 0.0f}) * turned(3.0f * t + 0.4f * o.place, {0.0f, 1.0f, 0.0f});
         world.props.push_back(meshProp(starMesh(), m, glm::vec4(1.35f, 1.35f, 1.35f, 0.0f), true));
+    }
+}
+
+void Coaster::addChunks(World& world) const
+{
+    for (const Chunk& c : m_chunks) {
+        if (c.position.y > -4.0f)
+            world.props.push_back(meshProp(c.mesh, moved(c.position) * turned(5.0f * c.age, c.axis), c.tint, c.glows));
     }
 }
 
@@ -2074,7 +2759,7 @@ void Coaster::drawStars(const hud::Canvas& c, const World& world) const
         const float ahead = o.place - m_way - kNose;
         if (o.kind != Obstacle::Kind::Star || o.passed || ahead < 9.0f || ahead > 75.0f)
             continue;
-        const hud::ScreenPoint p = c.project(on(world, o.place, 6.2f * static_cast<float>(o.side), 6.0f));
+        const hud::ScreenPoint p = c.project(starAt(world, o));
         if (!p.visible)
             continue;
         const float size = 1050.0f / (ahead + 40.0f) * eased((75.0f - ahead) / 12.0f) * c.u;
@@ -2104,30 +2789,23 @@ void Coaster::addActors(World& world, const Stage& stage) const
         for (const Bend& bend : m_bends) { // red arrows on the outside
             if (bend.end < m_way - 30.0f || bend.begin > m_way + 160.0f)
                 continue;
-            for (float s = bend.begin - 4.0f; s < bend.end + 2.0f; s += 6.6f) {
-                const Frame f = world.track.frameAt(s);
-                const glm::vec3 out = static_cast<float>(bend.side) * f.right; // away from the inside
-                const glm::vec3 z = -glm::normalize(glm::vec3(out.x, 0.0f, out.z));
-                const glm::vec3 y(0.0f, 1.0f, 0.0f);
-                const glm::mat4 m(glm::vec4(glm::cross(y, z), 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(f.position + 6.6f * out + 3.0f * y, 1.0f));
-                const float flow = 1.0f + 0.45f * std::sin(9.0f * t - 0.5f * s);
+            for (int i = 0; i < boardsOf(bend); ++i) {
+                if (bend.broken & (1u << i))
+                    continue;
+                const glm::mat4 m = boardPose(world, bend, i);
+                const float flow = 1.0f + 0.45f * std::sin(9.0f * t - 0.5f * kBoards * static_cast<float>(i));
                 // Seen from the inside the way goes to the left in a bend to the left: turn the board over for it
                 add(chevronMesh(), bend.side > 0 ? m : m * turned(glm::pi<float>(), {0.0f, 0.0f, 1.0f}), glm::vec4(glm::vec3(flow), 0.0f), true);
             }
         }
+        addChunks(world);
         if (m_splashed)
             return;
         // The beast: a head and a body that crawls along the rails, or a heap of ink that falls
-        Frame head = world.track.frameAt(m_beast);
-        glm::vec3 middle = head.position + (4.2f + 0.7f * std::sin(7.0f * t)) * head.up;
-        const float bite = glm::clamp(1.0f - (m_way - kTail - m_beast - 6.0f) / 16.0f, 0.0f, 1.0f);
-        if (m_shake == Shake::On) // climbs on the roof
-            middle += 4.5f * eased(4.0f * m_shakeTime) * head.up + 0.9f * m_lean * head.right;
-        if (m_flung > 0.0f)
-            middle.y += 4.5f * m_flung / 1.15f + 9.0f * std::sin(glm::pi<float>() * glm::clamp(1.0f - m_flung / 1.15f, 0.0f, 1.0f));
-        if (m_fall >= 0.0f)
-            middle = m_fallFrom + glm::vec3(0.0f, -m_fall - kFallPull * m_fall * m_fall, 0.0f);
-        world.ink.push_back({middle, 4.3f + 0.6f * bite});
+        const Frame head = world.track.frameAt(m_beast);
+        const float bite = beastBite();
+        const glm::vec3 middle = beastHead(stage);
+        world.ink.push_back({middle, beastSize()});
         world.ink.push_back({middle + 2.6f * head.up + 0.4f * head.right, 2.6f});
         for (int i = 1; i <= 5; ++i) {
             const float k = static_cast<float>(i);
@@ -2143,7 +2821,8 @@ void Coaster::addActors(World& world, const Stage& stage) const
                 world.ink.push_back({middle + side * reach * head.right + (0.9f * k + 1.6f * swing) * head.up + (1.3f * k + 1.3f * bite * k) * head.tangent, 1.55f - 0.2f * k});
             }
         }
-        const glm::mat4 face = moved(middle + 3.9f * head.tangent) * glm::mat4(glm::mat3(head.matrix())) * scaled(glm::vec3(1.0f + 0.12f * bite));
+        const glm::mat4 turn(glm::mat3(m_shake == Shake::On ? world.train.carPose(world.track, world.train.carCount() - 1).body : head.matrix()));
+        const glm::mat4 face = moved(middle) * turn * moved({0.0f, 0.0f, 3.9f}) * scaled(glm::vec3(1.0f + 0.12f * bite));
         add(beastEyesMesh(), face, glm::vec4(1.6f, 1.5f, 1.2f, 0.0f), true);
         add(beastPupilsMesh(), face, glm::vec4(1.3f, 0.05f, 0.05f, 0.0f), true);
         return;
@@ -2154,7 +2833,7 @@ void Coaster::addActors(World& world, const Stage& stage) const
         addStars(world, t);
         for (const Obstacle& o : m_obstacles) {
             const float ahead = o.place - m_way;
-            if (ahead < -26.0f || ahead > (o.kind == Kind::Wall ? 190.0f : 125.0f))
+            if (ahead < -27.0f || ahead > (o.kind == Kind::Wall ? 190.0f : 125.0f))
                 continue;
             const size_t first = world.props.size();
             const float side = static_cast<float>(o.side);
@@ -2163,49 +2842,44 @@ void Coaster::addActors(World& world, const Stage& stage) const
             case Kind::Star: break;
             case Kind::Block:
                 add(postsMesh(), at);
-                add(blockMesh(), swapped * moved({0.0f, o.hit ? 1.5f : 0.0f, 0.0f}) * (o.hit ? turned(0.35f, {0.0f, 1.0f, 0.2f}) : glm::mat4(1.0f)));
+                if (o.hit)
+                    break;
+                add(blockMesh(), blockPose(world, o));
                 if (!o.passed) // the sign for the next one may point elsewhere
                     add(chevronMesh(), at * moved({0.0f, 17.4f, 0.0f}) * (o.side > 0 ? turned(glm::pi<float>(), {0.0f, 0.0f, 1.0f}) : glm::mat4(1.0f)) * scaled(glm::vec3(1.35f)), glm::vec4(glm::vec3(1.0f + 0.5f * std::sin(12.0f * t)), 0.0f), true);
                 break;
             case Kind::Glove: {
-                const float out = o.clock < 0.0f ? 0.0f : o.clock < 0.16f ? eased(o.clock / 0.16f) * 1.12f : std::max(1.0f - 0.9f * std::max(o.clock - 0.6f, 0.0f), 0.0f);
-                const float ready = o.clock < 0.0f && ahead < 60.0f ? 0.35f * std::sin(40.0f * t) : 0.0f; // it trembles
-                const float x = 7.6f - 5.6f * out;
+                const glm::mat4 glove = glovePose(world, o);
+                const float x = (glm::inverse(swapped) * glove[3]).x + 5.6f * glm::length(glm::vec3(glove[0])); // of the cuff
                 add(gloveBoxMesh(), swapped);
-                add(gloveMesh(), swapped * moved({x, 5.4f + 0.3f * ready, ready}) * scaled(glm::vec3(1.0f + 0.25f * out)));
-                add(springMesh(), swapped * moved({x + 6.0f, 5.4f, 0.0f}) * scaled({std::max(11.4f - x - 6.0f, 0.4f), 1.0f, 1.0f}));
+                add(gloveMesh(), glove);
+                add(springMesh(), swapped * moved({x, 5.4f, 0.0f}) * scaled({std::max(11.4f - x, 0.3f), 1.0f, 1.0f}));
                 if (!o.passed)
                     add(chevronMesh(), at * moved({-9.0f * side, 13.0f, 0.0f}) * (o.side > 0 ? turned(glm::pi<float>(), {0.0f, 0.0f, 1.0f}) : glm::mat4(1.0f)) * scaled(glm::vec3(1.35f)), glm::vec4(glm::vec3(1.0f + 0.5f * std::sin(12.0f * t)), 0.0f), true);
                 break;
             }
             case Kind::Paper:
                 add(postsMesh(), at);
-                add(paperMesh(o.hit), at);
+                if (o.hitFor < 0.0f || o.hitFor > 0.3f)
+                    add(paperMesh(o.hit), at);
+                else // it gives like a trampoline
+                    add(paperMesh(false), at * moved({0.0f, 0.0f, -2.2f * std::sin(glm::pi<float>() * o.hitFor / 0.3f)}));
                 break;
             case Kind::Whale: {
-                const float k = (o.clock - 1.35f) / 2.0f;
-                for (const float x : {-6.4f, 6.4f}) { // lamps that warn
+                const float k = (o.clock - kLeapFrom) / kLeapTime;
+                const bool free = o.clock > kWhaleOut - 0.25f;
+                for (const float x : {-9.6f, 9.6f}) { // lamps that warn
                     add(lampPostMesh(), at * moved({x, 0.0f, 9.0f}));
-                    add(lampMesh(), at * moved({x, 5.4f, 9.3f}), std::fmod(t + (x > 0.0f ? 0.25f : 0.0f), 0.5f) < 0.25f || o.clock > 3.0f ? glm::vec4(o.clock > 3.0f ? glm::vec3(0.1f, 1.7f, 0.3f) : glm::vec3(2.0f, 0.1f, 0.05f), 0.0f) : glm::vec4(0.3f, 0.05f, 0.05f, 0.0f), true);
+                    add(lampMesh(), at * moved({x, 5.4f, 9.3f}), std::fmod(t + (x > 0.0f ? 0.25f : 0.0f), 0.5f) < 0.25f || free ? glm::vec4(free ? glm::vec3(0.1f, 1.7f, 0.3f) : glm::vec3(2.0f, 0.1f, 0.05f), 0.0f) : glm::vec4(0.3f, 0.05f, 0.05f, 0.0f), true);
                 }
-                if (k > -0.12f && k < 1.12f) {
-                    const float x = glm::mix(25.0f, -25.0f, k), water = -glm::vec3(at[3]).y;
-                    const float y = water - 5.0f + (13.0f - water) * 4.0f * k * (1.0f - k);
-                    const float pitch = std::atan2((13.0f - water) * 4.0f * (1.0f - 2.0f * k), 50.0f);
-                    add(whaleMesh(), at * moved({x, y, 0.0f}) * turned(-0.5f * glm::pi<float>(), {0.0f, 1.0f, 0.0f}) * turned(-pitch, {1.0f, 0.0f, 0.0f}) * turned(0.35f * std::sin(3.0f * k), {0.0f, 0.0f, 1.0f}) * scaled(glm::vec3(1.12f)));
-                }
+                if (k > -0.12f && k < 1.15f)
+                    add(whaleMesh(), whalePose(world, o));
                 break;
             }
             case Kind::Hammer: {
-                // Three blows, then it rests, and one more for those who sleep
-                const auto lift = [](float c) {
-                    const auto blow = [c](float at) { return c < at ? eased((at - c) / 0.22f) : eased((c - at - 0.25f) / 0.45f); };
-                    return c < 0.0f ? 1.0f : c < 0.85f ? blow(0.35f) : c < 1.85f ? blow(1.35f) : c < 4.0f ? blow(2.35f) : blow(5.6f);
-                };
-                const float high = lift(o.clock);
-                const bool go = o.clock > 2.6f && o.clock < 5.0f;
+                const bool go = o.hit || (o.clock > kHammerOut - 0.1f && o.clock < m_lastBlow - 0.7f);
                 add(hammerPostMesh(), swapped);
-                add(hammerMesh(), swapped * moved({12.0f, 4.6f, 0.0f}) * turned(-1.15f * high, {0.0f, 0.0f, 1.0f}));
+                add(hammerMesh(), hammerPose(world, o));
                 add(lampMesh(), swapped * moved({12.0f, 9.0f, 0.0f}) * scaled(glm::vec3(1.3f)), go ? glm::vec4(0.1f, 1.8f, 0.3f, 0.0f) : glm::vec4(2.0f, 0.1f, 0.05f, 0.0f), true);
                 break;
             }
@@ -2222,52 +2896,48 @@ void Coaster::addActors(World& world, const Stage& stage) const
                 break;
             }
             // What lies behind crumbles away before the camera runs into it
-            const float gone = eased((-ahead - 12.0f) / 14.0f);
+            const float gone = std::max(eased((-ahead - 21.0f) / 5.0f), o.kind == Kind::Wall ? 0.0f : eased((ahead - 108.0f) / 16.0f)); // and what comes appears
             for (size_t i = first; i < world.props.size() && gone > 0.0f; ++i)
                 world.props[i].dissolve = gone;
         }
-        for (const Chunk& c : m_chunks) {
-            if (c.position.y > -4.0f)
-                add(brickMesh(), moved(c.position) * turned(5.0f * c.age, c.axis));
-        }
+        addChunks(world);
         return;
     }
 
     // Three: the edges of the gaps, arrows and the ring of fire
     addStars(world, t);
     for (int j = 0; j < 3; ++j) {
-        const Jump& jump = kJumps[static_cast<size_t>(j)];
-        if (jump.begin > m_way + 170.0f || jump.end < m_way - 60.0f)
+        const Leap& leap = m_leaps[static_cast<size_t>(j)];
+        if (leap.begin > m_way + 170.0f || leap.end < m_way - 110.0f)
             continue;
-        if (j == m_jump || (j == m_jump - 1 && m_phase == Phase::Run)) {
-            if (j == m_jump) {
-                add(brokenEndMesh(), world.track.frameAt(jump.begin).matrix());
-                add(brokenEndMesh(), world.track.frameAt(jump.end).matrix() * turned(glm::pi<float>(), {0.0f, 1.0f, 0.0f}));
-            }
+        if (j == m_gap) {
+            add(brokenEndMesh(), world.track.frameAt(world.gapBegin).matrix());
+            add(brokenEndMesh(), world.track.frameAt(world.gapEnd).matrix() * turned(glm::pi<float>(), {0.0f, 1.0f, 0.0f}));
             for (int i = 0; i < 4; ++i) { // arrows along the ramp: they run towards the edge
-                const float s = jump.begin - 4.0f - 8.0f * static_cast<float>(i);
+                const float s = leap.begin - 4.0f - 8.0f * static_cast<float>(i);
                 const Frame f = world.track.frameAt(s);
                 const float flow = std::fmod(2.5f * t + 0.25f * static_cast<float>(i), 1.0f) < 0.4f ? 1.8f : 0.7f;
                 for (const float side : {-1.0f, 1.0f}) {
-                    const glm::mat4 m = f.matrix() * moved({5.2f * side, 2.2f, 0.0f}) * turned(-0.5f * glm::pi<float>(), {0.0f, 1.0f, 0.0f});
+                    const glm::mat4 m = f.matrix() * moved({5.4f * side, 2.2f, 0.0f}) * turned(-0.5f * glm::pi<float>(), {0.0f, 1.0f, 0.0f});
                     add(chevronMesh(), m * scaled(glm::vec3(0.85f)), glm::vec4(glm::vec3(flow), 0.0f), true);
                 }
             }
             for (const float side : {-1.0f, 1.0f}) { // where to come down
-                const Frame f = world.track.frameAt(jump.end + 3.0f);
-                add(lampMesh(), moved(f.position + 5.0f * side * f.right + 2.0f * f.up) * scaled(glm::vec3(1.1f)), glm::vec4(0.1f, 1.7f, 0.4f, 0.0f), true);
+                const Frame f = world.track.frameAt(leap.end + 3.0f);
+                add(lampMesh(), moved(f.position + 7.4f * side * f.right + 2.0f * f.up) * scaled(glm::vec3(1.1f)), glm::vec4(0.1f, 1.7f, 0.4f, 0.0f), true);
             }
         }
     }
-    if (m_jump == 2) {
-        const Jump& jump = kJumps[2];
-        const Frame f = world.track.frameAt(glm::mix(jump.begin, jump.end, 0.9f));
-        const float burst = 1.0f + 5.0f * m_fired;
-        if (m_fired < 0.7f) {
-            const glm::mat4 m = moved(3.5f * f.up) * f.matrix() * scaled(glm::vec3(burst, burst, 1.0f));
+    if (m_jump == 2 || (m_jump == 3 && m_fired > 0.0f && m_fired < 0.7f)) {
+        const float burst = 1.0f + 3.2f * m_fired;
+        const size_t first = world.props.size();
+        if (m_fired < 0.6f) {
+            const glm::mat4 m = ringPose() * scaled(glm::vec3(burst, burst, 1.0f));
             add(fireRingMesh(), m);
             add(flamesMesh(), m * turned(2.0f * t, {0.0f, 0.0f, 1.0f}) * scaled(glm::vec3(1.0f + 0.05f * std::sin(23.0f * t))), glm::vec4(2.0f, 0.5f, 0.05f, 0.0f), true);
             add(flamesMesh(), m * turned(-2.7f * t, {0.0f, 0.0f, 1.0f}) * scaled(glm::vec3(0.96f + 0.05f * std::sin(31.0f * t))), glm::vec4(2.2f, 1.4f, 0.2f, 0.0f), true);
+            for (size_t i = first; i < world.props.size(); ++i)
+                world.props[i].dissolve = eased((m_fired - 0.1f) / 0.45f); // blown to pieces
         }
     }
 }
@@ -2341,7 +3011,7 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
             return;
         banner(c, "IT'S GOT US!  SHAKE IT OFF!", hud::kViolet, 150.0f, 40.0f, m_age);
         const float middle = 0.5f * c.width, y = (low - 44.0f) * u, wide = 250.0f * u;
-        c.bar(middle - 0.5f * wide, y - 17.0f * u, wide, 34.0f * u, static_cast<float>(m_shakes) / static_cast<float>(kShakes), hud::kGold, kShakes);
+        c.bar(middle - 0.5f * wide, y - 17.0f * u, wide, 34.0f * u, static_cast<float>(m_shakes) / static_cast<float>(stage.pick(5, 6, 8)), hud::kGold, stage.pick(5, 6, 8));
         c.timeRing(ImVec2(middle, y - 62.0f * u), 24.0f * u, std::max(1.0f - m_shakeTime / kShakeTime, 0.0f), m_shakeTime > 0.65f * kShakeTime ? hud::kRed : hud::kGold);
         for (const int side : {-1, 1}) { // one after the other
             const bool now = m_shakeSide == 0 ? (side < 0) == (std::fmod(m_age, 0.5f) < 0.25f) : side != m_shakeSide;
@@ -2369,7 +3039,7 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
             const int side = m_bends[static_cast<size_t>(m_tipping)].side;
             banner(c, side > 0 ? "HOLD ON!  LEAN  [D]" : "HOLD ON!  LEAN  [A]", hud::kRed, 178.0f, 44.0f, m_age);
             arrows(side, 258.0f, hud::kGold, 34.0f);
-            c.timeRing(ImVec2(0.5f * c.width, 330.0f * u), 26.0f * u, 1.0f - (m_tip + m_wrong) / 1.9f, hud::kGold);
+            c.timeRing(ImVec2(0.5f * c.width, 330.0f * u), 26.0f * u, 1.0f - (m_tip + m_wrong) / m_chance, hud::kGold);
         } else if (m_loopSpeed == 0.0f && m_way - kTail - m_beast < 20.0f && !(next && m_v > 0.95f * next->limit)) {
             banner(c, "IT BITES!  FASTER  [W]", hud::kViolet, 150.0f, 38.0f, m_age);
         } else if (next) {
@@ -2398,12 +3068,12 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         const Obstacle* next = nullptr;
         for (const Obstacle& o : m_obstacles) {
             const float sight = o.kind == Kind::Block || o.kind == Kind::Glove ? 46.0f : 62.0f;
-            if (!o.passed && o.place - m_way - kNose < sight && o.kind != Kind::Star) {
+            if (!o.passed && !o.hit && !(o.place < m_way && (o.kind == Kind::Hammer || o.kind == Kind::Whale)) && o.place - m_way - kNose < sight && o.kind != Kind::Star) {
                 next = &o;
                 break;
             }
         }
-        const bool stars = std::any_of(m_obstacles.begin(), m_obstacles.end(), [this](const Obstacle& o) { return o.kind == Kind::Star && !o.passed && o.place - m_way < 62.0f; });
+        const bool stars = std::any_of(m_obstacles.begin(), m_obstacles.end(), [this](const Obstacle& o) { return o.kind == Kind::Star && !o.passed && o.place - m_way > 0.0f && o.place - m_way < 62.0f; });
         if (stars && !next)
             banner(c, "LEAN FOR THE STARS  [A]  [D]", hud::kBlue, 150.0f, 30.0f, m_age);
         if (!next)
@@ -2418,13 +3088,13 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
             banner(c, "HOLD  [SHIFT]  TEAR IT!", hud::kPink, 150.0f, 38.0f, m_age);
             break;
         case Kind::Whale:
-            if (next->clock < 2.6f)
+            if (next->clock < kWhaleOut - 0.25f)
                 banner(c, "WHALE!  BRAKE  [S]", hud::kRed, 150.0f, 40.0f, m_age);
             else
                 banner(c, "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
             break;
         case Kind::Hammer:
-            if (next->clock < 2.6f || next->clock > 5.1f)
+            if (next->clock < kHammerOut - 0.1f || next->clock > m_lastBlow - 0.7f)
                 banner(c, "HAMMER!  BRAKE  [S]", hud::kRed, 150.0f, 40.0f, m_age);
             else
                 banner(c, "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
@@ -2434,7 +3104,7 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
                 break;
             banner(c, "[MOUSE]  HIT THE WEAK POINTS!", hud::kRed, 150.0f, 40.0f, m_age);
             const glm::mat4 at = facing(stage.world, next->place);
-            const float left = 1.0f - m_wallTime / kWallTime;
+            const float left = 1.0f - m_wallTime / m_wallFor;
             for (size_t i = 0; i < kWeak.size(); ++i) {
                 const hud::ScreenPoint p = c.project(glm::vec3(at * glm::vec4(kWeak[i], 1.0f)));
                 if (m_weakHit[i] || !p.visible)
@@ -2459,20 +3129,23 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         return;
     const Jump& jump = kJumps[static_cast<size_t>(m_jump)];
     if (m_phase == Phase::Run) {
-        const float ahead = jump.begin - m_way;
+        const Leap& leap = m_leaps[static_cast<size_t>(m_jump)];
+        const float ahead = leap.begin - m_way - kNose;
         bool starsNear = false;
         for (const Obstacle& o : m_obstacles)
-            starsNear = starsNear || (!o.passed && o.place - m_way < 50.0f);
+            starsNear = starsNear || (!o.passed && o.place > m_way && o.place - m_way < 50.0f);
         drawStars(c, stage.world);
         dial(c, jump.least, std::min(jump.most, 54.0f), m_jump == 1 ? "SHORT LANDING" : m_jump == 2 ? "THE GREAT LEAP" : "THE GAP");
-        if (m_taken) {
+        if (m_flight.on) {
+            // the landing has the picture for itself
+        } else if (m_taken) {
             banner(c, "HOLD ON!", hud::kGreen, 150.0f, 40.0f, m_age);
         } else if (m_early > 0.0f) {
             banner(c, "TOO EARLY!", hud::kOrange, 150.0f, 40.0f, m_age);
-        } else if (ahead < 30.0f) {
-            const bool now = ahead < kEarly;
+        } else if (ahead < m_now + 13.0f) {
+            const bool now = ahead < m_now;
             banner(c, now ? "NOW!  [SPACE]" : "READY...  [SPACE]", now ? hud::kGreen : hud::kOrange, 150.0f, now ? 48.0f : 38.0f, m_age);
-            const hud::ScreenPoint p = c.project(on(stage.world, jump.begin, 0.0f, 1.0f));
+            const hud::ScreenPoint p = c.project(on(stage.world, leap.begin, 0.0f, 1.0f));
             if (p.visible) // closes on the edge
                 c.timeRing(p.position, (28.0f + 3.4f * std::max(ahead, 0.0f)) * u, 1.0f, now ? hud::kGreen : hud::kGold);
         } else if (starsNear) {
@@ -2499,7 +3172,7 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
     for (int k = 0; k < jump.tricks; ++k) {
         const size_t i = static_cast<size_t>(k);
         const auto [from, to] = trickWindow(k);
-        const bool now = k == m_trickNow && share >= from - 0.3f / jump.seconds;
+        const bool now = k == m_trickNow && share >= from - 0.3f / m_airTime * jump.seconds;
         const ImVec2 p(first + gap * static_cast<float>(k) * u, (low - 40.0f) * u);
         const float radius = (now ? 56.0f : 38.0f) * u;
         const ImU32 fill = m_trick[i] > 0 ? hud::kGreen : m_trick[i] < 0 ? IM_COL32(120, 90, 110, 255) : now ? hud::kPink : hud::kDark;
@@ -2553,23 +3226,31 @@ Input Coaster::autoplay(const Stage& stage, const PassView& view)
             const float ahead = o.place - m_way - kNose;
             if (ahead > 62.0f)
                 break;
-            const int away = o.kind == Kind::Star ? o.side : -o.side;
-            if (o.kind == Kind::Star || o.kind == Kind::Block || o.kind == Kind::Glove) {
-                if ((o.kind == Kind::Star ? !o.passed && ahead < 10.0f : ahead < 17.0f && ahead > -14.0f)) { // also the caboose has to get past
-                    in.right = away > 0;
-                    in.left = away < 0;
+            if (o.kind == Kind::Star) {
+                if (!o.passed && ahead < 8.0f && ahead > -9.0f) {
+                    in.right = o.side > 0;
+                    in.left = o.side < 0;
                     break;
                 }
                 continue;
             }
-            if (o.passed)
+            if (o.passed || (o.hit && o.kind != Kind::Block && o.kind != Kind::Glove) || (ahead < -3.0f && (o.kind == Kind::Hammer || o.kind == Kind::Whale)))
                 continue;
-            if (o.kind == Kind::Paper)
+            if (o.kind == Kind::Block || o.kind == Kind::Glove) {
+                if (ahead < 17.0f) { // until the caboose is past it as well
+                    in.right = o.side < 0;
+                    in.left = o.side > 0;
+                }
+            } else if (o.kind == Kind::Paper)
                 in.dash = ahead < 44.0f;
-            else if (o.kind == Kind::Whale)
-                in.down = o.clock > 0.35f && o.clock < 2.9f && m_v * std::max(3.0f - o.clock, 0.0f) > ahead - 5.0f;
-            else if (o.kind == Kind::Hammer)
-                in.down = o.clock > 0.35f && o.clock < 2.8f && m_v * std::max(2.9f - o.clock, 0.0f) > ahead - 5.0f;
+            else if (o.kind == Kind::Whale || o.kind == Kind::Hammer) {
+                // Waits so far away that it gets there at full speed as soon as the way is free
+                const float left = std::max((o.kind == Kind::Whale ? kWhaleOut : kHammerOut) - o.clock, 0.0f);
+                const float reach = std::min(m_v * left + 9.5f * left * left, m_calm * left);
+                in.down = !o.hit && o.clock > 0.35f && left > 0.0f && ahead < 5.0f + reach;
+                if (o.kind == Kind::Hammer && !o.hit && o.clock > m_lastBlow - 0.9f && o.clock < m_lastBlow + 0.5f)
+                    in.down = ahead > 2.0f && ahead < 14.0f; // slept too long: lets the last blow pass as well
+            }
             else if (ahead < kWallNear) {
                 for (size_t i = 0; i < kWeak.size(); ++i) {
                     if (m_weakHit[i])
@@ -2587,14 +3268,14 @@ Input Coaster::autoplay(const Stage& stage, const PassView& view)
         return in;
     const Jump& jump = kJumps[static_cast<size_t>(m_jump)];
     if (m_phase == Phase::Run) {
-        const float ahead = jump.begin - m_way;
+        const float ahead = m_leaps[static_cast<size_t>(m_jump)].begin - m_way - kNose;
         const float wish = m_jump == 1 ? (ahead > 110.0f ? 39.0f : 29.5f) : 50.0f;
         in.up = m_v < wish - 0.5f;
         in.down = m_v > wish + 1.0f;
         in.dash = m_jump == 2 && ahead < 120.0f;
-        in.action = ahead < 6.5f && !m_taken;
+        in.action = ahead < 6.0f && !m_taken;
         for (const Obstacle& o : m_obstacles) {
-            if (!o.passed && o.place - m_way - kNose < 11.0f) {
+            if (!o.passed && o.place - m_way - kNose < 9.0f) {
                 in.right = o.side > 0;
                 in.left = o.side < 0;
                 break;

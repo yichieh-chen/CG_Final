@@ -2,6 +2,7 @@
 // into a wall or a route, a sign in the sky into the thing that it shows.
 #include "core/ModelKit.h"
 #include "park/Attraction.h"
+#include "park/Solid.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -659,18 +660,19 @@ struct Beast {
     State state = State::Free;
     glm::vec2 p{0.0f}, v{0.0f};
     float size = 1.0f;
-    float under = 1.0f;  // 0 = up, 1 = out of sight
+    float under = 1.0f;  // 0 = up, 1 = out of sight; below 0 it stays up for a moment more
     float phase = 0.0f;
     float t = 0.0f;      // since the state began
     float angle = 0.0f, away = 0.0f; // in the whirlpool
     float yaw = 0.0f;
     float struck = 0.0f; // the king, after he broke out
     bool marked = false; // inside of what is being drawn
+    glm::vec2 push{0.0f}; // off its way, to pass somebody
 
-    bool there() const { return (state == State::Free || state == State::Charge) && under < 0.4f; }
-    // Where its body is seen on the sheet, which is a little above its place on the water.
-    glm::vec2 mark() const { return p - glm::vec2(0.0f, kind == Kind::Keg ? 0.4f : 1.6f * size); }
+    bool there() const { return (state == State::Free || state == State::Charge) && under < 0.5f; }
 };
+// How a body is seen on the flat sheet: its middle and eight points around it.
+using Outline = std::array<glm::vec2, 9>;
 struct Swimmer {
     glm::vec2 p{0.0f}, home{0.0f};
     float hit = -1.0f; // seconds since a monster got it, or below 0
@@ -680,9 +682,15 @@ struct Pool {
     std::vector<glm::vec2> loop;
     glm::vec2 center{0.0f};
     float radius = 8.0f;
+    float reach = 5.0f; // of those who are in it
     float t = -1.0f; // below 0: none
     int caught = 0;
     bool king = false, keg = false, last = false, burst = false;
+    bool wrong = false; // it has got a swimmer
+
+    float turns() const { return last ? 2.3f : wrong ? 0.45f : 1.45f; } // seconds that it goes round
+    float inward() const { return 1.0f - 0.85f * ease(1.8f * t / turns()); } // first together, then round: a long loop must not sweep the sea
+    float turned() const { return 6.5f * t * t / turns(); }
 };
 
 struct Ball {
@@ -704,7 +712,20 @@ struct Boat {
     bool there = false, home = false;
     float homeFor = 0.0f, bumped = 0.0f;
     float adrift = 0.0f; // seconds without a route
+    float sink = -1.0f;  // seconds since it went down, or below 0
+    bool lost = false;   // that was its last try
+    float side = 1.0f;   // of the pier
+
+    bool sails() const { return there && !home && sink < 0.0f; }
+    // From the hull to a point on the sea; it is shorter at the water than above.
+    float distance(const glm::vec2& q, float half = 2.3f) const
+    {
+        const glm::vec2 way = half * glm::vec2(std::sin(yaw), std::cos(yaw));
+        return glm::distance(nearestOn(p - way, p + way, q), q);
+    }
 };
+constexpr float kBoatSize = 0.85f;
+constexpr float kReefRadius = 2.2f; // of one of size 1, at the water
 
 struct Bomb {
     glm::vec3 from{0.0f}, to{0.0f}, p{0.0f};
@@ -715,11 +736,15 @@ struct Bomb {
 };
 
 constexpr glm::vec2 kHarbour(-18.6f, 9.0f);
-constexpr glm::vec2 kDock(-9.8f, 9.0f);
+constexpr glm::vec2 kDock(-7.4f, 9.0f); // off the end of the pier
+constexpr float kPierEnd = -10.2f;
+constexpr glm::vec3 kEyeSea{0.0f, 35.0f, 24.0f}; // in the first two rounds
 constexpr float kFovSky = 0.98f;                  // in the third round
 constexpr glm::vec3 kEyeSky{0.0f, 17.0f, 24.0f};
 constexpr glm::vec3 kLookSky{0.0f, 9.0f, 0.0f};
 constexpr glm::vec3 kSheetSky{0.0f, 9.6f, 6.5f};  // the middle of the upright sheet in front of the beast
+constexpr glm::vec3 kWhack{0.5f, 13.6f, 15.5f};   // where its arm hits the glass
+constexpr float kLash = 0.6f;                     // seconds from the threat to the blow
 constexpr glm::vec2 kSealMiddle(0.0f, 1.1f);
 constexpr float kSealRadius = 6.9f;
 constexpr float kTouch = 40.0f;                   // canvas units
@@ -738,6 +763,23 @@ glm::vec2 spiralAt(float t) // 0..1
 {
     const float a = 0.25f * kTau + 1.65f * kTau * t;
     return (1.3f + 5.6f * t) * onRing(a) * glm::vec2(1.15f, 1.0f);
+}
+
+// The way of the king: a figure of eight, by the length that has been swum.
+glm::vec2 paradeAt(float along)
+{
+    constexpr int kParts = 256;
+    const auto at = [](float a) { return glm::vec2(17.0f * std::sin(a), 9.2f + 5.4f * std::sin(2.0f * a)); };
+    static const std::array<float, kParts + 1> lengths = [&] {
+        std::array<float, kParts + 1> sum{};
+        for (int i = 1; i <= kParts; ++i)
+            sum[static_cast<size_t>(i)] = sum[static_cast<size_t>(i - 1)] + glm::distance(at(kTau * static_cast<float>(i - 1) / kParts), at(kTau * static_cast<float>(i) / kParts));
+        return sum;
+    }();
+    along -= std::floor(along / lengths.back()) * lengths.back();
+    const size_t i = std::clamp<size_t>(static_cast<size_t>(std::upper_bound(lengths.begin(), lengths.end(), along) - lengths.begin()), 1, kParts);
+    const float part = (along - lengths[i - 1]) / (lengths[i] - lengths[i - 1]);
+    return at(kTau * (static_cast<float>(i - 1) + part) / kParts);
 }
 
 class InkCircle final : public Attraction {
@@ -824,6 +866,42 @@ private:
         w.y = stage.waterHeight(glm::vec2(w.x, w.z)) + lift;
         return w;
     }
+    // Where a point of the world covers the flat sea in the picture: there one has to draw to be at it.
+    static glm::vec2 seen(const Stage& stage, const glm::vec3& world)
+    {
+        const glm::vec3 p = local(stage, world);
+        const glm::vec3 q = kEyeSea + kEyeSea.y / (kEyeSea.y - p.y) * (p - kEyeSea);
+        return {q.x, q.z};
+    }
+    static Outline outlineOf(const Stage& stage, const glm::mat4& pose, const glm::vec3& middle, const glm::vec3& wide, const glm::vec3& tall)
+    {
+        Outline points;
+        for (size_t i = 0; i < points.size(); ++i) {
+            const glm::vec2 way = i == 0 ? glm::vec2(0.0f) : onRing(0.125f * kTau * static_cast<float>(i));
+            points[i] = seen(stage, glm::vec3(pose * glm::vec4(middle + way.x * wide + way.y * tall, 1.0f)));
+        }
+        return points;
+    }
+    // The middle has to be in, and so many of the points as well.
+    static bool circled(const std::vector<glm::vec2>& loop, const Outline& body, int least)
+    {
+        return loop.size() > 2 && inside(loop, body[0]) && std::count_if(body.begin(), body.end(), [&](const glm::vec2& p) { return inside(loop, p); }) >= least;
+    }
+    glm::mat4 poseOf(const Stage& stage, const Beast& b) const;
+    glm::mat4 poseOf(const Stage& stage, const Swimmer& s) const;
+    Outline outlineOf(const Stage& stage, const Beast& b) const
+    {
+        if (b.kind == Beast::Kind::Keg)
+            return outlineOf(stage, poseOf(stage, b), {0.0f, 0.1f, 0.0f}, {1.3f, 0.0f, 0.0f}, {0.0f, 1.2f, 0.0f});
+        return outlineOf(stage, poseOf(stage, b), {0.0f, 4.2f, 1.0f}, {3.8f, 0.0f, 0.0f}, {0.0f, 5.2f, 0.0f});
+    }
+    Outline outlineOf(const Stage& stage, const Swimmer& s) const { return outlineOf(stage, poseOf(stage, s), {0.0f, 0.5f, 0.0f}, {1.9f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.9f}); }
+    bool catches(const std::vector<glm::vec2>& loop, const Stage& stage, const Beast& b) const { return b.there() && circled(loop, outlineOf(stage, b), 5); }
+    bool catches(const std::vector<glm::vec2>& loop, const Stage& stage, const Swimmer& s) const { return s.hit < 0.0f && circled(loop, outlineOf(stage, s), 7); }
+    static glm::vec3 placeOf(const Ball& ball) // it rolls on the water
+    {
+        return onSea(ball.p, 0.45f * ball.size + 0.35f * std::abs(std::sin(5.0f * ball.age)));
+    }
     void addTo(int round, float share) { m_quality[static_cast<size_t>(round)] += share; }
     void say(const char* line, float seconds)
     {
@@ -835,9 +913,12 @@ private:
     // Round one
     void startWave(Stage& stage, int wave);
     void updateHunt(Stage& stage, const Input& input, float dt);
+    // Seconds until they have waited long enough; the first waves teach.
+    float patienceOf(const Stage& stage) const { return (m_wave == 0 ? 2.2f : m_wave == 1 ? 1.7f : m_wave == 2 ? 1.5f : 1.5f) * stage.pick(9.0f, 1.9f, 0.8f); }
     void moveBeasts(Stage& stage, float dt);
     void closeLoop(Stage& stage);
     void updatePool(Stage& stage, float dt);
+    void burst(Stage& stage);
     void endWave(Stage& stage);
     // Round two
     void updateLines(Stage& stage, const Input& input, float dt);
@@ -846,6 +927,7 @@ private:
     void updateBalls(Stage& stage, float dt);
     void launchBoat(Stage& stage, bool second);
     void updateBoat(Stage& stage, float dt);
+    static void moor(Boat& boat, float dt);
     void goLines(int phase)
     {
         m_phase = phase;
@@ -860,7 +942,7 @@ private:
     void updateBombs(Stage& stage, const Input& input, bool drawing, float dt);
     void updateStrike(Stage& stage, float dt);
     void lash(Stage& stage);
-    float timeAllowed() const { return m_step == 1 ? 8.0f : m_step == 4 ? 9.0f : m_step == 7 ? 11.0f : 10.0f; }
+    float timeAllowed() const { return m_patient * (m_step == 1 ? 8.0f : m_step == 4 ? 9.0f : m_step == 7 ? 11.0f : 10.0f); }
     glm::vec3 beastAt() const;
 
     // Pictures
@@ -877,7 +959,7 @@ private:
     void drawSky(const Canvas& c, const Stage& stage) const;
 
     // The good player
-    std::vector<glm::vec2> planLoop() const;
+    std::vector<glm::vec2> planLoop(const Stage& stage) const;
     std::vector<glm::vec2> planLine() const;
     bool skyTarget(const Stage& stage, const PassView& view, glm::vec2& target, bool& hold) const;
 
@@ -903,6 +985,7 @@ private:
     float m_pressure = 0.0f;
 
     // Round one
+    bool m_ready = false; // the swimmers are where they belong
     int m_wave = 0, m_loops = 0, m_waveHurts = 0, m_waveSize = 0, m_waveCaught = 0;
     float m_waveTime = 0.0f, m_patience = 0.0f, m_rest = 0.0f, m_ending = 0.0f, m_calm = 0.0f;
     Way m_way = Way::Drift;
@@ -921,6 +1004,7 @@ private:
         bool taken;
     };
     std::vector<Flask> m_flasks;
+    std::vector<Boat> m_moored; // they have made it
     std::vector<glm::vec2> m_gates; // the way between the reefs, for the good player
     Boat m_boat;
     bool m_routing = false;
@@ -928,8 +1012,11 @@ private:
     float m_squidUp = 0.0f;   // 0..1
     float m_squidPuff = 0.0f; // it takes a breath
     float m_squidHurt = 0.0f;
+    glm::vec2 m_squidPush{0.0f}; // from the blow
     float m_squidFlies = -1.0f;
+    float m_quake = 0.0f; // of the harbour, after a hit
     float m_nextShot = 0.0f;
+    int m_shots = 0, m_backs = 0; // of the first part: fired, and sent back
     int m_hits = 0, m_volley = 0, m_crashes = 0, m_boatHits = 0;
     float m_mirror = 1.0f;
 
@@ -941,17 +1028,22 @@ private:
     int m_next = 0;
     float m_spark = 0.0f; // along the spiral
     float m_touched = 0.0f;
-    bool m_struck = false, m_failed = false, m_framed = false;
+    bool m_struck = false, m_framed = false;
     std::array<int, 4> m_done{}; // 0 = not yet, 1 = drawn, 2 = missed
     std::vector<Bomb> m_bombs;
     float m_flinch = 0.0f, m_slam = 0.0f, m_blot = 0.0f, m_fury = 0.0f;
     int m_arms = 6;
+    float m_armsShown = 6.0f; // they shrink away
+    int m_after = 0;          // the step that follows the blow
+    float m_patient = 1.0f;
 
     struct Hand {
         glm::vec2 at{760.0f, 430.0f};
         bool down = false;
         std::vector<glm::vec3> plan; // in the coordinates of the pad
         size_t next = 0;
+        bool began = false;   // it has seen its ink on the sheet
+        float since = 0.0f;   // it went down
         float wait = 0.4f;
         float speed = 0.0f;
     } m_hand;
@@ -983,15 +1075,19 @@ void InkCircle::begin(Stage& stage, int round)
     m_pool = {};
     m_hand = {};
     m_ending = m_calm = 0.0f;
+    m_patient = stage.pick(1.2f, 0.65f, 0.52f);
     if (round == 0) {
         m_swimmers[0] = {{-13.0f, 11.0f}, {-13.0f, 11.0f}, -1.0f, false};
         m_swimmers[1] = {{-6.0f, 4.0f}, {-6.0f, 4.0f}, -1.0f, false};
         startWave(stage, 0);
     } else if (round == 1) {
-        m_hits = m_volley = m_crashes = m_boatHits = 0;
+        m_shots = m_backs = m_hits = m_volley = m_crashes = m_boatHits = 0;
         m_squidUp = m_squidPuff = m_squidHurt = 0.0f;
         m_squidFlies = -1.0f;
+        m_squidPush = glm::vec2(0.0f);
+        m_quake = 0.0f;
         m_boat = {};
+        m_moored.clear();
         m_reefs.clear();
         m_flasks.clear();
         m_mirror = stage.rng.uniform() < 0.5f ? 1.0f : -1.0f;
@@ -1000,6 +1096,7 @@ void InkCircle::begin(Stage& stage, int round)
     } else {
         m_done = {};
         m_arms = 6;
+        m_armsShown = 6.0f;
         m_flinch = m_slam = m_blot = m_fury = 0.0f;
         m_framed = false;
         goSky(stage, 0);
@@ -1028,7 +1125,7 @@ Shot InkCircle::shot(const Stage& stage) const
         shot.target = stage.at(kLookSky);
         shot.fov = kFovSky;
     } else {
-        shot.eye = stage.at({0.0f, 35.0f, 24.0f});
+        shot.eye = stage.at(kEyeSea);
         shot.target = stage.at({0.0f, 0.0f, 3.6f});
         shot.fov = 0.93f;
         if (m_round == 1 && m_squidFlies > 0.0f) { // look after it
@@ -1090,6 +1187,7 @@ void InkCircle::startWave(Stage& stage, int wave)
     m_wave = wave;
     m_waveTime = m_patience = 0.0f;
     m_rest = 0.0f;
+    m_ready = false;
     m_calm = std::max(m_calm - 6.0f, 0.0f);
     m_loops = m_waveHurts = m_waveCaught = 0;
     m_beasts.clear();
@@ -1100,7 +1198,7 @@ void InkCircle::startWave(Stage& stage, int wave)
         b.p = p;
         b.phase = phase;
         b.size = kind == Beast::Kind::King ? 1.75f : kind == Beast::Kind::Keg ? 1.0f : stage.rng.range(0.98f, 1.12f);
-        b.v = 1.6f * onRing(stage.rng.range(0.0f, kTau));
+        b.v = stage.pick(1.2f, 1.7f, 2.4f) * onRing(stage.rng.range(0.0f, kTau));
         m_beasts.push_back(b);
     };
     using Kind = Beast::Kind;
@@ -1112,16 +1210,16 @@ void InkCircle::startWave(Stage& stage, int wave)
         for (Swimmer& s : m_swimmers)
             s.p = s.home;
         for (int i = 0; i < 3; ++i)
-            add({side * (8.0f + 4.5f * static_cast<float>(i)), 9.0f + 4.5f * std::sin(2.4f * static_cast<float>(i) + 0.5f)}, Kind::Small, 0.0f);
+            add({side * (7.0f + 6.0f * static_cast<float>(i)), 9.5f + 4.0f * std::sin(2.4f * static_cast<float>(i) + 0.5f)}, Kind::Small, 0.0f);
         say("Hold and draw a loop around the beasts!", 5.0f);
         break;
     case 1: // two pairs dance around a swimmer
         m_way = Way::Orbit;
-        m_swimmers[0].home = {-3.0f * side, 8.5f};
+        m_swimmers[0].home = {-3.0f * side, 9.8f};
         m_swimmers[1].home = {17.0f * side, 13.0f};
         for (int i = 0; i < 4; ++i)
-            add(m_swimmers[0].home, Kind::Small, 0.5f * kTau * static_cast<float>(i / 2) + 0.75f * static_cast<float>(i % 2));
-        add({11.0f * side, 4.0f}, Kind::Keg, 0.0f);
+            add(m_swimmers[0].home, Kind::Small, 0.5f * kTau * static_cast<float>(i / 2) + 0.95f * static_cast<float>(i % 2));
+        add({11.0f * side, 4.5f}, Kind::Keg, 0.0f);
         say("They dance around him! Draw a crescent.", 5.0f);
         break;
     case 2: // now you see them, now you don't
@@ -1129,30 +1227,79 @@ void InkCircle::startWave(Stage& stage, int wave)
         m_swimmers[0].home = {-16.0f * side, 5.0f};
         m_swimmers[1].home = {14.0f * side, 14.0f};
         for (int i = 0; i < 4; ++i)
-            add({side * (-5.0f + 4.6f * static_cast<float>(i)), 7.0f + 3.5f * std::sin(2.1f * static_cast<float>(i))}, Kind::Small, 0.0f);
-        add({side * 2.0f, 13.5f}, Kind::Keg, 0.0f);
+            add({side * (-8.0f + 6.0f * static_cast<float>(i)), 8.0f + 3.0f * std::sin(2.1f * static_cast<float>(i))}, Kind::Small, 0.0f);
+        add({side * 2.0f, 14.5f}, Kind::Keg, 0.0f);
         say("They dive! Wait until they are up.", 5.0f);
         break;
     default: // the king and his court on a figure of eight
         m_way = Way::Parade;
-        m_swimmers[0].home = {-10.5f, 8.3f};
-        m_swimmers[1].home = {10.5f, 8.3f};
-        add({0.0f, 8.0f}, Kind::King, 0.0f);
-        for (int i = 0; i < 4; ++i)
-            add({0.0f, 8.0f}, Kind::Small, 0.72f + 0.42f * static_cast<float>(i));
+        m_swimmers[0].home = {0.0f, 16.0f};
+        m_swimmers[1].home = {-21.0f * side, 15.0f};
+        add(paradeAt(0.0f), Kind::King, 0.0f);
+        for (int i = 0; i < 4; ++i) // units behind him
+            add(paradeAt(0.0f), Kind::Small, 9.0f + 6.2f * static_cast<float>(i));
         say("The king! He needs two loops.", 5.0f);
     }
     m_waveSize = static_cast<int>(std::count_if(m_beasts.begin(), m_beasts.end(), [](const Beast& b) { return b.kind != Kind::Keg; }));
 }
 
+glm::mat4 InkCircle::poseOf(const Stage& stage, const Beast& b) const
+{
+    const float t = m_clock + 1.7f * b.phase, under = std::max(b.under, 0.0f);
+    const bool caught = b.state == Beast::State::Caught;
+    const float funnel = caught ? 5.0f * ease(b.t) * (1.0f - b.away * 0.02f) : 0.0f;
+    const float small = caught ? 0.6f + 0.4f * m_pool.inward() : 1.0f; // so that they fit into the funnel
+    const glm::mat4 turn(glm::mat3(stage.pad));
+    const glm::vec3 at = wet(stage, b.p, -funnel);
+    if (b.kind == Beast::Kind::Keg) {
+        const glm::mat4 m = glm::translate(glm::mat4(1.0f), at + glm::vec3(0.0f, 0.5f - 4.0f * under, 0.0f)) * turn * place(glm::vec3(0.0f), {10.0f * std::sin(1.7f * t), glm::degrees(b.yaw), 12.0f * std::sin(1.3f * t)});
+        return glm::scale(m, glm::vec3(1.1f * small));
+    }
+    const float angry = b.state == Beast::State::Charge ? 1.0f : 0.0f;
+    const float squash = 1.0f + (0.07f + 0.05f * angry) * std::sin((3.0f + 9.0f * angry) * t) + 0.5f * std::max(-b.under, 0.0f);
+    const float size = 0.4f * b.size * (1.0f - 0.35f * under) * small;
+    const float jitter = 0.25f * b.struck * std::sin(50.0f * m_clock);
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), at + glm::vec3(jitter, -0.3f * b.size - 5.6f * b.size * under, 0.0f)) * turn;
+    m = glm::rotate(m, b.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    m = glm::rotate(m, -0.86f + 0.12f * std::sin(2.1f * t), glm::vec3(1.0f, 0.0f, 0.0f)); // looks up at the player
+    m = glm::rotate(m, 0.12f * std::sin(1.6f * t), glm::vec3(0.0f, 0.0f, 1.0f));
+    return glm::scale(m, size * glm::vec3(2.0f - squash, squash, 2.0f - squash));
+}
+
+glm::mat4 InkCircle::poseOf(const Stage& stage, const Swimmer& s) const
+{
+    glm::vec3 at = wet(stage, s.p, 0.1f);
+    float spin = 0.35f * std::sin(0.8f * m_clock + s.home.x);
+    if (s.hit >= 0.0f) { // thrown back onto the steps
+        const float t = std::min(s.hit / 1.3f, 1.0f);
+        at = glm::mix(at, stage.at({0.0f, 1.3f, -2.6f}), t) + glm::vec3(0.0f, 10.0f * std::sin(0.5f * kTau * t), 0.0f);
+        spin += 11.0f * t;
+    }
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), at) * glm::mat4(glm::mat3(stage.pad));
+    m = glm::rotate(m, spin, glm::vec3(0.0f, 1.0f, 0.0f));
+    m = glm::rotate(m, -0.25f + 0.1f * std::sin(1.9f * m_clock), glm::vec3(1.0f, 0.0f, 0.0f));
+    return glm::scale(m, glm::vec3(1.1f));
+}
+
 void InkCircle::moveBeasts(Stage& stage, float dt)
 {
-    const bool angry = m_patience > (m_way == Way::Parade ? 15.0f : 10.5f);
+    const bool angry = m_patience > patienceOf(stage);
+    const float hunt = stage.pick(4.2f, 5.6f, 7.8f);
     for (size_t i = 0; i < m_beasts.size(); ++i) {
         Beast& b = m_beasts[i];
         b.t += dt;
         b.struck = std::max(b.struck - dt, 0.0f);
+        b.push *= std::exp(-1.2f * dt);
         const glm::vec2 before = b.p;
+        // They lie on their backs, so two of them need more room one behind the other.
+        const auto partFrom = [&](const Beast& other) {
+            if (&other == &b || other.state == Beast::State::Caught || other.state == Beast::State::Gone)
+                return;
+            const glm::vec2 way = (b.p - other.p) * glm::vec2(1.0f, 0.68f);
+            const float least = 2.15f * (b.size + other.size), d = glm::length(way);
+            if (d < least)
+                b.p += std::min(4.0f * dt, least - d) * unit(way);
+        };
         if (b.state == Beast::State::Fleeing) {
             b.under = std::min(b.under + 1.6f * dt, 1.0f);
             if (b.under >= 1.0f)
@@ -1162,6 +1309,7 @@ void InkCircle::moveBeasts(Stage& stage, float dt)
             continue;
         if (angry && b.state == Beast::State::Free && b.kind != Beast::Kind::Keg) {
             b.state = Beast::State::Charge;
+            b.t = 0.0f;
             stage.fx.soundAt(Sound::MonsterHurt, stage.at(onSea(b.p)), 0.8f);
         }
         float under = 0.0f;
@@ -1172,22 +1320,25 @@ void InkCircle::moveBeasts(Stage& stage, float dt)
                     prey = &s;
             }
             if (prey)
-                b.p += std::min(5.4f * dt, glm::distance(prey->p, b.p)) * unit(prey->p - b.p);
+                b.p += std::min((ease((b.t - 0.35f) / 0.35f) * hunt - 1.2f * ease(3.0f * b.t) * (1.0f - ease((b.t - 0.25f) / 0.2f))) * dt, // first they draw back
+                    glm::distance(prey->p, b.p)) * unit(prey->p - b.p);
+            for (const Beast& other : m_beasts)
+                partFrom(other);
         } else {
             const float t = m_waveTime;
             switch (m_way) {
             case Way::Orbit:
                 if (b.kind != Beast::Kind::Keg) {
-                    const float a = b.phase + 0.62f * t;
-                    b.p = m_swimmers[0].home + glm::vec2(7.6f, 6.6f) * onRing(a);
+                    const float a = b.phase + stage.pick(0.45f, 0.62f, 0.85f) * t;
+                    b.p = m_swimmers[0].home + glm::vec2(7.8f, 6.3f) * onRing(a) + b.push;
                     break;
                 }
                 [[fallthrough]];
             case Way::Divers:
             case Way::Drift: {
                 if (m_way == Way::Divers && b.kind != Beast::Kind::Keg) {
-                    const float cycle = std::fmod(t, 4.0f);
-                    under = t < 0.5f ? 1.0f : 1.0f - ease((cycle - 0.4f) / 0.4f) * (1.0f - ease((cycle - 3.0f) / 0.4f));
+                    const float up = stage.pick(3.4f, 2.6f, 1.9f), cycle = std::fmod(t, up + 1.4f);
+                    under = t < 0.5f ? 1.0f : 1.0f - ease((cycle - 0.4f) / 0.4f) * (1.0f - ease((cycle - 0.4f - up) / 0.4f));
                 }
                 b.p += (b.kind == Beast::Kind::Keg ? 0.4f : 1.0f) * dt * b.v;
                 const float turn = 0.5f * std::sin(0.8f * t + 2.0f * static_cast<float>(i)) * dt;
@@ -1200,26 +1351,42 @@ void InkCircle::moveBeasts(Stage& stage, float dt)
                 };
                 for (const Swimmer& s : m_swimmers)
                     keepOff(s.home, 6.5f);
-                for (size_t k = 0; k < m_beasts.size(); ++k)
-                    if (k != i)
-                        keepOff(m_beasts[k].p, 4.4f);
+                for (const Beast& other : m_beasts)
+                    partFrom(other);
+                if (m_pool.t >= 0.0f)
+                    keepOff(m_pool.center, m_pool.radius + 3.0f);
                 if (std::abs(b.p.x) > 20.0f)
                     b.v.x = std::copysign(b.v.x, -b.p.x);
-                if (b.p.y < 2.0f || b.p.y > 15.0f)
-                    b.v.y = std::copysign(b.v.y, 8.5f - b.p.y);
-                b.p = glm::clamp(b.p, glm::vec2(-21.0f, 1.0f), glm::vec2(21.0f, 16.0f));
+                if (b.p.y < 4.8f || b.p.y > 15.0f)
+                    b.v.y = std::copysign(b.v.y, 9.5f - b.p.y);
+                b.p = glm::clamp(b.p, glm::vec2(-21.0f, 4.0f), glm::vec2(21.0f, 16.0f));
                 break;
             }
             case Way::Parade: {
-                const float a = 0.52f * (t - b.phase) + 0.4f;
-                b.p = {17.0f * std::sin(a), 8.3f + 6.4f * std::sin(2.0f * a)};
+                b.p = paradeAt(stage.pick(4.8f, 6.2f, 7.8f) * t + 4.0f - b.phase) + b.push;
                 break;
             }
             }
+            // Those who have a way of their own go round a whirlpool and the swimmers as well.
+            const auto goRound = [&](const glm::vec2& p, float least) {
+                const glm::vec2 way = b.p - p;
+                const float step = std::min(14.0f * dt, least - glm::length(way));
+                if (step > 0.0f) {
+                    b.push += step * unit(way);
+                    b.p += step * unit(way);
+                }
+            };
+            if ((m_way == Way::Orbit || m_way == Way::Parade) && b.kind != Beast::Kind::Keg) {
+                if (m_pool.t >= 0.0f)
+                    goRound(m_pool.center, m_pool.radius + 2.5f);
+                for (const Swimmer& s : m_swimmers)
+                    if (s.hit < 0.0f && m_ready)
+                        goRound(s.p + glm::vec2(0.0f, 1.2f * b.size), 1.9f * b.size + 3.6f);
+            }
+            b.p.y = std::max(b.p.y, 3.6f);
         }
-        // The dancers wait below until their swimmer has come to the middle.
-        const bool early = m_way == Way::Orbit && glm::distance(m_swimmers[0].p, m_swimmers[0].home) > 1.5f;
-        if (early || m_waveTime < 0.15f + 0.12f * static_cast<float>(i))
+        // They wait below until the swimmers are in their places.
+        if (!m_ready || m_waveTime < 0.5f + 0.12f * static_cast<float>(i))
             under = 1.0f;
         const bool wasUnder = b.under > 0.5f;
         b.under += (under - b.under) * std::min(9.0f * dt, 1.0f);
@@ -1248,11 +1415,13 @@ void InkCircle::closeLoop(Stage& stage)
         return;
     }
     ++m_loops;
+    if (m_pool.t >= 0.0f && !m_pool.burst && !m_pool.wrong) // a quick hand: the sea swallows the last catch at once
+        burst(stage);
     glm::vec2 center(0.0f);
     for (const glm::vec2& p : loop)
         center += p / static_cast<float>(loop.size());
     for (Swimmer& s : m_swimmers) {
-        if (s.hit >= 0.0f || !inside(loop, s.p - glm::vec2(0.0f, 0.6f)))
+        if (!catches(loop, stage, s))
             continue;
         s.hit = 0.0f;
         ++m_waveHurts;
@@ -1261,6 +1430,13 @@ void InkCircle::closeLoop(Stage& stage)
         stage.fx.word("NOT HIM!", at, hud::kRed, 0.8f);
         stage.fx.splash(at, 2.5f);
         say("Leave the swimmers out of the loop!", 2.2f);
+        m_pool = {};
+        m_pool.loop = loop;
+        m_pool.center = center;
+        m_pool.radius = 5.5f;
+        m_pool.t = 0.0f;
+        m_pool.wrong = true;
+        stage.fx.sound(Sound::Whirlpool, 0.5f);
         return;
     }
     Pool pool;
@@ -1268,14 +1444,21 @@ void InkCircle::closeLoop(Stage& stage)
     pool.center = center;
     pool.t = 0.0f;
     for (const glm::vec2& p : loop)
-        pool.radius = std::max(pool.radius, 0.95f * glm::distance(p, center));
-    pool.radius = std::min(pool.radius, 13.0f);
+        pool.reach = std::max(pool.reach, glm::distance(p, center));
+    pool.radius = std::clamp(0.95f * pool.reach, 5.0f, 13.0f);
     for (const Swimmer& s : m_swimmers) // it does not reach for those who are outside
         if (s.hit < 0.0f)
-            pool.radius = std::max(std::min(pool.radius, glm::distance(s.p, center) + 0.5f), 6.0f);
+            pool.radius = std::max(std::min(pool.radius, glm::distance(s.p, center) - 1.0f), 5.0f);
+    const auto capture = [&](Beast& b, const glm::vec2& middle) {
+        const glm::vec2 way = outlineOf(stage, b)[0] - middle; // its body, and not the point that it stands on
+        b.state = Beast::State::Caught;
+        b.t = 0.0f;
+        b.away = glm::length(way);
+        b.angle = std::atan2(way.y, way.x);
+    };
     bool kingBreaks = false;
     for (Beast& b : m_beasts) {
-        if (!b.there() || !inside(loop, b.mark()))
+        if (!catches(loop, stage, b))
             continue;
         if (b.kind == Beast::Kind::King && b.size > 1.5f) { // his first one costs him only his size
             b.size = 1.3f;
@@ -1288,10 +1471,7 @@ void InkCircle::closeLoop(Stage& stage)
         else
             ++pool.caught;
         pool.king |= b.kind == Beast::Kind::King;
-        b.state = Beast::State::Caught;
-        b.t = 0.0f;
-        b.away = glm::distance(b.p, center);
-        b.angle = std::atan2(b.p.y - center.y, b.p.x - center.x);
+        capture(b, center);
     }
     if (kingBreaks) {
         const glm::vec3 at = stage.at(onSea(m_beasts.front().p, 6.0f));
@@ -1329,17 +1509,51 @@ void InkCircle::closeLoop(Stage& stage)
         for (Beast& b : m_beasts) { // without him the others go along
             if (b.state != Beast::State::Free && b.state != Beast::State::Charge)
                 continue;
-            b.state = Beast::State::Caught;
-            b.t = 0.0f;
-            b.away = glm::distance(b.p, center);
-            b.angle = std::atan2(b.p.y - center.y, b.p.x - center.x);
+            capture(b, center);
             ++m_waveCaught;
         }
         pool.radius = 14.0f;
-        for (Swimmer& s : m_swimmers) // to safety
-            s.home = {std::copysign(20.0f, -center.x), s.p.y < center.y ? 3.0f : 14.0f};
+        for (Swimmer& s : m_swimmers) { // to safety, and the whirl leaves them their place
+            s.home.x = glm::clamp(center.x + std::copysign(17.5f, s.p.x - center.x), -23.0f, 23.0f);
+            s.home.y = center.y < 9.5f ? 16.5f : 3.5f;
+            if (s.hit < 0.0f)
+                pool.radius = std::clamp(glm::distance(s.home, center) - 2.0f, 7.0f, pool.radius);
+        }
+        if (glm::distance(m_swimmers[0].home, m_swimmers[1].home) < 6.0f)
+            m_swimmers[1].home.x -= std::copysign(6.0f, m_swimmers[1].home.x);
     }
     m_pool = std::move(pool);
+}
+
+void InkCircle::burst(Stage& stage)
+{
+    Pool& pool = m_pool;
+    const glm::vec3 middle = stage.at(onSea(pool.center, 1.0f));
+    for (Beast& b : m_beasts)
+        if (b.state == Beast::State::Caught)
+            b.state = Beast::State::Gone;
+    pool.burst = true;
+    stage.fx.splash(middle, pool.last ? 7.0f : 2.2f + 0.7f * static_cast<float>(pool.caught));
+    stage.fx.shatter(middle, 2.0f, 16 + 12 * pool.caught, {1.0f, 0.42f, 0.06f});
+    stage.fx.soundAt(Sound::MonsterDown, middle);
+    stage.fx.shake(0.2f + 0.08f * static_cast<float>(pool.caught));
+    stage.fx.score(100 * pool.caught * std::max(pool.caught, 1) * (pool.keg ? 2 : 1) + (pool.last ? 1000 : 0), middle);
+    if (pool.keg) {
+        stage.fx.explosion(middle + glm::vec3(0.0f, 2.0f, 0.0f), 3.0f);
+        stage.fx.soundAt(Sound::Explosion, middle);
+        stage.fx.shake(0.4f);
+        stage.fx.word("DOUBLE!", middle, hud::kOrange, 0.9f);
+    } else if (pool.caught >= 2 && !pool.last) {
+        constexpr const char* kWords[] = {"GULP x2", "GULP x3", "GULP x4", "GULP x5"};
+        stage.fx.word(kWords[std::min(pool.caught, 5) - 2], middle, hud::kGold, 0.75f + 0.1f * static_cast<float>(pool.caught));
+    }
+    if (pool.last) {
+        stage.fx.impact(0.1f);
+        stage.fx.word("SPLASH!", middle + glm::vec3(0.0f, 5.0f, 0.0f), hud::kTeal, 1.4f);
+        for (int i = 0; i < 10; ++i)
+            stage.fx.splash(stage.at(onSea(pool.center + 8.0f * onRing(0.1f * kTau * static_cast<float>(i)))), 3.0f);
+        stage.fx.explosion(middle, 3.5f);
+    }
 }
 
 void InkCircle::updatePool(Stage& stage, float dt)
@@ -1348,15 +1562,22 @@ void InkCircle::updatePool(Stage& stage, float dt)
     if (pool.t < 0.0f)
         return;
     pool.t += dt;
-    const float turns = pool.last ? 2.3f : 1.45f; // how long it goes round
+    const float turns = pool.turns();
     const float strength = ease(pool.t / 0.35f) * (1.0f - ease((pool.t - turns + 0.15f) / 0.6f));
     stage.fx.whirlpool(stage.at(onSea(pool.center)), pool.radius, strength);
     for (Beast& b : m_beasts) {
         if (b.state != Beast::State::Caught)
             continue;
         const float share = glm::clamp(b.t / turns, 0.0f, 1.0f);
-        b.angle += (2.2f + 9.0f * share) * dt;
-        b.p = pool.center + b.away * (1.0f - 0.85f * ease(share)) * onRing(b.angle);
+        const float lean = 1.5f * b.size * pool.inward() * (b.kind == Beast::Kind::Keg ? 0.0f : 1.0f);
+        b.p = pool.center + b.away * pool.inward() * onRing(b.angle + pool.turned()) + lean * glm::vec2(std::sin(b.yaw), std::cos(b.yaw));
+        for (const Swimmer& s : m_swimmers) { // past those who are not meant
+            const glm::vec2 way = b.p - lean * glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) - s.p; // of their middles
+            const float least = 2.4f * b.size + 2.9f, d = glm::length(way);
+            if (s.hit < 0.0f && d < least)
+                b.p += (least - d) * unit(way);
+        }
+        b.p.y = std::max(b.p.y, 3.6f); // not through the deck
         b.yaw += 9.0f * dt;
         b.under = 0.6f * ease((share - 0.65f) / 0.35f);
         if (share >= 1.0f)
@@ -1365,31 +1586,13 @@ void InkCircle::updatePool(Stage& stage, float dt)
         if (beat != static_cast<int>((b.t - dt) * 14.0f))
             stage.fx.foam(stage.at(onSea(b.p, 0.4f)), 0.9f);
     }
-    const glm::vec3 middle = stage.at(onSea(pool.center, 1.0f));
-    if (!pool.burst && pool.t > turns) {
-        pool.burst = true;
-        stage.fx.splash(middle, pool.last ? 7.0f : 2.2f + 0.7f * static_cast<float>(pool.caught));
-        stage.fx.shatter(middle, 2.0f, 16 + 12 * pool.caught, {1.0f, 0.42f, 0.06f});
-        stage.fx.soundAt(Sound::MonsterDown, middle);
-        stage.fx.shake(0.2f + 0.08f * static_cast<float>(pool.caught));
-        stage.fx.score(100 * pool.caught * std::max(pool.caught, 1) * (pool.keg ? 2 : 1) + (pool.last ? 1000 : 0), middle);
-        if (pool.keg) {
-            stage.fx.explosion(middle + glm::vec3(0.0f, 2.0f, 0.0f), 3.0f);
-            stage.fx.soundAt(Sound::Explosion, middle);
-            stage.fx.shake(0.4f);
-            stage.fx.word("DOUBLE!", middle, hud::kOrange, 0.9f);
-        } else if (pool.caught >= 2 && !pool.last) {
-            constexpr const char* kWords[] = {"GULP x2", "GULP x3", "GULP x4", "GULP x5"};
-            stage.fx.word(kWords[std::min(pool.caught, 5) - 2], middle, hud::kGold, 0.75f + 0.1f * static_cast<float>(pool.caught));
-        }
-        if (pool.last) {
-            stage.fx.impact(0.1f);
-            stage.fx.word("SPLASH!", middle + glm::vec3(0.0f, 5.0f, 0.0f), hud::kTeal, 1.4f);
-            for (int i = 0; i < 10; ++i)
-                stage.fx.splash(stage.at(onSea(pool.center + 8.0f * onRing(0.1f * kTau * static_cast<float>(i)))), 3.0f);
-            stage.fx.explosion(middle, 3.5f);
-        }
+    if (pool.wrong) {
+        if (pool.t > turns + 0.5f)
+            pool.t = -1.0f;
+        return;
     }
+    if (!pool.burst && pool.t > turns)
+        burst(stage);
     if (pool.last && pool.burst) { // a ring of fountains and fireworks, one after another
         const int beat = static_cast<int>((pool.t - turns) / 0.22f), old = static_cast<int>((pool.t - turns - dt) / 0.22f);
         if (beat != old && beat < 9) {
@@ -1406,9 +1609,9 @@ void InkCircle::endWave(Stage& stage)
 {
     const int par = m_wave == 0 ? 1 : 2;
     const float caught = static_cast<float>(m_waveCaught) / static_cast<float>(std::max(m_waveSize, 1));
-    float value = 0.8f * caught;
-    if (m_waveCaught >= m_waveSize)
-        value += 0.2f - 0.1f * static_cast<float>(std::max(m_loops - par, 0));
+    float value = 0.7f * caught;
+    if (m_waveCaught >= m_waveSize) // few loops, and quick ones
+        value += 0.15f - 0.08f * static_cast<float>(std::max(m_loops - par, 0)) + 0.25f * glm::clamp(1.4f - m_patience / patienceOf(stage), 0.0f, 0.6f);
     addTo(0, 0.25f * glm::clamp(value - 0.3f * static_cast<float>(m_waveHurts), 0.0f, 1.0f));
     if (m_wave < 3)
         startWave(stage, m_wave + 1);
@@ -1454,9 +1657,9 @@ void InkCircle::updateHunt(Stage& stage, const Input& input, float dt)
         }
         const bool full = m_stroke.size() > 4;
         for (Beast& b : m_beasts)
-            b.marked = full && b.there() && inside(m_stroke, b.mark());
+            b.marked = full && catches(m_stroke, stage, b);
         for (Swimmer& s : m_swimmers)
-            s.marked = full && s.hit < 0.0f && inside(m_stroke, s.p - glm::vec2(0.0f, 0.6f));
+            s.marked = full && catches(m_stroke, stage, s);
         if (closed || !wet || !input.held || input.released)
             closeLoop(stage);
     } else {
@@ -1467,7 +1670,9 @@ void InkCircle::updateHunt(Stage& stage, const Input& input, float dt)
     }
 
     m_waveTime += dt;
-    m_patience += std::max(dt, 0.45f * m_step60); // it runs on a little while the page stands still
+    m_ready |= m_waveTime > 2.5f || std::all_of(m_swimmers.begin(), m_swimmers.end(), [](const Swimmer& s) { return glm::distance(s.p, s.home) < 1.0f; });
+    if (m_ready)
+        m_patience += std::max(dt, 0.45f * m_step60); // it runs on a little while the page stands still
     moveBeasts(stage, dt);
     updatePool(stage, dt);
     for (Swimmer& s : m_swimmers) {
@@ -1475,11 +1680,28 @@ void InkCircle::updateHunt(Stage& stage, const Input& input, float dt)
             s.hit += dt;
             continue;
         }
-        s.p += std::min((m_pool.last ? 26.0f : 8.0f) * dt, glm::distance(s.p, s.home)) * unit(s.home - s.p);
+        glm::vec2 goal = s.home;
+        const float clear = m_pool.radius + 1.0f;
+        const bool washed = m_pool.t >= 0.0f && !m_pool.burst && std::min(glm::distance(goal, m_pool.center), glm::distance(s.p, m_pool.center) + 0.1f) < clear; // by the rim
+        if (washed)
+            goal = glm::clamp(m_pool.center + clear * unit(s.p - m_pool.center), glm::vec2(-22.0f, 3.0f), glm::vec2(22.0f, 17.0f));
+        s.p += std::min((m_pool.last ? 26.0f : washed ? 11.0f : !m_ready ? 15.0f : 8.0f) * dt, glm::distance(s.p, goal)) * unit(goal - s.p);
+        for (const Beast& b : m_beasts) { // he paddles aside
+            const glm::vec2 way = s.p - (b.p - glm::vec2(0.0f, 1.2f * b.size));
+            const float least = b.kind == Beast::Kind::Keg ? 4.2f : 2.0f * b.size + 2.8f, d = glm::length(way);
+            if (b.state == Beast::State::Free && b.under < 0.8f && d < least)
+                s.p += std::min(9.0f * dt, least - d) * unit(way);
+        }
+        const glm::vec3 body = glm::vec3(poseOf(stage, s) * glm::vec4(0.0f, 0.7f, 0.0f, 1.0f));
         for (Beast& b : m_beasts) {
-            if (b.state != Beast::State::Charge || glm::distance(b.p, s.p) > 2.4f)
+            if (b.state != Beast::State::Charge || b.under > 0.3f)
+                continue;
+            const glm::mat4 pose = poseOf(stage, b);
+            if (distance(glm::vec3(pose * glm::vec4(0.0f, -1.0f, 0.0f, 1.0f)), glm::vec3(pose * glm::vec4(0.0f, 8.0f, 0.0f, 1.0f)), body) > 1.7f * b.size + 1.7f)
                 continue;
             s.hit = 0.0f;
+            b.under = -0.6f; // it has its mouth full, and goes down last
+            b.struck = 0.35f;
             ++m_waveHurts;
             const glm::vec3 at = stage.at(onSea(s.p, 2.0f));
             hurt(stage, at);
@@ -1505,7 +1727,7 @@ void InkCircle::updateHunt(Stage& stage, const Input& input, float dt)
         if (m_rest > 0.55f) {
             for (Swimmer& s : m_swimmers) { // whoever has been bitten comes back from the deck
                 if (s.hit >= 0.0f) {
-                    s.p = {0.0f, -4.0f};
+                    s.p = {4.5f, 0.5f};
                     s.hit = -1.0f;
                 }
             }
@@ -1520,6 +1742,7 @@ void InkCircle::placeSquid(Stage& stage, const glm::vec2& at)
 {
     m_squid = m_squidNext = at;
     m_squidUp = 0.0f;
+    m_squidPush = glm::vec2(0.0f);
     stage.fx.splash(stage.at(onSea(at)), 2.0f);
 }
 
@@ -1529,32 +1752,36 @@ void InkCircle::fire(Stage&, const glm::vec2& target, bool big, float wait, floa
     ball.big = big;
     ball.size = big ? 2.7f : 1.3f;
     ball.wait = wait;
-    ball.p = m_squid;
-    ball.v = (big ? 7.0f : speed) * unit(target - m_squid);
+    ball.p = m_squid + 3.4f * unit(target - m_squid); // at its mouth
+    ball.v = speed * unit(target - m_squid);
     m_balls.push_back(ball);
 }
 
 void InkCircle::launchBoat(Stage& stage, bool second)
 {
+    if (m_boat.home)
+        m_moored.push_back(m_boat);
     m_boat = {};
     m_boat.there = true;
     m_boat.p = {20.0f, 9.0f + 5.5f * m_mirror};
     m_boat.yaw = -0.25f * kTau;
     m_routing = false;
-    const auto put = [&](float x, float z) { return glm::vec2(x + stage.rng.range(-0.7f, 0.7f), 9.0f + (z + stage.rng.range(-0.5f, 0.5f)) * m_mirror); };
+    const auto put = [&](float x, float z) { return glm::vec2(x + stage.rng.range(-0.5f, 0.5f), 9.0f + (z + stage.rng.range(-0.4f, 0.4f)) * m_mirror); };
     m_reefs.clear();
     m_flasks.clear();
     const auto reef = [&](const glm::vec2& p, float size) { m_reefs.emplace_back(p, size); };
     if (!second) {
         m_gates = {put(12.5f, 3.6f), put(6.0f, -2.4f), put(-1.5f, 3.6f)};
-        reef(put(12.5f, -2.8f), 1.15f);
-        reef(put(5.8f, 5.3f), 1.2f);
-        reef(put(-1.8f, -3.2f), 1.25f);
-        reef(put(-6.0f, 7.6f), 0.95f);
+        reef(put(13.0f, -4.0f), 1.15f);
+        reef(put(5.2f, 6.2f), 1.2f);
+        reef(put(-1.8f, -4.2f), 1.25f);
+        reef(put(-6.5f, 8.4f), 0.95f);
     } else {
         m_gates = {put(12.0f, 6.0f), put(3.0f, 1.5f), put(-3.5f, -2.5f)};
-        reef(put(4.5f, 7.4f), 1.15f);
-        reef(put(-4.5f, 3.8f), 1.15f);
+        reef(put(4.0f, 9.0f), 1.15f);
+        if (stage.difficulty == Difficulty::Hard)
+            reef(put(11.0f, -1.2f), 1.0f);
+        reef(put(-4.2f, 4.8f), 1.1f);
     }
     for (const glm::vec2& gate : m_gates)
         m_flasks.push_back({gate, false});
@@ -1562,19 +1789,53 @@ void InkCircle::launchBoat(Stage& stage, bool second)
     stage.fx.sound(Sound::Whistle, 0.4f);
 }
 
+// Around the end of the pier and alongside, out of the way of the ink.
+void InkCircle::moor(Boat& boat, float dt)
+{
+    boat.homeFor += dt;
+    const glm::vec2 berth(-12.2f, kHarbour.y + 3.2f * boat.side);
+    const glm::vec2 goal = std::abs(boat.p.y - berth.y) > 0.4f && boat.p.x > kPierEnd ? glm::vec2(-6.4f, berth.y) : berth;
+    const float far = glm::distance(boat.p, berth);
+    const glm::vec2 way = goal - boat.p;
+    boat.p += std::min(std::min(5.0f, 1.0f + 1.5f * far) * dt, glm::length(way)) * unit(way);
+    const float wish = far > 0.6f ? std::atan2(way.x - 3.0f, way.y) : -0.25f * kTau;
+    boat.yaw += std::remainder(wish - boat.yaw, kTau) * std::min(5.0f * dt, 1.0f);
+}
+
 void InkCircle::updateBoat(Stage& stage, float dt)
 {
+    for (Boat& moored : m_moored)
+        moor(moored, dt);
     Boat& boat = m_boat;
     if (!boat.there)
         return;
     boat.bumped = std::max(boat.bumped - dt, 0.0f);
-    const glm::vec2 before = boat.p;
     if (boat.home) {
-        boat.homeFor += dt;
-        boat.p += std::min(3.0f * dt, glm::distance(boat.p, kDock)) * unit(kDock - boat.p);
-    } else if (!boat.route.empty()) {
+        moor(boat, dt);
+        return;
+    }
+    if (boat.sink >= 0.0f) { // thrown back from the rock, and down
+        boat.sink += dt;
+        boat.p += std::max(1.0f - 2.0f * boat.sink, 0.0f) * dt * boat.v;
+        if (boat.sink < 1.15f)
+            return;
+        if (boat.lost) {
+            boat.there = false;
+            return;
+        }
+        boat = {};
+        boat.there = true;
+        boat.p = {20.0f, 9.0f + 5.5f * m_mirror};
+        boat.yaw = -0.25f * kTau;
+        m_phaseTime = 0.0f;
+        stage.fx.splash(stage.at(onSea(boat.p)), 1.6f);
+        stage.fx.sound(Sound::Whistle, 0.3f);
+        return;
+    }
+    const glm::vec2 before = boat.p;
+    if (!boat.route.empty()) {
         boat.adrift = 0.0f;
-        float left = (m_phase == 1 ? 8.5f : 6.0f) * dt;
+        float left = (m_phase == 1 ? 8.5f : 6.0f) * (0.6f + 0.4f * ease(m_phaseTime)) * dt;
         while (left > 0.0f && !boat.route.empty()) {
             const float far = glm::distance(boat.p, boat.route.front());
             if (far > left) {
@@ -1587,7 +1848,9 @@ void InkCircle::updateBoat(Stage& stage, float dt)
         }
     } else if ((boat.adrift += dt) > 2.4f && !m_reefs.empty()) { // the current takes it to the nearest reef
         const auto near = std::min_element(m_reefs.begin(), m_reefs.end(), [&](const glm::vec3& a, const glm::vec3& b) { return glm::distance(glm::vec2(a), boat.p) < glm::distance(glm::vec2(b), boat.p); });
-        boat.p += 1.15f * dt * unit(glm::vec2(*near) - boat.p);
+        boat.p += 1.8f * dt * unit(glm::vec2(*near) - boat.p);
+        if (boat.adrift - dt <= 2.4f)
+            say("It drifts onto the rocks! Draw its way!", 2.5f);
     }
     boat.v = dt > 1e-5f ? (boat.p - before) / dt : glm::vec2(0.0f);
     if (glm::length(boat.v) > 1.5f) {
@@ -1598,7 +1861,7 @@ void InkCircle::updateBoat(Stage& stage, float dt)
             stage.fx.foam(stage.at(onSea(boat.p, 0.2f)), 0.8f);
     }
     for (Flask& f : m_flasks) {
-        if (f.taken || glm::distance(f.p, boat.p) > 2.7f)
+        if (f.taken || boat.distance(f.p) > 1.9f)
             continue;
         f.taken = true;
         const glm::vec3 at = stage.at(onSea(f.p, 2.0f));
@@ -1607,8 +1870,9 @@ void InkCircle::updateBoat(Stage& stage, float dt)
         stage.fx.soundAt(Sound::Pickup, at, 0.8f);
         addTo(1, 0.03f);
     }
-    if (!boat.home && glm::distance(boat.p, kDock) < 4.2f) {
+    if (glm::distance(boat.p, kDock) < 3.0f) {
         boat.home = true;
+        boat.side = m_phase == 1 ? m_mirror : -m_mirror;
         boat.route.clear();
         const glm::vec3 at = stage.at(onSea(kDock, 3.0f));
         stage.fx.score(m_phase == 1 ? 300 : 400, at);
@@ -1618,26 +1882,27 @@ void InkCircle::updateBoat(Stage& stage, float dt)
             stage.fx.firework(stage.at(onSea(kHarbour + glm::vec2(5.0f * static_cast<float>(i), 0.0f), 9.0f + 2.0f * static_cast<float>(i % 2))), i == 1 ? glm::vec3(1.0f, 0.7f, 0.1f) : glm::vec3(0.1f, 0.9f, 0.8f));
     }
     for (const glm::vec3& reef : m_reefs) {
-        if (boat.home || glm::distance(glm::vec2(reef), boat.p) > 2.2f * reef.z + 0.7f)
+        const glm::vec2 rock(reef);
+        if (boat.home || boat.distance(rock, 1.6f) > kReefRadius * reef.z + 0.85f)
             continue;
-        const glm::vec3 at = stage.at(onSea(boat.p, 1.5f));
+        const glm::vec3 at = stage.at(onSea(rock + kReefRadius * reef.z * unit(boat.p - rock), 1.5f)); // where they touch
         ++m_crashes;
         hurt(stage, at);
         stage.fx.word("CRUNCH!", at, hud::kRed);
         stage.fx.shatter(at, 1.4f, 40, kCream);
         stage.fx.splash(at, 2.5f);
-        boat.p = {20.0f, 9.0f + 5.5f * m_mirror};
+        stage.fx.shake(0.4f);
+        stage.fx.soundAt(Sound::TrackBreak, at, 0.8f);
+        boat.v = 5.0f * unit(boat.p - rock);
+        boat.sink = 0.0f;
         boat.route.clear();
-        boat.adrift = 0.0f;
-        m_phaseTime = 0.0f;
         m_routing = false;
         if (m_drawing) {
             m_drawing = false;
             m_stroke.clear();
         }
         say("Draw its way around the rocks!", 2.5f);
-        if (m_crashes >= (m_phase == 1 ? 2 : 1))
-            boat.there = false;
+        boat.lost = m_crashes >= (m_phase == 1 ? 2 : 1);
         break;
     }
 }
@@ -1645,9 +1910,10 @@ void InkCircle::updateBoat(Stage& stage, float dt)
 void InkCircle::updateBalls(Stage& stage, float dt)
 {
     const auto strike = [&](Ball& ball, const std::vector<glm::vec2>& line) {
+        const glm::vec2 body = seen(stage, stage.at(placeOf(ball))); // on the sheet, where the line is
         for (size_t i = 1; i < line.size(); ++i) {
-            const glm::vec2 on = nearestOn(line[i - 1], line[i], ball.p);
-            if (glm::distance(on, ball.p) > ball.size + 0.6f || glm::dot(ball.v, on - ball.p) <= 0.0f)
+            const glm::vec2 on = nearestOn(line[i - 1], line[i], body);
+            if (glm::distance(on, body) > ball.size + 0.7f || glm::dot(ball.v, on - body) <= 0.0f) // with half the thickness of the ink
                 continue;
             // The wall as a whole decides, not the shaky bit that was hit.
             glm::vec2 along = unit(line[std::min(i + 3, line.size() - 1)] - line[i > 4 ? i - 4 : 0]);
@@ -1661,13 +1927,15 @@ void InkCircle::updateBalls(Stage& stage, float dt)
                 way = home;
             ball.v = way * speed * (ball.big ? 3.6f : 2.0f);
             ball.returned = true;
-            const glm::vec3 at = stage.at(onSea(ball.p, 2.0f));
+            const glm::vec3 at = stage.at(onSea(on, 1.2f));
+            for (size_t k = 0; k < line.size(); k += 2) // the wall bursts
+                stage.fx.shatter(stage.at(onSea(line[k], 0.6f)), 0.5f, 5, {0.14f, 0.05f, 0.26f}, 0.8f);
             stage.fx.hitStop(ball.big ? 0.12f : 0.05f);
             stage.fx.shake(ball.big ? 0.7f : 0.25f);
             stage.fx.sparks(at, stage.along(onSea(way, 0.5f)), 18);
             stage.fx.shatter(at, 1.6f, 26, {0.25f, 0.08f, 0.5f});
             stage.fx.soundAt(Sound::WeakHit, at, 0.8f);
-            stage.fx.word(ball.big ? "KA-BOING!" : "BOING!", at, hud::kTeal, ball.big ? 1.3f : 0.75f);
+            stage.fx.word(ball.big ? "KA-BOING!" : "BOING!", at, hud::kTeal, ball.big ? 1.2f : 0.7f);
             stage.fx.score(50, at);
             if (ball.big)
                 stage.fx.impact(0.12f);
@@ -1675,6 +1943,7 @@ void InkCircle::updateBalls(Stage& stage, float dt)
         }
         return false;
     };
+    const Solid pier{place({0.5f * (kPierEnd + kHarbour.x), 0.0f, kHarbour.y}), {0.5f * (kPierEnd - kHarbour.x), 2.0f, 1.3f}};
     for (Ball& ball : m_balls) {
         if (ball.gone)
             continue;
@@ -1683,7 +1952,7 @@ void InkCircle::updateBalls(Stage& stage, float dt)
             m_squidPuff = std::max(m_squidPuff, glm::clamp(1.0f - ball.wait / 0.6f, 0.0f, 1.0f));
             if (ball.wait > 0.0f)
                 continue;
-            const glm::vec3 at = stage.at(onSea(m_squid + 3.0f * unit(ball.v), 2.5f));
+            const glm::vec3 at = stage.at(onSea(ball.p, 1.6f));
             stage.fx.soundAt(Sound::InkBomb, at);
             stage.fx.puff(at, stage.along(onSea(4.0f * unit(ball.v))), 1.6f);
             m_squidPuff = 0.0f;
@@ -1691,13 +1960,13 @@ void InkCircle::updateBalls(Stage& stage, float dt)
         const float before = ball.age;
         ball.age += dt;
         ball.p += dt * ball.v;
-        const glm::vec3 at = stage.at(onSea(ball.p, 1.6f + 0.5f * ball.size));
+        const glm::vec3 at = stage.at(placeOf(ball));
         if (ball.returned) {
             stage.fx.trail(at, 1.1f * ball.size);
         } else if (static_cast<int>(ball.age * 7.0f) != static_cast<int>(before * 7.0f)) {
             stage.fx.foam(stage.at(onSea(ball.p, 0.2f)), 0.8f * ball.size);
         }
-        if (!ball.returned && ball.age > 0.25f) {
+        if (!ball.returned && ball.age > 0.1f) {
             for (Wall& wall : m_walls) {
                 if (!wall.gone && strike(ball, wall.points)) {
                     wall.gone = true;
@@ -1710,10 +1979,11 @@ void InkCircle::updateBalls(Stage& stage, float dt)
             }
         }
         if (ball.returned) {
-            if (glm::distance(ball.p, m_squid) < 2.6f + ball.size && m_squidUp > 0.4f) {
+            if (glm::distance(ball.p, m_squid) < 2.2f + ball.size && m_squidUp > 0.4f) {
                 ball.gone = true;
                 ++m_hits;
                 m_squidHurt = 1.0f;
+                m_squidPush = 2.4f * unit(ball.v);
                 stage.fx.explosion(at, ball.big ? 4.5f : 2.0f);
                 stage.fx.shatter(at, 1.5f, 34, {1.0f, 0.1f, 0.35f});
                 stage.fx.soundAt(Sound::MonsterHurt, at);
@@ -1727,12 +1997,12 @@ void InkCircle::updateBalls(Stage& stage, float dt)
                     stage.fx.sound(Sound::Explosion);
                     addTo(1, 0.22f);
                 } else {
-                    stage.fx.word("RIGHT BACK!", at, hud::kPink, 0.85f);
+                    stage.fx.word("RIGHT BACK!", at + stage.along({0.0f, 4.0f, -5.0f}), hud::kPink, 0.7f);
                     if (m_phase == 0)
-                        addTo(1, 0.11f);
+                        ++m_backs;
                 }
             }
-        } else if (m_boat.there && !m_boat.home && glm::distance(ball.p, m_boat.p) < ball.size + 1.5f) {
+        } else if (m_boat.sails() && m_boat.distance(ball.p) < ball.size + 0.8f) {
             ball.gone = true;
             ++m_boatHits;
             m_boat.bumped = 1.0f;
@@ -1741,16 +2011,30 @@ void InkCircle::updateBalls(Stage& stage, float dt)
             stage.fx.shatter(at, 1.6f, 40, {0.12f, 0.04f, 0.25f});
             stage.fx.splash(at, 2.0f);
             say("Draw a wall between the squid and the boat!", 2.5f);
-            if (m_boatHits >= 2)
-                m_boat.there = false;
-        } else if (glm::distance(ball.p, kHarbour) < ball.size + 3.6f) {
+            if (m_boatHits >= 2) {
+                m_boat.sink = 0.0f;
+                m_boat.lost = true;
+                m_boat.v = 4.0f * unit(ball.v);
+                m_boat.route.clear();
+            }
+        } else if (glm::distance(ball.p, kHarbour) < ball.size + 3.8f || touch(pier, onSea(ball.p), ball.size - 0.15f)) {
             ball.gone = true;
+            m_quake = 1.0f;
+            stage.fx.shake(ball.big ? 0.8f : 0.45f);
             hurt(stage, at);
-            stage.fx.word("SPLAT!", at, hud::kRed, ball.big ? 1.4f : 1.0f);
+            stage.fx.word("SPLAT!", at + stage.along({0.0f, 4.0f, -5.0f}), hud::kRed, ball.big ? 1.3f : 0.9f);
             stage.fx.explosion(at, ball.big ? 3.0f : 1.2f);
             stage.fx.shatter(at, 2.0f, 50, {0.12f, 0.04f, 0.25f});
             stage.fx.splash(at, 2.0f);
             say("Draw a wall in front of the harbour!", 2.5f);
+        }
+        for (const glm::vec3& reef : m_reefs) { // a rock takes it as well
+            if (ball.gone || m_phase == 3 || glm::distance(glm::vec2(reef), ball.p) > kReefRadius * reef.z + 0.8f * ball.size)
+                continue;
+            ball.gone = true;
+            stage.fx.shatter(at, 1.4f, 34, {0.12f, 0.04f, 0.25f});
+            stage.fx.splash(at, 1.4f);
+            stage.fx.soundAt(Sound::Splash, at, 0.7f);
         }
         if (std::abs(ball.p.x) > 32.0f || ball.p.y < -20.0f || ball.p.y > 27.0f)
             ball.gone = true;
@@ -1763,6 +2047,8 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
     m_phaseTime += dt;
     m_phaseReal += m_step60;
     m_squidHurt = std::max(m_squidHurt - 1.4f * dt, 0.0f);
+    m_squidPush *= std::exp(-3.0f * dt);
+    m_quake = std::max(m_quake - 1.1f * dt, 0.0f);
     const glm::vec2 brush = seaPoint(stage, input.aim);
     const bool canDraw = m_squidFlies < 0.0f && !m_over;
     if ((input.pressed || input.held) && !m_spent && !m_drawing && m_ink > 0.1f && canDraw) {
@@ -1770,18 +2056,21 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
         m_drawing = true;
         m_stroke.clear();
         const bool calm = std::none_of(m_balls.begin(), m_balls.end(), [](const Ball& b) { return !b.returned; });
-        m_routing = m_boat.there && !m_boat.home && glm::distance(brush, m_boat.p - glm::vec2(0.0f, 0.8f)) < (calm ? 5.0f : 3.2f);
+        m_routing = m_boat.sails() && glm::distance(brush, m_boat.p - glm::vec2(0.0f, 0.8f)) < (calm ? 5.0f : 3.2f);
     }
     if (m_drawing) {
-        slow(stage, freeze(m_routing ? 0.16f : 0.2f), 0.05f);
+        slow(stage, freeze(m_routing ? 0.16f : stage.pick(0.16f, 0.24f, 0.36f)), 0.05f);
         stage.fx.page(0.45f);
         bool stop = !drawTo(brush, m_routing ? kInkLength : 40.0f);
         if (m_routing) {
             for (size_t i = 0; i < m_stroke.size() && !stop; ++i) { // no ink holds on a rock
                 for (const glm::vec3& reef : m_reefs) {
-                    if (glm::distance(glm::vec2(reef), m_stroke[i]) > 2.2f * reef.z + 1.1f || glm::distance(m_stroke[i], m_boat.p) < 2.6f) // it may lie close to one
+                    if (glm::distance(glm::vec2(reef), m_stroke[i]) > kReefRadius * reef.z + 1.5f || glm::distance(m_stroke[i], m_boat.p) < 2.6f) // it may lie close to one
                         continue;
-                    m_stroke.resize(i > 3 ? i - 3 : 0);
+                    const glm::vec2 end = m_stroke[i];
+                    m_stroke.resize(i);
+                    while (!m_stroke.empty() && glm::distance(m_stroke.back(), end) < 3.4f) // room for the bow
+                        m_stroke.pop_back();
                     say("Not through the rocks!", 1.5f);
                     stop = true;
                     break;
@@ -1793,7 +2082,7 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
         if (stop || !input.held || input.released) {
             m_drawing = false;
             if (m_routing) {
-                if (m_stroke.size() > 2)
+                if (m_stroke.size() > 2 && m_boat.sails())
                     m_boat.route = m_stroke;
             } else if (lengthOf(m_stroke) > 1.8f) {
                 m_walls.push_back({m_stroke, 0.0f, false});
@@ -1829,7 +2118,8 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
     case 0: { // walls
         if (!m_balls.empty() || m_phaseTime < 0.9f || m_squidHurt > 0.35f)
             break;
-        if (m_hits >= 3 || m_volley >= 5) {
+        if ((m_hits >= 3 && m_volley >= 3) || m_volley >= 5) {
+            addTo(1, 0.33f * static_cast<float>(m_backs) / static_cast<float>(std::max(m_shots, 1)));
             goLines(1);
             launchBoat(stage, false);
             say("Draw a route for the paper boat!", 5.0f);
@@ -1844,17 +2134,22 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
         }
         if (m_volley == 0)
             say("Draw a wall: send the ink back!", 5.0f);
-        fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), false, 0.6f);
-        if (m_volley == 2 || m_volley == 4) {
-            fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), false, 2.3f);
-            say("Two of them!", 1.5f);
+        const float speed = stage.pick(6.6f, 15.0f, 20.0f);
+        fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), false, 0.6f, speed);
+        if (m_volley == 2 || m_volley == 4 || (m_volley > 0 && stage.difficulty != Difficulty::Easy)) {
+            const bool three = stage.difficulty == Difficulty::Hard && m_volley > 1;
+            const float gap = stage.pick(2.0f, 0.9f, 0.65f);
+            for (int i = 1; i < (three ? 3 : 2); ++i)
+                fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), false, 0.6f + gap * static_cast<float>(i), speed);
+            say(three ? "Three of them!" : "Two of them!", 1.5f);
         }
+        m_shots += static_cast<int>(m_balls.size());
         ++m_volley;
         m_phaseTime = 0.0f;
         break;
     }
     case 1: // the route
-        if ((m_boat.home && m_boat.homeFor > 0.9f) || !m_boat.there || m_phaseTime > 18.0f || m_phaseReal > 24.0f) {
+        if ((m_boat.home && m_boat.homeFor > 1.3f) || !m_boat.there || (m_boat.sails() && (m_phaseTime > 18.0f || m_phaseReal > 24.0f))) {
             addTo(1, m_boat.home ? std::max(0.24f - 0.12f * static_cast<float>(m_crashes), 0.0f) : 0.0f);
             m_crashes = 0;
             m_volley = 0;
@@ -1867,14 +2162,14 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
         }
         break;
     case 2: { // both
-        if (m_boat.there && !m_boat.home && m_volley < 3 && m_phaseTime > m_nextShot && m_balls.empty() && m_squidUp > 0.9f && (m_boat.p.x < 13.5f || m_phaseTime > 6.0f) && !m_drawing) {
-            constexpr float kSpeed = 6.4f, kBreath = 0.9f; // it is close: slower, and it can be seen coming
-            const float seconds = glm::distance(m_boat.p, m_squid) / kSpeed + kBreath;
-            fire(stage, m_boat.p + seconds * m_boat.v, false, kBreath, kSpeed);
-            m_nextShot = m_phaseTime + 3.4f;
+        if (m_boat.sails() && m_volley < stage.pick(2, 4, 6) && m_phaseTime > m_nextShot && m_balls.empty() && m_squidUp > 0.9f && (m_boat.p.x < 13.5f || m_phaseTime > 6.0f) && !m_drawing) {
+            const float speed = stage.pick(5.2f, 10.5f, 13.0f), breath = stage.pick(1.1f, 0.6f, 0.45f); // it is close: slower, and it can be seen coming
+            const float seconds = std::max(glm::distance(m_boat.p, m_squid) - 3.4f, 0.0f) / speed + breath;
+            fire(stage, m_boat.p + seconds * m_boat.v, false, breath, speed);
+            m_nextShot = m_phaseTime + stage.pick(4.0f, 1.9f, 1.2f);
             ++m_volley;
         }
-        if (((m_boat.home && m_boat.homeFor > 0.5f) || !m_boat.there || m_phaseTime > 18.0f || m_phaseReal > 24.0f) && m_balls.empty()) {
+        if (((m_boat.home && m_boat.homeFor > 1.1f) || !m_boat.there || (m_boat.sails() && (m_phaseTime > 18.0f || m_phaseReal > 24.0f))) && m_balls.empty()) {
             addTo(1, m_boat.home ? std::max(0.12f - 0.05f * static_cast<float>(m_crashes + m_boatHits), 0.0f) : 0.0f);
             m_boat.there = m_boat.home;
             m_squidNext = {15.5f, 9.0f - 3.0f * m_mirror};
@@ -1884,14 +2179,16 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
         break;
     }
     case 3: // the big one
+        if (m_phaseTime > 1.0f)
+            m_reefs.clear(); // they have sunk
         if (m_volley < 10 && m_phaseTime > 0.9f && m_squidUp > 0.9f) {
             m_volley = 10;
-            fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), true, 1.1f);
+            fire(stage, kHarbour + glm::vec2(1.0f, 0.0f), true, 1.1f, stage.pick(6.5f, 10.0f, 14.0f));
             stage.fx.sound(Sound::BossRoar, 0.6f);
         }
         for (const Ball& ball : m_balls) {
             if (ball.big && ball.wait <= 0.0f && !ball.returned && ball.age > 0.4f && ball.p.x > -8.0f)
-                slow(stage, 0.42f, 0.05f);
+                slow(stage, stage.pick(0.42f, 0.5f, 0.65f), 0.05f);
         }
         if (m_volley == 10 && m_balls.empty()) {
             m_volley = 11;
@@ -1931,12 +2228,12 @@ void InkCircle::updateLines(Stage& stage, const Input& input, float dt)
 
 // ---- Round three: signs in the sky ----
 
-// 0 it rises, 1 bolt, 2 it strikes, 3 bombs, 4 star, 5 it flies, 6 the great bomb, 7 spiral, 8 the whirl, 9 the seal, 10 the picture
+// 12 it lashes out; else 0 it rises, 1 bolt, 2 it strikes, 3 bombs, 4 star, 5 it flies, 6 the great bomb, 7 spiral, 8 the whirl, 9 the seal, 10 the picture
 void InkCircle::goSky(Stage& stage, int step)
 {
     m_step = step;
     m_stepTime = m_stepReal = 0.0f;
-    m_struck = m_failed = false;
+    m_struck = false;
     if (step != 11)
         m_lineFor = 0.0f;
     m_next = 0;
@@ -1947,9 +2244,10 @@ void InkCircle::goSky(Stage& stage, int step)
     const float flip = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     const auto bomb = [&](const glm::vec2& offset, int cuts, float late) {
         Bomb b;
-        b.from = beastAt() + glm::vec3(0.9f * offset.x, -1.0f, 5.5f);
+        b.from = beastAt() + glm::vec3(0.5f * offset.x, -1.6f, 6.2f); // out of its mouth
         const glm::vec3 way = glm::normalize(kLookSky - kEyeSky);
-        b.to = kEyeSky + 8.0f * way + offset.x * glm::vec3(1.0f, 0.0f, 0.0f) + offset.y * skyUp();
+        const float near = cuts > 1 ? 7.0f : 5.5f; // it bursts on the glass
+        b.to = kEyeSky + near * way + near / 8.0f * (offset.x * glm::vec3(1.0f, 0.0f, 0.0f) + offset.y * skyUp());
         b.p = b.from;
         b.t = -late;
         b.cuts = cuts;
@@ -1995,19 +2293,20 @@ glm::vec3 InkCircle::beastAt() const
 {
     const float rise = m_step == 0 ? ease(m_stepTime / 1.3f) : 1.0f;
     const float shiver = 0.5f * m_flinch;
-    return {1.2f * std::sin(0.7f * m_clock) + shiver * std::sin(47.0f * m_clock), 8.0f + 0.5f * std::sin(1.3f * m_clock) - 15.0f * (1.0f - rise) + shiver * std::sin(39.0f * m_clock), -1.0f - 2.0f * m_flinch};
+    return {1.2f * std::sin(0.7f * m_clock) + shiver * std::sin(47.0f * m_clock), 8.0f + 0.5f * std::sin(1.3f * m_clock) - 15.0f * (1.0f - rise) + shiver * std::sin(39.0f * m_clock), 0.8f - 1.4f * m_flinch};
 }
 
 // Its arm comes down on the player.
 void InkCircle::lash(Stage& stage)
 {
-    m_failed = true;
-    m_slam = 1.0f;
-    const glm::vec3 at = stage.at({0.0f, 6.0f, 8.0f});
+    m_struck = true;
+    const glm::vec3 at = stage.at(kWhack);
     hurt(stage, at);
     stage.fx.word("WHACK!", at, hud::kRed, 1.2f);
-    stage.fx.splash(stage.at({0.0f, 0.0f, 10.0f}), 5.0f);
-    say("Too slow!", 1.5f);
+    stage.fx.impact(0.08f);
+    stage.fx.shake(0.9f);
+    stage.fx.shatter(at, 1.2f, 40, {0.12f, 0.04f, 0.25f});
+    stage.fx.soundAt(Sound::MonsterHurt, at);
 }
 
 void InkCircle::updateTrace(Stage& stage, const Input& input, bool drawing)
@@ -2028,11 +2327,11 @@ void InkCircle::updateTrace(Stage& stage, const Input& input, bool drawing)
     for (int part = 1; part <= 6 && drawing && !done; ++part) { // a quick hand covers much in one step
         const Ray aim{input.aim.origin, glm::normalize(glm::mix(m_before.direction, input.aim.direction, static_cast<float>(part) / 6.0f))};
         if (m_step == 7) {
-            if (missOf(stage, aim, onSky(spiralAt(m_spark))) > 62.0f)
+            if (missOf(stage, aim, onSky(spiralAt(m_spark))) > stage.pick(76.0f, 66.0f, 56.0f))
                 continue;
             m_next = 1;
             const float before = m_spark;
-            m_spark = std::min(m_spark + m_step60 / 6.0f / 3.4f, 1.0f);
+            m_spark = std::min(m_spark + m_step60 / 6.0f / stage.pick(3.6f, 3.1f, 2.5f), 1.0f);
             if (static_cast<int>(before * 14.0f) != static_cast<int>(m_spark * 14.0f))
                 lit(spiralAt(m_spark), 0.4f);
             done = m_spark >= 1.0f;
@@ -2061,9 +2360,9 @@ void InkCircle::updateTrace(Stage& stage, const Input& input, bool drawing)
         goSky(stage, m_step + 1);
     } else if (m_stepReal > allowed) {
         m_done[static_cast<size_t>(sign)] = 2;
-        lash(stage);
-        const int next = m_step == 9 ? 11 : m_step + 2; // what was not drawn cannot strike
-        goSky(stage, next);
+        m_after = m_step == 9 ? 11 : m_step + 2; // what was not drawn cannot strike
+        goSky(stage, 12);
+        say("Too slow!", 1.5f);
     }
 }
 
@@ -2076,7 +2375,7 @@ void InkCircle::updateBombs(Stage& stage, const Input& input, bool drawing, floa
         if (b.gone)
             continue;
         ++left;
-        b.t += dt / (great ? 1.6f : 1.35f);
+        b.t += dt / (great ? 1.6f : 1.35f) * stage.pick(0.8f, 1.0f, 1.3f);
         const float t = glm::clamp(b.t, 0.0f, 1.0f);
         nearest = std::max(nearest, t);
         b.p = glm::mix(b.from, b.to, t) + glm::vec3(0.0f, 4.0f * std::sin(0.5f * kTau * t) * (1.0f - t), 0.0f);
@@ -2117,7 +2416,7 @@ void InkCircle::updateBombs(Stage& stage, const Input& input, bool drawing, floa
     }
     if (left > 0) {
         if (nearest > 0.2f)
-            slow(stage, great ? 0.17f : 0.2f, 0.05f);
+            slow(stage, great ? stage.pick(0.2f, 0.62f, 0.56f) : stage.pick(0.22f, 1.0f, 0.85f), 0.05f);
         if (nearest >= 1.0f) {
             for (Bomb& b : m_bombs) {
                 if (b.gone)
@@ -2214,7 +2513,9 @@ void InkCircle::updateSky(Stage& stage, const Input& input, float dt)
     m_stepTime += dt;
     m_stepReal += m_step60;
     m_flinch = std::max(m_flinch - 1.3f * dt, 0.0f);
-    m_slam = std::max(m_slam - 1.6f * dt, 0.0f);
+    // The arm draws back, comes down fast, stays for an instant and sinks.
+    m_slam = m_step != 12 ? std::max(m_slam - 1.6f * dt, 0.0f) : m_stepTime < kLash - 0.16f ? -0.35f * ease(m_stepTime / 0.4f) : m_stepTime < kLash ? glm::mix(-0.35f, 1.0f, (m_stepTime - kLash + 0.16f) / 0.16f) : 1.0f - ease((m_stepTime - kLash - 0.15f) / 0.6f);
+    m_armsShown = std::max(m_armsShown - 5.0f * dt, static_cast<float>(m_arms));
     m_blot = std::max(m_blot - 0.55f * m_step60, 0.0f);
     m_touched = std::max(m_touched - 5.0f * m_step60, 0.0f);
     const bool tracing = m_step == 1 || m_step == 4 || m_step == 7 || m_step == 9;
@@ -2227,7 +2528,7 @@ void InkCircle::updateSky(Stage& stage, const Input& input, float dt)
     } else if (!m_stroke.empty()) {
         m_stroke.erase(m_stroke.begin());
     }
-    if (!tracing)
+    if (!tracing && m_step != 12)
         m_fury = std::max(m_fury - 2.0f * dt, 0.0f);
     if (tracing) {
         updateTrace(stage, input, m_drawing);
@@ -2247,6 +2548,13 @@ void InkCircle::updateSky(Stage& stage, const Input& input, float dt)
         }
         if (m_stepTime > 1.6f)
             goSky(stage, 1);
+        return;
+    }
+    if (m_step == 12) {
+        if (m_stepTime >= kLash && !m_struck)
+            lash(stage);
+        if (m_stepTime > kLash + 0.75f)
+            goSky(stage, m_after);
         return;
     }
     if (m_step == 11) { // it got away; what is left of the round is a sad look
@@ -2305,7 +2613,7 @@ void InkCircle::addBuilding(World& world, const Stage& stage, float restored) co
     // While somebody draws it stands small at the back of the sheet. Restored, it takes the whole place.
     const float since = ease((t - m_changed) / 1.1f);
     const float grown = restored * (m_playing ? 1.0f - since : m_changed > 0.0f ? since : 1.0f);
-    const glm::mat4 base = stage.pad * glm::scale(place({0.0f, 0.12f * std::sin(0.8f * t), glm::mix(-13.0f, -4.5f, grown)}, {1.2f * ruin, 0.0f, 3.0f * ruin}), glm::vec3(1.0f + 0.6f * grown));
+    const glm::mat4 base = stage.pad * glm::scale(place({0.0f, 0.12f * std::sin(0.8f * t), glm::mix(-14.6f, -4.5f, grown)}, {1.2f * ruin, 0.0f, 3.0f * ruin}), glm::vec3(1.0f + 0.6f * grown));
     const auto add = [&](const Model& mesh, const glm::mat4& m, const glm::vec4& tint = glm::vec4(1.0f), bool emissive = false) { world.props.push_back(meshProp(mesh, m, tint, emissive)); };
     add(deckMesh(), base);
     add(potMesh(), base * place({0.0f, 1.6f, 0.0f}));
@@ -2384,24 +2692,10 @@ void InkCircle::addHunt(World& world, const Stage& stage) const
     for (const Beast& b : m_beasts) {
         if (b.state == Beast::State::Gone || b.under > 0.97f)
             continue;
-        const float t = m_clock + 1.7f * b.phase;
-        const float funnel = b.state == Beast::State::Caught ? 5.0f * ease(b.t) * (1.0f - b.away * 0.02f) : 0.0f;
-        const glm::vec3 at = wet(stage, b.p, -funnel);
         const float angry = b.state == Beast::State::Charge ? 1.0f : 0.0f;
-        if (b.kind == Beast::Kind::Keg) {
-            const glm::mat4 m = glm::translate(glm::mat4(1.0f), at + glm::vec3(0.0f, 0.5f - 4.0f * b.under, 0.0f)) * glm::mat4(glm::mat3(stage.pad)) * place(glm::vec3(0.0f), {10.0f * std::sin(1.7f * t), glm::degrees(b.yaw), 12.0f * std::sin(1.3f * t)});
-            world.props.push_back(meshProp(kegMesh(), glm::scale(m, glm::vec3(1.1f))));
-            continue;
-        }
-        const float squash = 1.0f + (0.07f + 0.05f * angry) * std::sin((3.0f + 9.0f * angry) * t);
-        const float size = 0.4f * b.size * (1.0f - 0.35f * b.under);
-        const float jitter = 0.25f * b.struck * std::sin(50.0f * m_clock);
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), at + glm::vec3(jitter, -0.3f * b.size - 5.6f * b.size * b.under, 0.0f)) * glm::mat4(glm::mat3(stage.pad));
-        m = glm::rotate(m, b.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-        m = glm::rotate(m, -0.86f + 0.12f * std::sin(2.1f * t), glm::vec3(1.0f, 0.0f, 0.0f)); // looks up at the player
-        m = glm::rotate(m, 0.12f * std::sin(1.6f * t), glm::vec3(0.0f, 0.0f, 1.0f));
-        Prop prop = meshProp(beastMesh(b.kind == Beast::Kind::King ? 1 : 0), glm::scale(m, size * glm::vec3(2.0f - squash, squash, 2.0f - squash)), glm::vec4(glm::mix(glm::vec3(1.0f), glm::vec3(1.5f, 0.4f, 0.35f), 0.7f * angry), 1.0f));
-        prop.creature = true;
+        const Model& mesh = b.kind == Beast::Kind::Keg ? kegMesh() : beastMesh(b.kind == Beast::Kind::King ? 1 : 0);
+        Prop prop = meshProp(mesh, poseOf(stage, b), glm::vec4(glm::mix(glm::vec3(1.0f), glm::vec3(1.5f, 0.4f, 0.35f), 0.7f * angry), 1.0f));
+        prop.creature = b.kind != Beast::Kind::Keg;
         world.props.push_back(prop);
     }
     if (m_pool.last && m_pool.burst) { // the sea spits them out, over the edge of the page
@@ -2411,10 +2705,10 @@ void InkCircle::addHunt(World& world, const Stage& stage) const
             if (b.kind == Beast::Kind::Keg)
                 continue;
             const bool king = b.kind == Beast::Kind::King;
-            const glm::vec2 out = king ? glm::vec2(-0.45f * m_pool.center.x, 3.0f) : 15.0f * onRing(0.6f + 0.25f * kTau * static_cast<float>(i));
-            const glm::vec3 p = onSea(m_pool.center + t * out, 1.0f + (king ? 23.0f : 25.0f) * t - (king ? 11.0f : 14.0f) * t * t);
+            const glm::vec2 out = king ? glm::vec2(-0.12f * m_pool.center.x, m_pool.center.y < 9.5f ? 0.0f : 3.0f) : 15.0f * onRing(0.5f * kTau * (static_cast<float>(i % 4) + 0.2f) / 3.4f); // not into the deck
+            const glm::vec3 p = onSea(m_pool.center + (t + (king ? 0.0f : 0.7f)) * out, (king ? 1.0f : 6.0f) + (king ? 23.0f : 25.0f) * t - (king ? 11.0f : 14.0f) * t * t);
             ++i;
-            if (p.y < -6.0f)
+            if (p.y < -5.0f)
                 continue;
             glm::mat4 m = glm::translate(glm::mat4(1.0f), stage.at(p)) * glm::mat4(glm::mat3(stage.pad));
             m = glm::rotate(m, (king ? 5.0f : 8.0f) * t, glm::normalize(glm::vec3(1.0f, 0.35f * static_cast<float>(i % 3 - 1), 0.5f)));
@@ -2424,51 +2718,46 @@ void InkCircle::addHunt(World& world, const Stage& stage) const
         }
     }
     for (const Swimmer& s : m_swimmers) {
-        glm::vec3 at = wet(stage, s.p, 0.1f);
-        float spin = 0.35f * std::sin(0.8f * m_clock + s.home.x);
-        if (s.hit >= 0.0f) { // thrown back onto the deck
-            if (s.hit > 1.3f)
-                continue;
-            const float t = s.hit / 1.3f;
-            at = glm::mix(at, stage.at({0.0f, 2.0f, -6.0f}), t) + glm::vec3(0.0f, 13.0f * std::sin(0.5f * kTau * t), 0.0f);
-            spin += 11.0f * t;
-        }
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), at) * glm::mat4(glm::mat3(stage.pad));
-        m = glm::rotate(m, spin, glm::vec3(0.0f, 1.0f, 0.0f));
-        m = glm::rotate(m, -0.25f + 0.1f * std::sin(1.9f * m_clock), glm::vec3(1.0f, 0.0f, 0.0f));
-        m = glm::scale(m, glm::vec3(1.1f));
+        if (s.hit > 1.3f)
+            continue;
+        const glm::mat4 m = poseOf(stage, s);
         world.props.push_back(meshProp(swimmerMesh(), m));
         world.props.push_back(meshProp(armsMesh(), m * place({0.0f, 0.75f, 0.0f}, {0.0f, 0.0f, 16.0f * std::sin(7.0f * m_clock)})));
     }
     if (m_drawing)
         rope(world, stage, m_stroke, 0.34f, kInkBlack, false);
-    if (m_pool.t >= 0.0f && m_pool.t < 0.9f) { // the loop is drawn into the hole
+    if (m_pool.t >= 0.0f && m_pool.t < 0.8f * m_pool.turns()) { // the loop is drawn into the hole, with those who are in it
         std::vector<glm::vec2> loop = m_pool.loop;
-        const float t = m_pool.t / 0.9f, shrink = 1.0f - 0.8f * t * t;
+        const float a = m_pool.turned(), shrink = m_pool.inward(), t = m_pool.t / (0.8f * m_pool.turns());
         for (glm::vec2& p : loop) {
-            const glm::vec2 way = p - m_pool.center;
-            const float a = std::atan2(way.y, way.x) + 3.5f * t * t;
-            p = m_pool.center + shrink * glm::length(way) * onRing(a);
+            const glm::vec2 way = shrink * (p - m_pool.center);
+            p = m_pool.center + glm::vec2(way.x * std::cos(a) - way.y * std::sin(a), way.x * std::sin(a) + way.y * std::cos(a));
         }
-        rope(world, stage, loop, 0.42f, glm::mix(kInkBlack, kTealPaint, 0.6f), true);
+        rope(world, stage, loop, 0.42f * (1.0f - 0.7f * t * t), glm::mix(kInkBlack, kTealPaint, 0.6f), true);
     }
 }
 
 void InkCircle::addLines(World& world, const Stage& stage) const
 {
     const glm::mat4 turn = glm::mat4(glm::mat3(stage.pad));
-    world.props.push_back(meshProp(harbourMesh(), stage.pad * standing(onSea(kHarbour, 0.0f), 0.0f, 1.0f)));
+    world.props.push_back(meshProp(harbourMesh(), stage.pad * place(onSea(kHarbour, -0.5f * m_quake), glm::vec3(3.0f * std::sin(23.0f * m_clock), 0.0f, 7.0f * std::cos(19.0f * m_clock)) * m_quake * m_quake)));
     for (size_t i = 0; i < m_reefs.size(); ++i) {
         const float up = m_boat.there ? ease(m_phaseTime + (m_crashes > 0 ? 1.0f : 0.0f)) : 1.0f - ease(m_phaseTime);
         const float shown = m_phase == 3 ? 1.0f - ease(m_phaseTime) : up;
         if (shown > 0.02f)
             world.props.push_back(meshProp(reefMesh(static_cast<int>(i)), stage.pad * standing(onSea(glm::vec2(m_reefs[i]), -4.0f * (1.0f - shown)), 1.3f * static_cast<float>(i), m_reefs[i].z)));
     }
+    const auto addBoat = [&](const Boat& boat) {
+        const float down = std::max(boat.sink, 0.0f), t = m_clock + 2.0f * boat.side;
+        const glm::vec3 at = wet(stage, boat.p, 0.35f + 1.6f * std::sin(std::min(5.0f * down, 0.5f * kTau)) - 6.0f * down * down);
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), at) * turn * glm::rotate(glm::mat4(1.0f), boat.yaw + 6.28f * ease(1.0f - boat.bumped), glm::vec3(0.0f, 1.0f, 0.0f));
+        m = m * place(glm::vec3(0.0f), {5.0f * std::sin(2.2f * t) - 45.0f * ease(down), 0.0f, 7.0f * std::sin(1.7f * t) + 65.0f * ease(down)});
+        world.props.push_back(meshProp(paperBoatMesh(), glm::scale(m, glm::vec3(kBoatSize))));
+    };
+    for (const Boat& boat : m_moored)
+        addBoat(boat);
     if (m_boat.there) {
-        const glm::vec3 at = wet(stage, m_boat.p, 0.45f);
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), at) * turn * glm::rotate(glm::mat4(1.0f), m_boat.yaw + 8.0f * m_boat.bumped, glm::vec3(0.0f, 1.0f, 0.0f));
-        m = m * place(glm::vec3(0.0f), {5.0f * std::sin(2.2f * m_clock), 0.0f, 7.0f * std::sin(1.7f * m_clock)});
-        world.props.push_back(meshProp(paperBoatMesh(), glm::scale(m, glm::vec3(1.12f))));
+        addBoat(m_boat);
         rope(world, stage, m_boat.route, 0.22f, srgb(0x1FB5AC), false);
         if (m_phase == 1 || m_phase == 2) {
             for (const Flask& f : m_flasks) {
@@ -2483,9 +2772,9 @@ void InkCircle::addLines(World& world, const Stage& stage) const
         rope(world, stage, m_stroke, m_routing ? 0.25f : 0.5f, m_routing ? kTealPaint : kInkBlack, false);
 
     if (m_squidUp > 0.02f) {
-        const glm::vec2 way = unit((m_boat.there && !m_boat.home && m_phase == 2 ? m_boat.p : kHarbour) - m_squid);
+        const glm::vec2 way = unit((m_boat.sails() && m_phase == 2 ? m_boat.p : kHarbour) - m_squid);
         const float yaw = std::atan2(way.x, way.y);
-        glm::vec3 at = onSea(m_squid, -7.0f * (1.0f - ease(m_squidUp)) + 0.25f * std::sin(2.0f * m_clock));
+        glm::vec3 at = onSea(m_squid + m_squidPush, -7.0f * (1.0f - ease(m_squidUp)) + 0.25f * std::sin(2.0f * m_clock));
         glm::mat4 m(1.0f);
         const bool flies = m_squidFlies > 0.0f;
         if (flies) {
@@ -2494,7 +2783,7 @@ void InkCircle::addLines(World& world, const Stage& stage) const
             m = glm::rotate(glm::translate(glm::mat4(1.0f), at), 13.0f * t, glm::normalize(glm::vec3(1.0f, 0.3f, 0.6f)));
         } else {
             m = glm::rotate(glm::translate(glm::mat4(1.0f), at), yaw + 0.5f * m_squidHurt * std::sin(40.0f * m_clock), glm::vec3(0.0f, 1.0f, 0.0f));
-            m = glm::rotate(m, -0.62f - 0.3f * m_squidPuff, glm::vec3(1.0f, 0.0f, 0.0f));
+            m = glm::rotate(m, -0.62f - 0.3f * m_squidPuff - 0.7f * m_squidHurt * m_squidHurt, glm::vec3(1.0f, 0.0f, 0.0f));
         }
         const float puff = m_squidPuff * (m_phase == 3 ? 0.55f : 0.25f), wobble = 0.04f * std::sin(4.0f * m_clock);
         const glm::vec3 size = 0.78f * glm::vec3(1.0f + puff - wobble, 1.0f + 0.3f * puff + wobble, 1.0f + puff - wobble);
@@ -2507,13 +2796,12 @@ void InkCircle::addLines(World& world, const Stage& stage) const
     for (const Ball& ball : m_balls) {
         if (ball.wait > 0.0f)
             continue;
-        const float hop = std::abs(std::sin(5.0f * ball.age));
-        const glm::vec3 at = stage.at(onSea(ball.p, 0.6f + 0.6f * ball.size + 0.9f * hop));
+        const glm::vec3 at = stage.at(placeOf(ball));
         if (ball.returned) {
             world.props.push_back(meshProp(ballMesh(), standing(at, 0.0f, 1.15f * ball.size), {1.6f, 0.75f, 0.1f, 1.0f}, true));
             continue;
         }
-        world.ink.push_back({at, ball.size});
+        world.ink.push_back({at, ball.size * ease(0.35f + 4.0f * ball.age)});
         const glm::vec3 back = -stage.along(onSea(unit(ball.v)));
         world.ink.push_back({at + 0.95f * ball.size * back + glm::vec3(0.0f, 0.3f * std::sin(9.0f * ball.age), 0.0f), 0.62f * ball.size});
         world.ink.push_back({at + 1.75f * ball.size * back + glm::vec3(0.0f, 0.4f * std::sin(9.0f * ball.age + 1.0f), 0.0f), 0.36f * ball.size});
@@ -2545,21 +2833,25 @@ void InkCircle::addSky(World& world, const Stage& stage) const
             ball({4.5f * side, 8.2f + 0.3f * std::sin(3.0f * t), -0.4f}, 0.5f);
         }
         const float rise = m_step == 0 ? ease((m_stepTime - 0.3f) / 1.2f) : 1.0f;
-        for (int arm = 0; arm < m_arms; ++arm) {
+        for (int arm = 0; arm < 6 && static_cast<float>(arm) < m_armsShown; ++arm) {
+            const float whole = std::min(m_armsShown - static_cast<float>(arm), 1.0f);
             const float side = arm % 2 ? 1.0f : -1.0f, row = static_cast<float>(arm / 2);
             const float reach = 8.2f + 2.9f * row;
             const float lift = (8.5f - 1.6f * row + 2.5f * m_fury) * rise * (1.0f - sucked);
-            constexpr int kJoints = 9;
+            constexpr int kJoints = 12;
             for (int k = 0; k < kJoints; ++k) {
                 const float along = static_cast<float>(k) / (kJoints - 1);
                 const float sway = std::sin(1.6f * t + 1.3f * static_cast<float>(arm) - 3.0f * along) * (0.4f + 1.5f * along);
                 glm::vec3 p(side * (reach - 0.8f * row * along + 1.6f * std::sin(3.6f * along)) + sway, -1.5f + (lift + 1.5f) * along, 1.5f - 2.0f * row + 2.6f * m_fury * along);
-                if (m_slam > 0.0f && arm == 0) // comes down in the middle
-                    p = glm::mix(p, glm::vec3(-6.0f + 9.0f * along, 7.0f * std::sin(0.5f * kTau * along) * m_slam, 8.0f + 3.0f * along), ease(2.0f * m_slam));
+                const bool striking = m_slam != 0.0f && arm == 0;
+                if (striking && m_slam > 0.0f) // from the side, over its shoulder, onto the glass
+                    p = glm::mix(p, glm::vec3(-8.5f * (1.0f - along) + kWhack.x * along, -1.5f + (kWhack.y + 1.5f) * along + 4.5f * std::sin(0.5f * kTau * along), 1.5f + (kWhack.z - 1.5f) * along * along), m_slam);
+                else if (striking)
+                    p += -m_slam * along * glm::vec3(-9.0f + 20.0f * along * along, 10.0f - 5.0f * along * along, -5.0f); // like a whip
                 p = glm::mix(p, beast, sucked);
                 if (whirl > 0.0f)
                     p = {p.x * std::cos(whirl) + p.z * std::sin(whirl), p.y, p.z * std::cos(whirl) - p.x * std::sin(whirl)};
-                world.ink.push_back({stage.at(p), (1.45f - 1.0f * along) * (1.0f - 0.5f * sucked)});
+                world.ink.push_back({stage.at(p), (1.45f - (striking ? 1.0f - 0.6f * std::max(m_slam, 0.0f) : 1.0f) * along) * (1.0f - 0.5f * sucked) * whole});
             }
         }
         // The face
@@ -2577,19 +2869,20 @@ void InkCircle::addSky(World& world, const Stage& stage) const
         // It has come out of the pot, and still hangs on it.
         for (int k = 0; k < 7; ++k) {
             const float a = static_cast<float>(k) / 6.0f;
-            world.ink.push_back({stage.at(glm::mix(glm::vec3(0.0f, 11.0f, -12.5f), beast + glm::vec3(0.0f, -1.0f, -3.0f), a) + glm::vec3(0.4f * std::sin(3.0f * t - 5.0f * a), -3.0f * std::sin(0.5f * kTau * a), 0.0f)), 1.1f + 0.5f * a + 0.25f * std::sin(5.0f * t - 7.0f * a)});
+            world.ink.push_back({stage.at(glm::mix(glm::vec3(0.0f, 11.0f, -14.1f), beast + glm::vec3(0.0f, -1.0f, -3.0f), a) + glm::vec3(0.4f * std::sin(3.0f * t - 5.0f * a), -3.0f * std::sin(0.5f * kTau * a), 0.0f)), 1.1f + 0.5f * a + 0.25f * std::sin(5.0f * t - 7.0f * a)});
         }
     }
     for (const Bomb& b : m_bombs) {
         if (b.gone || b.t < 0.0f)
             continue;
         const bool great = m_step == 6;
-        prop(mineMesh(), glm::rotate(standing(b.p, 0.0f, great ? 2.0f : 1.05f), -0.42f + 0.16f * std::sin(9.0f * m_real), glm::vec3(1.0f, 0.0f, 0.12f)));
+        const float grown = ease(0.25f + 3.0f * b.t);
+        prop(mineMesh(), glm::rotate(standing(b.p, 0.0f, (great ? 2.0f : 1.05f) * grown), -0.42f + 0.16f * std::sin(9.0f * m_real), glm::vec3(1.0f, 0.0f, 0.12f)));
         for (int k = 0; k < 4; ++k) {
             const glm::vec2 o = (great ? 2.0f : 1.05f) * onRing(3.0f * m_real + 0.25f * kTau * static_cast<float>(k));
             world.ink.push_back({stage.at(b.p + glm::vec3(o.x, o.y, -0.4f)), great ? 0.8f : 0.42f});
         }
-        prop(ballMesh(), standing(b.p + b.spot * (great ? 1.1f : 1.0f) + glm::vec3(0.0f, 0.0f, great ? 0.5f : 0.95f), 0.0f, great ? 0.5f : 0.36f), {1.8f, 0.45f + 0.3f * std::sin(20.0f * m_real), 0.05f, 1.0f}, true);
+        prop(ballMesh(), standing(b.p + grown * (b.spot * (great ? 1.1f : 1.0f) + glm::vec3(0.0f, 0.0f, great ? 0.5f : 0.95f)), 0.0f, grown * (great ? 0.5f : 0.36f)), {1.8f, 0.45f + 0.3f * std::sin(20.0f * m_real), 0.05f, 1.0f}, true);
     }
     if (m_step == 2 && m_struck && m_stepTime < 1.05f) { // lightning, new in every blink
         const float fade = 1.0f - ease((m_stepTime - 0.75f) / 0.3f);
@@ -2745,9 +3038,9 @@ void InkCircle::drawHud(const Canvas& c, const Stage& stage) const
     else
         drawSky(c, stage);
     if (m_lineFor > 0.0f) {
-        const float w = c.measure(m_line, 28.0f * c.u).x + 44.0f * c.u, y = m_round == 2 ? 58.0f * c.u : c.height - 97.0f * c.u;
+        const float w = c.measure(m_line, 28.0f * c.u).x + 44.0f * c.u, y = 58.0f * c.u;
         c.slab(0.5f * (c.width - w), y, w, 38.0f * c.u, hud::withAlpha(hud::kDark, 0.75f * std::min(3.0f * m_lineFor, 1.0f)));
-        c.text(0.5f * c.width, m_round == 2 ? 62.0f * c.u : c.height - 92.0f * c.u, 28.0f * c.u, hud::kPaper, m_line, Canvas::Align::Center, std::min(3.0f * m_lineFor, 1.0f));
+        c.text(0.5f * c.width, y + 4.0f * c.u, 28.0f * c.u, hud::kPaper, m_line, Canvas::Align::Center, std::min(3.0f * m_lineFor, 1.0f));
     }
     drawBrush(c);
 }
@@ -2776,7 +3069,7 @@ void InkCircle::drawHunt(const Canvas& c, const Stage& stage) const
     std::vector<ImVec2> line;
     if (m_drawing) {
         for (const glm::vec2& p : m_stroke)
-            line.push_back(c.project(stage.at(onSea(p, 0.3f))).position);
+            line.push_back(c.project(stage.at(onSea(p))).position);
         if (line.size() > 4) { // how it would close
             const ImVec2 a = line.back(), b = line.front();
             const float far = std::hypot(b.x - a.x, b.y - a.y);
@@ -2785,12 +3078,12 @@ void InkCircle::drawHunt(const Canvas& c, const Stage& stage) const
         }
         strokeOnCanvas(c, line, 15.0f, 0);
     } else if (m_ending <= 0.0f && m_pool.t < 0.0f && ((m_wave == 0 && m_waveCaught == 0 && m_waveTime > 0.5f) || m_waveTime > 6.5f)) {
-        drawGuide(c, stage, planLoop());
+        drawGuide(c, stage, planLoop(stage));
     }
     for (const Beast& b : m_beasts) {
         if (!b.there())
             continue;
-        const ImVec2 p = c.project(stage.at(onSea(b.p, 1.7f * b.size))).position;
+        const ImVec2 p = c.project(stage.at(onSea(outlineOf(stage, b)[0]))).position;
         if (b.marked)
             ringAt(c, p, 34.0f * b.size, b.kind == Beast::Kind::Keg ? hud::kRed : hud::kGold);
         else if (m_drawing && b.kind != Beast::Kind::Keg) // the page has no colours to tell them by
@@ -2799,8 +3092,10 @@ void InkCircle::drawHunt(const Canvas& c, const Stage& stage) const
     for (const Swimmer& s : m_swimmers) {
         if (s.hit >= 0.0f)
             continue;
-        const ImVec2 p = c.project(stage.at(onSea(s.p, 1.0f))).position;
-        const bool hunted = std::any_of(m_beasts.begin(), m_beasts.end(), [&](const Beast& b) { return b.state == Beast::State::Charge && glm::distance(b.p, s.p) < 14.0f; });
+        const ImVec2 p = c.project(stage.at(onSea(outlineOf(stage, s)[0]))).position;
+        const bool hunted = std::any_of(m_beasts.begin(), m_beasts.end(), [&](const Beast& b) { 
+            return b.state == Beast::State::Charge && glm::distance(b.p, s.p) < 14.0f && std::none_of(m_swimmers.begin(), m_swimmers.end(), [&](const Swimmer& o) { return o.hit < 0.0f && glm::distance(b.p, o.p) < glm::distance(b.p, s.p); });
+        });
         if (s.marked) {
             ringAt(c, p, 38.0f, hud::kRed);
             crossAt(c, p, 20.0f);
@@ -2815,7 +3110,7 @@ void InkCircle::drawHunt(const Canvas& c, const Stage& stage) const
 
 void InkCircle::drawLines(const Canvas& c, const Stage& stage) const
 {
-    if (m_boat.there && !m_boat.home && m_boat.route.empty() && !m_routing) { // where to begin and where to go
+    if (m_boat.sails() && m_boat.route.empty() && !m_routing) { // where to begin and where to go
         const ImVec2 a = c.project(stage.at(onSea(m_boat.p, 1.0f))).position, b = c.project(stage.at(onSea(kDock, 0.3f))).position;
         ringAt(c, a, 40.0f + 5.0f * std::sin(6.0f * m_real), hud::kTeal);
         ringAt(c, b, 34.0f + 5.0f * std::sin(6.0f * m_real + 2.0f), hud::kGreen);
@@ -2827,7 +3122,7 @@ void InkCircle::drawLines(const Canvas& c, const Stage& stage) const
     const auto onPicture = [&](const std::vector<glm::vec2>& points) {
         ink.clear();
         for (const glm::vec2& p : points)
-            ink.push_back(c.project(wet(stage, p, 0.6f)).position);
+            ink.push_back(c.project(stage.at(onSea(p))).position);
     };
     for (const Wall& wall : m_walls) {
         onPicture(wall.points);
@@ -2843,7 +3138,7 @@ void InkCircle::drawLines(const Canvas& c, const Stage& stage) const
     for (const Ball& ball : m_balls) {
         if (ball.wait > 0.0f || ball.returned)
             continue;
-        const hud::ScreenPoint p = c.project(stage.at(onSea(ball.p, 1.8f))), q = c.project(stage.at(onSea(ball.p + ball.v, 1.8f)));
+        const hud::ScreenPoint p = c.project(stage.at(placeOf(ball))), q = c.project(stage.at(placeOf(ball) + onSea(ball.v)));
         const glm::vec2 way = unit(glm::vec2(q.position.x - p.position.x, q.position.y - p.position.y));
         const float r = (ball.big ? 62.0f : 34.0f) * c.u;
         ringAt(c, p.position, r / c.u, hud::kRed, 4.0f);
@@ -2852,7 +3147,7 @@ void InkCircle::drawLines(const Canvas& c, const Stage& stage) const
     if (m_drawing) {
         std::vector<ImVec2> line;
         for (const glm::vec2& p : m_stroke)
-            line.push_back(c.project(stage.at(onSea(p, 0.4f))).position);
+            line.push_back(c.project(stage.at(onSea(p))).position);
         strokeOnCanvas(c, line, m_routing ? 13.0f : 21.0f, m_routing ? hud::kTeal : 0);
     }
     if (!m_drawing && ((m_phase == 0 && m_hits == 0) || (m_phase == 1 && m_phaseTime > 3.0f)))
@@ -2968,7 +3263,7 @@ void InkCircle::drawSky(const Canvas& c, const Stage& stage) const
         }
     }
     // The four signs at the bottom: which are done, which is next
-    const int now = m_step <= 2 ? 0 : m_step <= 5 ? 1 : m_step <= 8 ? 2 : 3;
+    const int step = m_step == 12 ? m_after - 2 : m_step, now = step <= 2 ? 0 : step <= 5 ? 1 : step <= 8 ? 2 : 3;
     for (int i = 0; i < 4; ++i) {
         const ImVec2 p(0.5f * c.width + 58.0f * (static_cast<float>(i) - 1.5f) * u, c.height - 38.0f * u);
         const int state = m_done[static_cast<size_t>(i)];
@@ -2995,12 +3290,16 @@ void InkCircle::drawSky(const Canvas& c, const Stage& stage) const
 // ---- The good player ----
 
 // The best loop: as many beasts as possible, no swimmer, within the ink.
-std::vector<glm::vec2> InkCircle::planLoop() const
+std::vector<glm::vec2> InkCircle::planLoop(const Stage& stage) const
 {
     std::vector<const Beast*> up;
-    for (const Beast& b : m_beasts)
-        if (b.there() && b.under < 0.15f)
+    std::vector<glm::vec2> marks;
+    for (const Beast& b : m_beasts) {
+        if (b.there() && b.under < 0.15f) {
             up.push_back(&b);
+            marks.push_back(outlineOf(stage, b)[0]);
+        }
+    }
     if (up.empty() || up.size() > 7)
         return {};
     const bool king = std::any_of(up.begin(), up.end(), [](const Beast* b) { return b->kind == Beast::Kind::King; });
@@ -3020,11 +3319,11 @@ std::vector<glm::vec2> InkCircle::planLoop() const
             for (size_t i = 0; i < up.size(); ++i) {
                 if (!(set >> i & 1u))
                     continue;
-                const float r = 1.3f + 2.1f * up[i]->size;
-                if (const float d = glm::dot(up[i]->mark(), way) + r; d > reach) {
+                const float r = 1.1f + 2.1f * up[i]->size;
+                if (const float d = glm::dot(marks[i], way) + r; d > reach) {
                     reach = d;
                     size = r;
-                    far = up[i]->mark();
+                    far = marks[i];
                 }
             }
             loop.push_back(far + size * way);
@@ -3036,7 +3335,7 @@ std::vector<glm::vec2> InkCircle::planLoop() const
         const float length = lengthOf(loop);
         if (length > 0.93f * m_ink * kInkLength)
             continue;
-        if (std::any_of(m_swimmers.begin(), m_swimmers.end(), [&](const Swimmer& s) { return s.hit < 0.0f && inside(wide, s.p - glm::vec2(0.0f, 0.6f)); }))
+        if (std::any_of(m_swimmers.begin(), m_swimmers.end(), [&](const Swimmer& s) { return s.hit < 0.0f && inside(wide, outlineOf(stage, s)[0]); }))
             continue;
         value -= 0.006f * length;
         if (value > bestValue) {
@@ -3068,7 +3367,7 @@ std::vector<glm::vec2> InkCircle::planLine() const
     }
     if (danger) {
         const glm::vec2 way = unit(danger->v), side(-way.y, way.x);
-        const glm::vec2 goal = m_boat.there && !m_boat.home ? m_boat.p : kHarbour + glm::vec2(3.5f, 0.0f);
+        const glm::vec2 goal = m_boat.sails() ? m_boat.p : glm::vec2(kPierEnd, kHarbour.y);
         const float ahead = std::min(danger->big ? 9.5f : 6.8f, glm::distance(goal, danger->p) - 2.2f);
         const glm::vec2 middle = danger->p + ahead * way;
         const float half = danger->big ? 4.4f : 3.0f;
@@ -3079,7 +3378,7 @@ std::vector<glm::vec2> InkCircle::planLine() const
         }
         return line;
     }
-    if (m_boat.there && !m_boat.home && m_boat.route.empty() && m_phaseTime > 0.75f && m_balls.empty()) {
+    if (m_boat.sails() && m_boat.route.empty() && m_phaseTime > 0.75f && m_balls.empty()) {
         std::vector<glm::vec2> knots{m_boat.p};
         for (const glm::vec2& gate : m_gates)
             if (gate.x < m_boat.p.x - 2.0f)
@@ -3170,24 +3469,43 @@ Input InkCircle::autoplay(const Stage& stage, const PassView& view)
     } else {
         const auto plan = [&] {
             std::vector<glm::vec3> points;
-            for (const glm::vec2& p : m_round == 0 ? planLoop() : planLine())
+            for (const glm::vec2& p : m_round == 0 ? planLoop(stage) : planLine())
                 points.push_back(onSea(p));
             return points;
         };
         const auto on = [&](const glm::vec3& p) { return onCanvas(view, stage.at(p)); };
         if (!hand.down) {
-            const bool may = m_round == 0 ? m_pool.t < 0.0f && m_waveTime > 0.85f && m_ending <= 0.0f : m_squidFlies < 0.0f;
+            const bool may = !m_drawing && (m_round == 0 ? (m_pool.t < 0.0f || m_pool.t > 0.8f) && !m_pool.last && m_waveTime > 0.85f && m_ending <= 0.0f : m_squidFlies < 0.0f);
             hand.plan = may ? plan() : std::vector<glm::vec3>();
             hand.next = 0;
             if (hand.plan.empty()) {
                 hand.speed = 0.0f;
             } else if (move(on(hand.plan.front()), 1500.0f, true) < 9.0f) {
                 hand.down = true;
+                hand.began = false;
+                hand.since = 0.0f;
                 hand.next = 1;
                 hand.speed = 250.0f;
             }
         } else {
-            if (!m_drawing || hand.next >= hand.plan.size()) { // it snapped shut, or is finished
+            hand.since += dt;
+            if (m_drawing && !hand.began && m_round == 0) { // the page stands still: now it is seen where they really are
+                std::vector<glm::vec3> fresh = plan();
+                if (!fresh.empty()) {
+                    const auto nearest = std::min_element(fresh.begin(), fresh.end(), [&](const glm::vec3& a, const glm::vec3& b) { return glm::distance(on(a), hand.at) < glm::distance(on(b), hand.at); });
+                    fresh.pop_back(); // it ends one step after its beginning
+                    if (nearest < fresh.end())
+                        std::rotate(fresh.begin(), nearest, fresh.end());
+                    fresh.push_back(fresh[0]);
+                    fresh.push_back(fresh[1]);
+                    hand.plan = fresh;
+                    hand.next = 0;
+                }
+            }
+            hand.began |= m_drawing;
+            if (m_round == 0 && !hand.began && hand.since < 0.6f) {
+                // waits for its ink to show
+            } else if ((!m_drawing && (hand.began || hand.since > 0.6f)) || hand.next >= hand.plan.size()) { // it snapped shut, or is finished
                 hand.down = false;
                 hand.wait = 0.28f;
             } else {

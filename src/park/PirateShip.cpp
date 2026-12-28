@@ -960,6 +960,30 @@ const MeshPtr& krakenMesh() // looks along +z, 15 units tall, waterline at y = 0
 
 // ---------------------------------------------------------------- the rules
 
+// Every new rule is explained while nothing can go wrong, and on Easy and Normal the first mistake with it is free.
+enum class Rule { Shark, Barrel, Boom, Ball, Bomb, Throw, Slap };
+constexpr int kRules = 7;
+struct Lesson {
+    const char* head = nullptr;
+    const char* line = nullptr;
+};
+constexpr Lesson kTapLesson{"SWING THE SHIP!", "[SPACE] when the little ship is on the red mark"};
+constexpr Lesson kPairLesson{"NOW TWO MARKS!", "[SPACE] on the first one, [SPACE] on the second one"};
+constexpr Lesson kHoldLesson{"NOW HOLD IT!", "hold [SPACE] from the first mark to the second, then let go"};
+constexpr Lesson kMixLesson{"ALL MIXED UP!", "One mark: [SPACE]   two marks: twice   gold: hold it"};
+constexpr Lesson kHeaveLesson{"THE LAST HEAVE!", "[SPACE] one more time, on the red mark"};
+constexpr Lesson kBarrelLesson{"BARRELS!", "[A] [D] hold one to stand where no red arrows are"};
+constexpr Lesson kBoomLesson{"MIND YOUR HEAD!", "hold [S] when you see DUCK!"};
+constexpr Lesson kBallLesson{"CANNONBALLS!", "Stay in the middle, [SPACE] when the rings meet"};
+constexpr Lesson kDeckLesson{"NOW ALL OF THEM!", "[A] [D] barrels   [S] duck   [SPACE] cannonballs"};
+constexpr Lesson kBombLesson{"HIT THE BIG BOMB BACK!", "[SPACE] when the rings meet, as with the cannonballs"};
+constexpr Lesson kSideLesson{"NOW IT COMES TO THE SIDE!", "hold [A] or [D] to get to the rings, then [SPACE]"};
+constexpr Lesson kPinLesson{"HURL THE SHIP AT THE PINS!", "hold [SPACE], let go when the bar is green"};
+constexpr Lesson kSteerLesson{"STEER!", "[A] [D] follow the yellow arrow"};
+constexpr Lesson kCastleLesson{"HIT THE CASTLE!", "hold [SPACE], let go on green, then steer with [A] [D]"};
+constexpr Lesson kKegLesson{"TIME STANDS STILL!", "[MOUSE] click the three red kegs"};
+constexpr Lesson kKrakenLesson{"MIND ITS ARMS!", "[A] [D] in the air: fly where the green arrow points"};
+
 constexpr int kOneTap = 0, kTwoTaps = 1, kHoldOn = 2;
 
 // Round 1. Phases are those of the swing: the ship passes its lowest point at every multiple of pi.
@@ -984,8 +1008,10 @@ struct Prey {
 constexpr float kBallTime = 0.42f;
 constexpr float kPerfect = 0.075f; // seconds
 constexpr float kSharkRise = 0.42f; // seconds from the sea to the hull
-constexpr int kLastPass = 20;
-constexpr int kBigPass = 22;
+constexpr int kTwoTapsFrom = 8, kHoldFrom = 13, kMixFrom = 18; // passes; the ones before them are free for reading
+constexpr int kLastPass = 22;
+constexpr int kBigPass = 24;
+constexpr float kPairApart = 0.6f; // half of the phase between two taps
 constexpr float kTopSwing = 2.35f; // radians
 
 // Round 2.
@@ -997,6 +1023,7 @@ struct Threat {
     float side = 1.0f; // where a boom starts, or how a barrel gets past the mast
     int state = 0;     // 0 = coming, 1 = avoided, 2 = hit
     bool warned = false;
+    const Lesson* lesson = nullptr; // is shown so that it can be read before this one comes
     bool gold = false; // a coin rolls where no barrel does
     int free = 0;      // that lane
     glm::vec3 at{0.0f}; // of a ball, in the step before
@@ -1040,7 +1067,7 @@ constexpr float kLetGo = 0.88f;      // angle in which the ship tears loose
 constexpr float kFlightGravity = 15.0f;
 constexpr float kFloating = 3.4f;    // height of the deck of a ship that swims
 constexpr float kMostPull = 1.3f;
-constexpr float kAimTime = 8.0f;
+constexpr float kAimTime = 8.0f;     // after the explanation
 constexpr float kTargetX = 50.0f;
 constexpr float kNose = 13.0f;       // from the middle of the ship to its figurehead
 constexpr float kRaftTop = 1.0f, kRaftHalf = 6.8f;
@@ -1090,22 +1117,30 @@ public:
         }
         m_playing = true;
         m_round = round;
-        m_tune.window = stage.pick(0.23f, 0.155f, 0.145f);
-        m_tune.tempo = stage.pick(0.92f, 1.0f, 1.1f);
-        m_tune.lazy = stage.pick(4, 3, 2);
-        m_tune.roll = stage.pick(2.0f, 1.35f, 1.1f);
-        m_tune.boom = stage.pick(1.7f, 1.2f, 0.95f);
-        m_tune.shot = stage.pick(2.0f, 1.35f, 1.05f);
-        m_tune.ballSpeed = stage.pick(9.5f, 15.0f, 21.0f);
-        m_tune.newHat = stage.pick(true, false, false);
-        m_tune.hatAfter = stage.pick(3, 7, 14);
-        m_tune.rallies = stage.pick(4, 5, 7);
-        m_tune.gap = stage.pick(1.5f, 0.84f, 0.66f);
-        m_tune.mixed = stage.pick(5, 12, 16);
-        m_tune.kegs = stage.pick(4.6f, 3.4f, 2.6f);
-        m_tune.flight = stage.pick(0.34f, 0.42f, 0.6f);
-        m_tune.slap = stage.pick(1.36f, 1.28f, 1.23f);
+        m_tune.window = stage.pick(0.32f, 0.29f, 0.25f);
+        m_tune.tempo = stage.pick(0.86f, 0.92f, 0.98f);
+        m_tune.lazy = stage.pick(6, 4, 4);
+        m_tune.roll = stage.pick(2.0f, 1.8f, 1.6f);
+        m_tune.boom = stage.pick(2.1f, 1.8f, 1.5f);
+        m_tune.shot = stage.pick(2.4f, 2.0f, 1.7f);
+        m_tune.ballSpeed = stage.pick(8.0f, 9.5f, 11.0f);
+        m_tune.newHat = stage.pick(true, true, false);
+        m_tune.hatAfter = stage.pick(1, 3, 4);
+        m_tune.rallies = stage.pick(3, 3, 4);
+        m_tune.gap = stage.pick(1.15f, 1.0f, 0.95f);
+        m_tune.mixed = stage.pick(3, 5, 6);
+        m_tune.rally = stage.pick(2.0f, 1.8f, 1.5f);
+        m_tune.kegs = stage.pick(8.0f, 6.5f, 5.0f);
+        m_tune.flight = stage.pick(0.3f, 0.33f, 0.38f);
+        m_tune.saw = stage.pick(2.8f, 2.4f, 2.0f);
+        m_tune.green = stage.pick(6.0f, 4.5f, 3.6f);
+        m_tune.aside = stage.pick(3.5f, 4.5f, 5.5f);
+        m_tune.slap = stage.pick(1.42f, 1.4f, 1.36f);
         m_tune.slapHurts = stage.pick(false, true, true);
+        m_tune.read = stage.pick(4.3f, 4.3f, 4.0f);
+        m_note = m_nextNote = {};
+        m_forgiven = {};
+        m_scale = 1.0f;
         m_over = false;
         m_clock = m_rest = 0.0f;
         m_theta = m_armTheta = 0.0f;
@@ -1138,6 +1173,12 @@ public:
     {
         m_clock += dt;
         m_cut = false;
+        if (m_note.what.head)
+            m_note.age += std::min(dt / m_scale, 0.05f);
+        if (m_nextNote.what.head && m_note.age >= kPraise)
+            m_note = std::exchange(m_nextNote, {});
+        else if (m_note.age > (m_note.lesson ? m_tune.read + 0.5f : kPraise))
+            m_note = {};
         m_jaw = std::max(m_jaw - 2.5f * dt, 0.0f);
         m_cheer = std::max(m_cheer - 1.2f * dt, 0.0f);
         m_glow = std::max(m_glow - 2.0f * dt, 0.0f);
@@ -1195,6 +1236,23 @@ private:
     }
     glm::vec3 onShip(const Stage& stage, const glm::vec3& p) const { return glm::vec3(frameOf(stage) * shipPose() * glm::vec4(p, 1.0f)); }
     void later(float seconds, std::function<void(Stage&)> what) { m_later.push_back({seconds, std::move(what)}); }
+    // The big words of a new rule. Those that praise or warn are read first.
+    void teach(const Lesson& lesson)
+    {
+        if (m_note.what.head && !m_note.lesson && m_note.age < kPraise)
+            m_nextNote = {lesson, 0.0f, true};
+        else
+            m_note = {lesson, 0.0f, true};
+    }
+    bool reading() const { return m_nextNote.what.head || (m_note.what.head && m_note.lesson && m_note.age < m_tune.read); }
+    bool forgiven(const Stage& stage, Rule rule, const char* line) // the first mistake with a rule
+    {
+        if (stage.difficulty == Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
+            return false;
+        m_note = {{"PHEW! NO HEART LOST", line}, 0.0f, false};
+        return true;
+    }
+    void drawNote(const hud::Canvas& c) const;
     void earn(float share) { m_got[static_cast<size_t>(m_round)] += share; }
     void most(float share) { m_most[static_cast<size_t>(m_round)] += share; }
 
@@ -1221,7 +1279,7 @@ private:
     void beginDeck(Stage& stage);
     void updateDeck(Stage& stage, const Input& input, float dt);
     void updateRally(Stage& stage, bool strike, float dt);
-    void strikeDown(Stage& stage, const char* why, const glm::vec3& where, const glm::vec3& push);
+    void strikeDown(Stage& stage, Rule rule, const char* why, const glm::vec3& where, const glm::vec3& push);
     void dodged(Stage& stage, const char* praise, int points);
     glm::vec3 captain() const { return {-m_lane, 0.0f, kCaptainZ}; } // on the ship
     glm::vec3 enemyAt() const { return {47.0f, 0.4f + 0.3f * std::sin(1.3f * m_clock), m_enemySide}; }
@@ -1261,6 +1319,11 @@ private:
     static glm::vec3 start() { return {kArm * std::sin(kLetGo), kPivot - kArm * std::cos(kLetGo), 0.0f}; }
     float reachOf(float pull) const { return 8.0f + 32.0f * pull / kMostPull; } // from start() to the water
     float speedFor(float reach) const;
+    float landing() const // a pull in the green is a hit, and one beside it nearly
+    {
+        const float reach = reachOf(m_pull), off = wanted() - reach;
+        return reach + off * (1.0f - smooth((std::abs(off) - m_tune.green) / m_tune.green));
+    }
     float wanted() const { return target().x - 12.0f - start().x; }
     glm::vec3 target() const { return {kTargetX + m_targetNear, 0.0f, m_targetSide}; }
     struct Arm { // of the kraken: the line in its middle
@@ -1275,7 +1338,7 @@ private:
     float untilRam() const; // seconds until the ship touches it, on the way that it has now
     float keelOver(float half) const; // how deep the ship is in the raft; below 0 = above it
     float untilHit() const { return (target().x - 4.0f - kNose - m_at.x) / std::max(m_velocity.x, 1.0f); }
-    float slapTime(int i) const { return i == 0 ? 0.56f : m_tune.slap; } // after the ship has torn loose
+    float slapTime(int i) const { return i == 0 ? 0.62f : m_tune.slap; } // after the ship has torn loose
     bool bowling() const { return m_throw == 0 && untilHit() < 0.3f && untilHit() > -2.0f && std::abs(m_at.z - m_targetSide) < 6.0f && m_at.y < 15.0f; } // seen from the side too
     bool ramming() const { return m_slaps[1] != 0 && untilHit() < 0.5f; } // the last instants, seen from the side
     float slapSide(int i) const { return i == 0 ? m_firstSlap : -m_firstSlap; } // which half of the way it covers
@@ -1291,8 +1354,17 @@ private:
         bool newHat = false; // together with the lost heart
         int hatAfter = 4, rallies = 5, mixed = 8;
         float gap = 1.0f, kegs = 3.4f, flight = 0.42f; // of the time, while the ship is in the air
+        float rally = 1.7f; // seconds that the first of the fast bombs needs
+        float saw = 2.0f, green = 2.2f, aside = 6.0f; // one stroke of the bar; how far off is still right; place of the target
+        float read = 4.0f; // seconds in which a new rule is explained
         float slap = 1.3f; // when the second arm comes down
         bool slapHurts = true;
+    };
+    static constexpr float kPraise = 3.2f; // seconds that a note without a lesson stays at least
+    struct BigNote {
+        Lesson what;
+        float age = 0.0f; // in the time of the player
+        bool lesson = false;
     };
     struct Course {
         glm::vec3 at, speed;
@@ -1304,6 +1376,8 @@ private:
     };
 
     Tuning m_tune;
+    BigNote m_note, m_nextNote;
+    std::array<bool, kRules> m_forgiven{};
     bool m_playing = false, m_over = true, m_loose = false;
     bool m_cut = false;
     int m_round = 0;
@@ -1396,23 +1470,22 @@ void PirateShip::beginRhythm(const Stage& stage)
         if (what == kOneTap) {
             m_notes.push_back({at, 0.0f, pass});
         } else if (what == kTwoTaps) {
-            m_notes.push_back({at - 0.46f, 0.0f, pass});
-            m_notes.push_back({at + 0.46f, 0.0f, pass});
+            m_notes.push_back({at - kPairApart, 0.0f, pass});
+            m_notes.push_back({at + kPairApart, 0.0f, pass});
         } else {
             m_notes.push_back({at - 0.25f, at + 0.36f * kPi, pass});
         }
     };
-    for (const int pass : {2, 3, 4, 5})
+    for (const int pass : {3, 4, 5})
         add(pass, kOneTap);
-    for (const int pass : {7, 8, 9})
+    for (const int pass : {kTwoTapsFrom, kTwoTapsFrom + 1, kTwoTapsFrom + 2})
         add(pass, kTwoTaps);
-    for (const int pass : {11, 12, 13})
+    for (const int pass : {kHoldFrom, kHoldFrom + 1, kHoldFrom + 2})
         add(pass, kHoldOn);
-    using Mix = std::array<int, 6>;
-    const Mix mix = stage.pick(Mix{kOneTap, kTwoTaps, kOneTap, kHoldOn, kOneTap, kOneTap}, Mix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps, kOneTap},
-                               Mix{kTwoTaps, kHoldOn, kTwoTaps, kTwoTaps, kHoldOn, kTwoTaps});
+    using Mix = std::array<int, kLastPass - kMixFrom + 1>;
+    const Mix mix = stage.pick(Mix{kOneTap, kTwoTaps, kOneTap, kHoldOn, kOneTap}, Mix{kOneTap, kTwoTaps, kHoldOn, kOneTap, kTwoTaps}, Mix{kTwoTaps, kHoldOn, kOneTap, kTwoTaps, kHoldOn});
     for (size_t i = 0; i < mix.size(); ++i)
-        add(kLastPass - static_cast<int>(mix.size()) + 1 + static_cast<int>(i), mix[i]);
+        add(kMixFrom + static_cast<int>(i), mix[i]);
     most(static_cast<float>(m_notes.size()) + 4.0f); // the last two count twice
     m_prey.clear();
     for (size_t i = 0; i < m_notes.size(); ++i) {
@@ -1439,6 +1512,7 @@ void PirateShip::beginRhythm(const Stage& stage)
     m_bitten = false;
     m_wordAge = 9.0f;
     m_big = 0;
+    teach(kTapLesson);
     m_theta = m_armTheta = m_swing;
 }
 
@@ -1504,6 +1578,10 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
     m_theta = m_armTheta = m_swing * std::sin(m_phase);
     if (const int pass = static_cast<int>(std::floor(m_phase / kPi)); pass != m_pass) {
         m_pass = pass;
+        for (const auto& [last, lesson] : {std::pair(5, &kPairLesson), std::pair(kTwoTapsFrom + 2, &kHoldLesson), std::pair(kHoldFrom + 2, &kMixLesson)}) {
+            if (pass == last) // these beats are over in a moment, and two free ones follow
+                later(0.45f, [this, what = lesson](Stage&) { teach(*what); });
+        }
         spray(stage, 0.35f + 0.95f * m_swing / kTopSwing);
     }
     if (m_swing > 1.2f && std::abs(std::cos(m_phase)) > 0.75f)
@@ -1570,6 +1648,7 @@ void PirateShip::updateRhythm(Stage& stage, const Input& input, float dt)
     }
     if (m_phase > kPi * (static_cast<float>(kLastPass) + 0.5f)) {
         m_big = 1;
+        teach(kHeaveLesson);
         m_bigTime = m_bigReal = 0.0f;
         m_bigHit = false;
     }
@@ -1677,7 +1756,7 @@ void PirateShip::updateBigSwing(Stage& stage, const Input& input, float dt)
         m_phase += speed * dt;
         m_theta = m_armTheta = m_swing * std::sin(m_phase);
         fx.speedLines(left < 0.42f ? 0.9f : 0.3f);
-        if (input.action && std::abs(left) < 0.17f) {
+        if (input.action && std::abs(left) < m_tune.window) {
             const bool perfect = std::abs(left) < 0.05f;
             earn(perfect ? 2.0f : 1.5f);
             m_bigHit = true;
@@ -1691,7 +1770,7 @@ void PirateShip::updateBigSwing(Stage& stage, const Input& input, float dt)
             fx.word("HEAVE!!", in(stage, {0.0f, kPivot + 11.0f, 0.0f}), hud::kGold, 1.4f);
             spray(stage, 2.0f);
             next(m_energy > 0.45f * static_cast<float>(m_notes.size()) ? 2 : 5);
-        } else if (left < -0.17f) {
+        } else if (left < -m_tune.window) {
             slack(stage);
             next(5);
         }
@@ -1717,7 +1796,7 @@ void PirateShip::updateBigSwing(Stage& stage, const Input& input, float dt)
         if (stage.rng.uniform() < 0.25f)
             fx.shatter(onShip(stage, {stage.rng.range(-3.0f, 3.0f), 1.0f, stage.rng.range(-8.0f, 6.0f)}), 0.3f, 1, kGold, 0.7f); // out of their pockets
         const float late = m_bigReal - kWait;
-        if (input.action && late > -0.32f) {
+        if (input.action && late > -0.45f) {
             const bool perfect = std::abs(late) < 0.1f;
             earn(perfect ? 2.0f : 1.5f);
             fx.score(perfect ? 600 : 400, onShip(stage, {0.0f, 0.0f, 0.0f}));
@@ -1729,7 +1808,7 @@ void PirateShip::updateBigSwing(Stage& stage, const Input& input, float dt)
             fx.word("OVER THE TOP!", in(stage, {0.0f, kPivot + 8.0f, 0.0f}), hud::kGold, 1.35f);
             m_cheer = 1.0f;
             next(4);
-        } else if (late > 0.3f) { // it falls back
+        } else if (late > 0.45f) { // it falls back
             fx.word("OH NO...", in(stage, {0.0f, kPivot + 10.0f, 0.0f}), hud::kPink, 0.9f);
             m_phase = kPi * (static_cast<float>(kBigPass) + 0.5f);
             m_swing = kPi;
@@ -1813,7 +1892,8 @@ void PirateShip::updateShark(Stage& stage, float dt)
         if (distance(shipSolids(shipPose()), mouth) < 1.8f) {
             const glm::vec3 where = in(stage, mouth);
             m_bitten = true;
-            stage.fx.hurt(where);
+            if (!forgiven(stage, Rule::Shark, "It took your oars.  [SPACE] on the red marks keeps it away"))
+                stage.fx.hurt(where);
             stage.fx.word("CHOMP!", where + way(stage, {0.0f, 9.0f, 0.0f}), hud::kRed, 1.3f);
             stage.fx.impact(0.08f);
             stage.fx.hitStop(0.1f);
@@ -1860,13 +1940,17 @@ void PirateShip::beginDeck(Stage& stage)
         m_threats.back().gold = count == 2;
         m_threats.back().free = m_threats.back().freeLane();
     };
-    float t = m_tune.roll + 0.7f;
+    const auto explain = [&](const Lesson& lesson) { // before the last one: it is read before that one comes
+        m_threats.back().lesson = &lesson;
+    };
+    const float pause = m_tune.read; // free time in which nothing is under way
+    float t = m_tune.roll + pause;
     // First one thing after another...
     const float gap = m_tune.gap;
     barrels(t, 1);
-    barrels(t += 1.7f * gap, 2);
-    barrels(t += 1.5f * gap, 2);
-    barrels(t += 1.25f * gap, 2);
+    explain(kBarrelLesson);
+    barrels(t += 1.8f * gap, 2);
+    barrels(t += 1.6f * gap, 2);
     float from = side(); // the boom always comes back from where it has gone
     float free = 0.0f; // it has to come to rest before
     const auto boom = [&] {
@@ -1875,20 +1959,25 @@ void PirateShip::beginDeck(Stage& stage)
         m_threats.push_back({Kind::Boom, t, 0, from});
         from = -from;
     };
-    for (const float wait : {2.1f, 1.75f, 1.45f}) {
-        t += wait * gap;
-        boom();
+    t += 0.6f + pause + m_tune.boom - 0.6f; // its run-up is short
+    boom();
+    explain(kBoomLesson);
+    t += 1.8f * gap;
+    boom();
+    t += 0.6f + pause + m_tune.shot - 2.5f * gap;
+    for (int i = 0; i < 3; ++i) {
+        m_threats.push_back({Kind::Ball, t += (i ? 1.7f : 2.5f) * gap, 0, side()});
+        if (i == 0)
+            explain(kBallLesson);
     }
-    for (const float wait : {2.2f, 1.55f, 1.2f})
-        m_threats.push_back({Kind::Ball, t += wait * gap, 0, side()});
-    // ...then all of them, in pairs that follow each other closely.
-    t += gap;
+    // ...then all of them.
+    t += 0.7f * pause;
     Kind last = Kind::Ball;
     for (int i = 0; i < m_tune.mixed; ++i) {
         Kind kind = static_cast<Kind>(stage.rng.next() % 3);
         if (kind == last)
             kind = static_cast<Kind>((static_cast<int>(kind) + 1) % 3);
-        float wait = gap * (i % 2 ? 0.95f : 1.35f - 0.03f * static_cast<float>(i));
+        float wait = gap * (i % 2 ? 1.35f : 1.6f);
         if (kind == Kind::Barrels) // nothing may cross them in the air
             wait = std::max(wait, m_tune.roll + 0.2f);
         t += wait;
@@ -1899,6 +1988,8 @@ void PirateShip::beginDeck(Stage& stage)
             boom();
         else
             m_threats.push_back({kind, t, 0, side()});
+        if (i == 0)
+            explain(kDeckLesson);
     }
     most(static_cast<float>(m_threats.size()) + static_cast<float>(m_tune.rallies));
 }
@@ -1986,7 +2077,7 @@ void PirateShip::dodged(Stage& stage, const char* praise, int points)
 }
 
 // The first blow only costs the hat, each one after it a heart. A few good moves bring the hat back.
-void PirateShip::strikeDown(Stage& stage, const char* why, const glm::vec3& where, const glm::vec3& push)
+void PirateShip::strikeDown(Stage& stage, Rule rule, const char* why, const glm::vec3& where, const glm::vec3& push)
 {
     m_stun = 0.35f;
     m_push = push;
@@ -1994,7 +2085,11 @@ void PirateShip::strikeDown(Stage& stage, const char* why, const glm::vec3& wher
     stage.fx.miss();
     stage.fx.word(why, where, hud::kRed, 1.0f);
     stage.fx.hitStop(0.08f);
-    if (m_hat) {
+    const char* advice = rule == Rule::Barrel ? "[A] [D] go where no red arrows are" : rule == Rule::Boom ? "hold [S] as soon as you see DUCK!" : "[SPACE] when the red ring reaches the white one";
+    if (forgiven(stage, rule, advice)) {
+        stage.fx.shake(0.4f);
+        stage.fx.soundAt(Sound::MonsterHurt, where, 0.6f);
+    } else if (m_hat) {
         m_hat = false;
         m_hatAt = captain() + glm::vec3(0.0f, 3.2f, 0.0f);
         m_hatSpeed = {push.x < 0.0f || (push.x == 0.0f && m_lane < 0.0f) ? -8.0f : 8.0f, 11.0f, -0.5f}; // over the rail
@@ -2068,6 +2163,8 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
     const auto onDeck = [&](const glm::vec3& p) { return glm::vec3(glm::inverse(frameOf(stage) * shipPose()) * glm::vec4(p, 1.0f)); };
     for (Threat& threat : m_threats) {
         const float late = m_clock - threat.time;
+        if (threat.lesson && late > -(threat.kind == Kind::Barrels ? m_tune.roll : threat.kind == Kind::Boom ? m_tune.boom : m_tune.shot) - m_tune.read + 0.6f)
+            teach(*std::exchange(threat.lesson, nullptr));
         const float lead = threat.kind == Kind::Barrels ? m_tune.roll : threat.kind == Kind::Boom ? m_tune.boom : m_tune.shot;
         if (threat.state == 0 && !threat.warned && late > -lead) {
             threat.warned = true;
@@ -2090,7 +2187,7 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
                     threat.broken |= 1 << (lane + 1);
                     fx.shatter(onShip(stage, p), 1.5f, 30, srgb(0xE0852F), 0.7f);
                     const float beside = m_lane + p.x; // from the barrel to him, in lanes to the right
-                    strikeDown(stage, "BONK!", onShip(stage, 0.5f * (p + captain()) + glm::vec3(0.0f, 1.2f, 0.0f)), {std::abs(beside) > 0.9f ? (beside > 0.0f ? -0.7f : 0.7f) : 0.0f, 0.0f, -1.3f});
+                    strikeDown(stage, Rule::Barrel, "BONK!", onShip(stage, 0.5f * (p + captain()) + glm::vec3(0.0f, 1.2f, 0.0f)), {std::abs(beside) > 0.9f ? (beside > 0.0f ? -0.7f : 0.7f) : 0.0f, 0.0f, -1.3f});
                 } else if (p.z < -4.75f) { // against the wall of the cabin
                     threat.broken |= 1 << (lane + 1);
                     fx.shatter(onShip(stage, p), 1.3f, 12, srgb(0xE0852F), 0.35f); // right in front of the camera
@@ -2125,7 +2222,7 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
             if (touch(body(), wood)) {
                 threat.state = 2;
                 m_squash = m_boomShake = 1.0f; // it presses him down and goes on over him
-                strikeDown(stage, "CLONK!", onShip(stage, captain() + glm::vec3(0.6f * threat.side, kBoomY + 0.3f, 0.0f)), {-0.9f * threat.side, 0.0f, 0.0f});
+                strikeDown(stage, Rule::Boom, "CLONK!", onShip(stage, captain() + glm::vec3(0.6f * threat.side, kBoomY + 0.3f, 0.0f)), {-0.9f * threat.side, 0.0f, 0.0f});
             } else if ((m_lane - over) * threat.side > 1.4f) {
                 threat.state = 1;
                 dodged(stage, "WHOOSH", 70);
@@ -2150,7 +2247,7 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
             } else if (meets(stage, was, p, kBallRadius)) {
                 threat.state = 2;
                 fx.explosion(p, 1.6f);
-                strikeDown(stage, "KABOOM!", p, {0.0f, 0.0f, -1.2f});
+                strikeDown(stage, Rule::Ball, "KABOOM!", p, {0.0f, 0.0f, -1.2f});
             } else if (late > 0.0f && onDeck(p).y < kBallRadius) { // he has stepped aside: the planks get it
                 threat.state = 1;
                 fx.explosion(p, 1.1f);
@@ -2180,8 +2277,9 @@ void PirateShip::updateDeck(Stage& stage, const Input& input, float dt)
     if (allDone && m_rally < 0 && m_clock > m_threats.back().time + 1.0f) {
         m_rally = 0;
         m_rallyHome = true;
-        m_rallyTime = -0.7f;
-        m_rallyLength = 1.7f;
+        m_rallyLength = m_tune.rally + 0.4f;
+        m_rallyTime = (1.0f - m_tune.read) / m_rallyLength;
+        teach(kBombLesson);
         m_rallyLane = 0;
         m_rallySide = m_enemyWish;
         fx.word("THE BIG ONE!", onShip(stage, {0.0f, 6.5f, 4.0f}), hud::kRed, 1.0f);
@@ -2259,21 +2357,23 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
             m_rallyFrom = shareOf(m_rallyTime, m_rallyLength);
             m_rallyHome = false;
             m_rallyTime = 0.0f;
-            m_rallyLength = std::max(1.0f - 0.13f * static_cast<float>(m_rally), 0.5f);
+            m_rallyLength = m_rally == 1 ? 1.8f : std::max(1.1f - 0.1f * static_cast<float>(m_rally), 0.6f);
+            if (m_rally == 1)
+                teach(kSideLesson);
         } else if (there || (late > 0.0f && floor < kBombRadius)) {
             fx.explosion(p, 2.6f);
             fx.soundAt(Sound::Explosion, p, 0.8f);
             fx.shake(0.4f);
             const float away = m_lane - kLane * static_cast<float>(m_rallyLane);
             if (there || std::abs(away) < kBlast) {
-                strikeDown(stage, "KABOOM!", p, {std::abs(away) < 0.8f ? 0.0f : away > 0.0f ? -1.0f : 1.0f, 0.0f, -1.2f});
+                strikeDown(stage, Rule::Bomb, "KABOOM!", p, {std::abs(away) < 0.8f ? 0.0f : away > 0.0f ? -1.0f : 1.0f, 0.0f, -1.2f});
             } else {
                 fx.miss();
                 fx.word("KABOOM!", p, hud::kOrange, 0.9f);
             }
             ++m_rallyMisses;
-            m_rallyTime = -0.7f;
-            m_rallyLength = 1.4f;
+            m_rallyLength = m_tune.rally;
+            m_rallyTime = -1.5f / m_rallyLength;
         }
     } else if (m_rallyTime >= 1.0f) {
         const glm::vec3 enemy = p;
@@ -2307,7 +2407,7 @@ void PirateShip::updateRally(Stage& stage, bool strike, float dt)
             m_rallyHome = true;
             m_rallyTime = 0.0f;
             aimRally(stage);
-            m_rallyLength = std::max(1.35f - 0.12f * static_cast<float>(m_rally), 0.85f);
+            m_rallyLength = m_tune.rally + (m_rally == 1 ? 0.7f : -0.07f * static_cast<float>(m_rally));
         }
     }
 }
@@ -2328,6 +2428,7 @@ void PirateShip::beginThrow(int number)
     m_flight = Flight::Aim;
     m_flightTime = m_pull = m_pullPhase = 0.0f;
     m_aimLeft = kAimTime;
+    teach(number == 0 ? kPinLesson : number == 1 ? kCastleLesson : kKrakenLesson);
     m_drag = m_pulled = false;
     m_loose = false;
     m_theta = m_armTheta = m_armSpeed = 0.0f;
@@ -2347,7 +2448,7 @@ void PirateShip::beginThrow(int number)
     m_botError = m_bot.range(-1.0f, 1.0f);
     const float side = m_bot.uniform() < 0.5f ? -1.0f : 1.0f;
     m_targetNear = number == 0 ? 0.0f : number == 1 ? -5.0f : 2.0f;
-    m_targetSide = number == 0 ? 6.0f * side : number == 1 ? -6.5f * side : 0.0f;
+    m_targetSide = number == 0 ? m_tune.aside * side : number == 1 ? -m_tune.aside * side : 0.0f;
     m_kraken = number == 2 ? 0.02f : 0.0f;
     m_firstSlap = side;
     m_burst = m_bowl = false;
@@ -2410,7 +2511,8 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
     updatePieces(stage, dt);
     switch (m_flight) {
     case Flight::Aim: {
-        m_aimLeft -= dt;
+        if (!reading())
+            m_aimLeft -= dt;
         if (input.pressed) {
             m_drag = true;
             m_dragFrom = input.pointer;
@@ -2426,7 +2528,7 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
                 go = m_pull > 0.12f;
             }
         } else if (m_pulled && input.actionHeld) { // up and down again until it is let go
-            m_pullPhase += dt / 1.55f;
+            m_pullPhase += dt / m_tune.saw;
             const float saw = m_pullPhase - 2.0f * std::floor(0.5f * m_pullPhase);
             m_pull = kMostPull * (saw < 1.0f ? saw : 2.0f - saw);
         } else if (m_pulled) {
@@ -2455,12 +2557,14 @@ void PirateShip::updateThrow(Stage& stage, const Input& input, float dt)
         if (t >= 1.0f) {
             m_loose = true;
             m_at = start();
-            m_velocity = speedFor(reachOf(m_pull)) * glm::vec3(std::cos(kLetGo), std::sin(kLetGo), 0.0f);
+            m_velocity = speedFor(landing()) * glm::vec3(std::cos(kLetGo), std::sin(kLetGo), 0.0f);
             m_pitch = kLetGo;
             m_armSpeed = 0.3f;
             m_flight = Flight::Fly;
             m_flightTime = 0.0f;
             m_jaw = 1.0f;
+            if (m_throw == 0)
+                teach(kSteerLesson);
             fx.word("SNAP!", in(stage, start() + glm::vec3(4.0f, 19.0f, 0.0f)), hud::kGold, 1.0f);
             fx.hitStop(0.08f);
             fx.shake(0.5f);
@@ -2550,7 +2654,7 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
     m_velocity.y -= kFlightGravity * dt;
     const float steer = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
     if (!m_hitSomething)
-        approach(m_velocity.z, 14.0f * steer * smooth(m_flightTime / 0.25f), 8.0f, dt); // first it has to leave the frame
+        approach(m_velocity.z, 17.0f * steer * smooth(m_flightTime / 0.25f), 8.0f, dt); // first it has to leave the frame
     m_at += m_velocity * dt;
     m_at.z = glm::clamp(m_at.z, -13.0f, 13.0f);
     approach(m_roll, 0.045f * m_velocity.z, 7.0f, dt);
@@ -2575,6 +2679,7 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
         m_flight = Flight::Kegs;
         m_real = 0.0001f;
         m_cut = true;
+        teach(kKegLesson);
         fx.word("LIGHT THE KEGS!", in(stage, target() + glm::vec3(0.0f, 16.0f, 0.0f)), hud::kRed, 1.0f);
         fx.sound(Sound::Whirlpool, 0.6f);
         return;
@@ -2594,7 +2699,7 @@ void PirateShip::fly(Stage& stage, const Input& input, float dt)
                 fx.shatter(where, 2.0f, 40, kWood, 1.2f);
                 fx.soundAt(Sound::MonsterHurt, where, 0.8f);
                 fx.miss();
-                if (m_tune.slapHurts)
+                if (m_tune.slapHurts && !forgiven(stage, Rule::Slap, "[A] [D] fly the way of the green arrow, away from the !!"))
                     fx.hurt(where);
                 m_velocity.z = -9.0f * side;
                 m_roll = -0.7f * side;
@@ -2749,7 +2854,8 @@ void PirateShip::finishThrow(Stage& stage)
     const glm::vec3 below = in(stage, target() + glm::vec3(-4.0f, 5.0f, 0.0f)); // the points, clear of the word
     const auto sunk = [&] {
         fx.word("GLUB GLUB", onShip(stage, {0.0f, 7.0f, 0.0f}), hud::kBlue, 1.1f);
-        fx.hurt(onShip(stage, {0.0f, 2.0f, 0.0f}));
+        if (!forgiven(stage, Rule::Throw, "Let go of [SPACE] on green, then [A] [D] to the yellow arrow"))
+            fx.hurt(onShip(stage, {0.0f, 2.0f, 0.0f}));
     };
     const auto fireworks = [&](int count) {
         for (int i = 0; i < count; ++i)
@@ -3353,6 +3459,22 @@ void PirateShip::drawHud(const hud::Canvas& c, const Stage& stage) const
         drawDeck(c, stage);
     else
         drawThrow(c, stage);
+    drawNote(c);
+}
+
+// In the sky, between the hearts and the points.
+void PirateShip::drawNote(const hud::Canvas& c) const
+{
+    if (!m_note.what.head)
+        return;
+    const float u = c.u, in = hud::easeOutBack(std::min(m_note.age / 0.22f, 1.0f));
+    const float head = 46.0f * u, size = 30.0f * u, line = c.keyLineWidth(m_note.what.line, size);
+    const float w = std::max(c.measure(m_note.what.head, head).x, line) + 80.0f * u, x = 0.5f * c.width, y = m_round == 2 && m_flight == Flight::Kegs ? c.height - (132.0f * in - 6.0f) * u : (96.0f * in - 6.0f) * u; // never over the kegs
+    c.slab(x - 0.5f * w - 5.0f * u, y - 5.0f * u, w + 10.0f * u, 124.0f * u, hud::kInk);
+    c.slab(x - 0.5f * w, y, w, 114.0f * u, m_note.lesson ? hud::kRed : hud::kGreen);
+    c.slab(x - 0.5f * w, y + 56.0f * u, w, 58.0f * u, hud::kDark);
+    c.text(x, y + 5.0f * u, head, hud::kPaper, m_note.what.head, hud::Canvas::Align::Center);
+    c.keyLine(x - 0.5f * line, y + 85.0f * u, size, hud::kPaper, m_note.what.line, m_note.age);
 }
 
 // The gauge is the way of the ship itself, seen from the side: a rocking bowl with the beats painted on it.
@@ -3370,7 +3492,7 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
     if (m_big >= 2)
         return;
     constexpr float kHalf = 285.0f, kDepth = 74.0f;
-    const float top = c.height - 128.0f * u;
+    const float top = c.height - 142.0f * u;
     // x runs from -1 to 1 as the ship is seen: its bow points to the left of the picture.
     const auto spot = [&](float x, float lift = 0.0f) { return ImVec2(cx - x * kHalf * u, top + (kDepth * (1.0f - x * x) - lift) * u); };
     const auto along = [&](float phase) { return std::sin(phase); };
@@ -3386,7 +3508,7 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
     const int pass = m_big == 1 ? kBigPass : passNow();
     const float middle = kPi * static_cast<float>(pass);
     const float speed = phaseSpeed();
-    const char* what = nullptr;
+    const char* what = nullptr; // with keys
     const auto zone = [&](float phase, float half, ImU32 color) {
         const float from = std::max(phase - half * speed, middle - 0.5f * kPi), to = std::min(phase + half * speed, middle + 0.5f * kPi);
         arc(along(from), along(to), 32.0f, color);
@@ -3396,23 +3518,23 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
             continue;
         const bool gone = note.state == 2;
         if (note.letGo > 0.0f) {
-            what = "HOLD ... LET GO AT THE TREASURE";
+            what = "hold [SPACE], let go at the treasure";
             arc(along(note.phase), along(note.letGo), 32.0f, m_holding ? hud::kGold : IM_COL32(255, 176, 92, 255));
             zone(note.phase, kPerfect, gone ? hud::kDark : hud::kRed);
             zone(note.letGo, kPerfect * 1.4f, gone ? hud::kDark : hud::kRed);
         } else {
-            what = what ? "TWO BROADSIDES: TAP, TAP!" : "TAP WHEN IT IS LOW";
-            zone(note.phase, 0.13f, gone ? IM_COL32(190, 178, 170, 255) : hud::kOrange);
+            what = what ? "[SPACE] [SPACE] once on each mark" : "[SPACE] on the red mark";
+            zone(note.phase, 0.8f * m_tune.window, gone ? IM_COL32(190, 178, 170, 255) : hud::kOrange);
             zone(note.phase, 0.055f, gone ? IM_COL32(150, 140, 140, 255) : hud::kRed);
         }
     }
     if (m_big == 1 && std::abs(m_phase - middle) < 0.5f * kPi) {
-        what = "WITH ALL YOU'VE GOT!";
-        zone(middle, 0.17f, hud::kOrange);
+        what = "[SPACE] WITH ALL YOU'VE GOT!";
+        zone(middle, m_tune.window, hud::kOrange);
         zone(middle, 0.05f, hud::kRed);
     }
     if (!what)
-        what = m_big == 1 ? "TAKE A DEEP BREATH..." : m_phase < 1.5f * kPi ? "GET READY" : "BREATHE";
+        what = m_big == 1 ? "TAKE A DEEP BREATH..." : m_phase < 1.5f * kPi ? "GET READY" : "BREATHE, THEN GET READY";
     // The little ship on it.
     const float x = along(m_phase);
     const ImVec2 p = spot(x, 4.0f);
@@ -3427,11 +3549,11 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
         const ImVec2 cloth[3] = {put(-0.75f - 1.4f * g, -0.24f + g), put(0.1f, -1.65f - 2.0f * g), put(0.6f + 1.4f * g, -0.24f + g)};
         c.list->AddConvexPolyFilled(cloth, 3, sail);
     }
-    c.text(cx, c.height - 36.0f * u, 24.0f * u, hud::kPaper, what, hud::Canvas::Align::Center);
+    c.keyLine(cx - 0.5f * c.keyLineWidth(what, 25.0f * u), c.height - 24.0f * u, 25.0f * u, hud::kPaper, what);
     if (m_wordAge < 0.75f)
         c.text(cx, top - 58.0f * u - 26.0f * m_wordAge * u, 38.0f * hud::easeOutBack(std::min(m_wordAge / 0.12f, 1.0f)) * u, m_wordColor, m_word, hud::Canvas::Align::Center, std::min(3.0f * (0.75f - m_wordAge), 1.0f));
     if (m_lazy > 0 && m_bite < 0.0f)
-        c.text(cx, 24.0f * u, 26.0f * u, hud::kRed, m_bite < -1.5f ? "HERE IT COMES!" : m_lazy + 1 < m_tune.lazy ? "A FIN..." : "ONE MORE MISS AND IT BITES!", hud::Canvas::Align::Center);
+        c.text(cx, 24.0f * u, 26.0f * u, hud::kRed, m_bite < -1.5f ? "HERE IT COMES!" : m_lazy + 1 < m_tune.lazy ? "MISSED MARKS CALL THE SHARK!" : "ONE MORE MISS AND THE SHARK BITES!", hud::Canvas::Align::Center);
     // How high it goes already.
     c.bar(c.width - 254.0f * u, c.height - 52.0f * u, 210.0f * u, 18.0f * u, std::min(m_swing / kTopSwing, 1.0f), hud::kOrange, 0);
     c.text(c.width - 250.0f * u, c.height - 82.0f * u, 22.0f * u, hud::kPaper, "HEIGHT");
@@ -3440,7 +3562,6 @@ void PirateShip::drawRhythm(const hud::Canvas& c, const Stage& stage) const
 void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
 {
     const float u = c.u;
-    int seen[3] = {};
     const auto prompt = [&](const char* line) {
         const float size = 34.0f * u;
         c.keyLine(0.5f * (c.width - c.keyLineWidth(line, size)), c.height - 48.0f * u, size, hud::kPaper, line, m_clock);
@@ -3450,7 +3571,6 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
     const ImVec2 head = c.project(onShip(stage, captain() + glm::vec3(0.0f, 4.6f * crouch(), 0.0f))).position, feet = c.project(onShip(stage, captain() + glm::vec3(0.0f, 0.0f, -1.2f))).position;
     const float wide = std::abs(c.project(onShip(stage, captain() + glm::vec3(1.7f, 3.4f, 0.0f))).position.x - head.x);
     for (const Threat& threat : m_threats) {
-        const int nth = seen[static_cast<int>(threat.kind)]++;
         const float left = threat.time - m_clock;
         if (threat.state != 0 || !threat.warned)
             continue;
@@ -3469,7 +3589,7 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
                         c.list->AddConcavePolyFilled(mark, 6, hud::withAlpha(hud::kRed, 0.75f));
                 }
             }
-            if (nth < 2 && !prompted) {
+            if (!prompted) {
                 const bool stay = threat.lanes == 5;
                 prompt(stay ? "STAY IN THE MIDDLE" : threat.lanes == 3 ? "hold [D]" : threat.lanes == 6 ? "hold [A]" : "hold [A] or [D]");
                 prompted = true;
@@ -3478,15 +3598,15 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
             const ImVec2 p = c.project(onShip(stage, captain() + glm::vec3(0.0f, 4.6f, 0.0f))).position;
             c.text(p.x, p.y - 44.0f * u, 50.0f * u, std::fmod(m_clock, 0.24f) < 0.14f ? hud::kGold : hud::kPaper, "DUCK!", hud::Canvas::Align::Center);
             c.arrow(ImVec2(p.x + (threat.side > 0.0f ? 150.0f : -150.0f) * u, p.y - 22.0f * u), {-threat.side, 0.0f}, 26.0f * u, hud::kRed);
-            if (nth < 2 && !prompted) {
+            if (!prompted) {
                 prompt("hold [S]");
                 prompted = true;
             }
         } else {
             const ImVec2 p = c.project(onShip(stage, laneSpot(0) + glm::vec3(0.0f, 3.1f, kReach))).position;
             closingRing(c, p, left / m_tune.shot, 40.0f, std::abs(left) < 0.14f);
-            if (nth < 2 && !prompted) {
-                prompt("[SPACE] when the ring closes");
+            if (!m_note.what.head && !prompted) {
+                prompt("[SPACE] when the rings meet");
                 prompted = true;
             }
         }
@@ -3499,9 +3619,9 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
             if (const float way = kLane * static_cast<float>(m_rallyLane) - m_lane; std::abs(way) > 1.5f)
                 c.arrow(ImVec2(p.x - (way > 0.0f ? 120.0f : -120.0f) * u, p.y), {way > 0.0f ? 1.0f : -1.0f, 0.0f}, 34.0f * u, hud::kGold);
         }
-        if (m_rally == 0)
+        if (m_rally == 0 && !m_note.what.head)
             prompt("[SPACE] send it back!");
-        else if (m_rallyHome && m_rallyLane != 0)
+        else if (m_rally > 0 && m_rallyHome && m_rallyLane != 0)
             prompt(m_rallyLane < 0 ? "hold [A] and [SPACE]" : "hold [D] and [SPACE]");
         for (int i = 0; i < m_tune.rallies; ++i) { // what it still takes
             const ImVec2 p(0.5f * c.width + 40.0f * (static_cast<float>(i) - 0.5f * static_cast<float>(m_tune.rallies - 1)) * u, 40.0f * u);
@@ -3509,8 +3629,8 @@ void PirateShip::drawDeck(const hud::Canvas& c, const Stage& stage) const
             c.list->AddCircleFilled(p, 11.0f * u, i < m_rally ? hud::kGold : IM_COL32(96, 80, 110, 255), 24);
         }
     }
-    if (!m_hat && !m_sunk)
-        c.text(0.5f * c.width, 66.0f * u, 27.0f * u, hud::kRed, "NO HAT: THE NEXT HIT HURTS!", hud::Canvas::Align::Center);
+    if (!m_hat && !m_sunk && !m_note.what.head)
+        c.text(0.5f * c.width, 66.0f * u, 27.0f * u, hud::kRed, "NO HAT: THE NEXT HIT COSTS A HEART!", hud::Canvas::Align::Center);
 }
 
 void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
@@ -3523,8 +3643,8 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
     c.text(cx, 20.0f * u, 30.0f * u, hud::kPaper, buffer, hud::Canvas::Align::Center);
     if (m_flight == Flight::Aim) {
         const bool pulls = m_pull > 0.02f;
-        const float reach = reachOf(m_pull), off = std::abs(reach - wanted());
-        const ImU32 color = off < 2.2f ? hud::kGreen : off < 5.0f ? hud::kGold : hud::kRed;
+        const float reach = landing(), off = std::abs(reachOf(m_pull) - wanted());
+        const ImU32 color = off < m_tune.green ? hud::kGreen : off < 1.6f * m_tune.green ? hud::kGold : hud::kRed;
         if (pulls) { // where the figurehead will fly
             const float v = speedFor(reach), whole = reach / (v * std::cos(kLetGo));
             for (int i = 1; i <= 22; ++i) {
@@ -3545,18 +3665,18 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
             c.list->AddPolyline(mark, 33, color, 6.0f * u);
         }
         const float w = 360.0f * u, x = cx - 0.5f * w, y = c.height - 104.0f * u;
-        const float ideal = (wanted() - reachOf(0.0f)) / (reachOf(kMostPull) - reachOf(0.0f)), slack = 2.2f / (reachOf(kMostPull) - reachOf(0.0f));
+        const float ideal = (wanted() - reachOf(0.0f)) / (reachOf(kMostPull) - reachOf(0.0f)), slack = m_tune.green / (reachOf(kMostPull) - reachOf(0.0f));
         c.bar(x, y, w, 24.0f * u, m_pull / kMostPull, color, 0);
         c.slab(x + (ideal - slack) * w, y - 7.0f * u, 2.0f * slack * w, 5.0f * u, hud::kGreen);
         c.slab(x + (ideal - slack) * w, y + 26.0f * u, 2.0f * slack * w, 5.0f * u, hud::kGreen);
-        line(pulls ? "LET GO WHEN IT IS GREEN" : m_throw == 0 ? "hold [SPACE]  or  [DRAG]" : m_throw == 1 ? "[SPACE] [DRAG]  then the mouse is your torch" : "[SPACE] [DRAG]  mind its arms, then ram it", 27.0f);
+        line(pulls ? off < m_tune.green ? "NOW!  let go of [SPACE]" : "hold [SPACE] until the bar is green" : m_throw == 0 ? "hold [SPACE] to pull it back" : m_throw == 1 ? "hold [SPACE] to pull it back   later [MOUSE] lights the kegs" : "hold [SPACE] to pull it back   later [A] [D] away from the arms", 27.0f);
         if (m_aimLeft < 3.0f) {
             std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::ceil(std::max(m_aimLeft, 0.0f))));
             c.text(cx, 0.3f * c.height, 90.0f * u, hud::kRed, buffer, hud::Canvas::Align::Center);
         }
     } else if (m_flight == Flight::Fly && !m_hitSomething && !(m_throw == 1 && m_real > 0.0f)) {
-        if (!(m_throw == 2 && ramming()))
-            line("[A] [D] STEER", 30.0f);
+        if (!(m_throw == 2 && ramming()) && !(m_throw == 0 && m_note.what.head))
+            line(m_throw < 2 ? "[A] [D] STEER TO THE YELLOW ARROW" : "[A] [D] AWAY FROM THE !!", 30.0f);
         if (m_throw < 2) { // how far it is off
             const hud::ScreenPoint at = c.project(in(stage, target() + glm::vec3(0.0f, 9.0f, 0.0f)));
             const float side = m_targetSide - m_at.z;
@@ -3599,7 +3719,8 @@ void PirateShip::drawThrow(const hud::Canvas& c, const Stage& stage) const
             }
         }
         c.bar(cx - 170.0f * u, 66.0f * u, 340.0f * u, 18.0f * u, 1.0f - m_real / m_tune.kegs, hud::kRed, 0);
-        line("[MOUSE] LIGHT ALL THREE FUSES!", 32.0f);
+        if (!m_note.what.head)
+            line("[MOUSE] CLICK ALL THREE KEGS!", 32.0f);
         // The torch.
         const ImVec2 p(m_pointer.x * u, m_pointer.y * u);
         const float f = 1.0f + 0.12f * std::sin(23.0f * m_real);

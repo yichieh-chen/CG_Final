@@ -30,7 +30,7 @@ void testNobodyPlays()
         CHECK(r.hurts >= 3);
         CHECK(r.quality < 0.35f);
         for (const float seconds : r.seconds)
-            CHECK(seconds < 76.0f);
+            CHECK(seconds < 95.0f); // the explanations stop every clock
     }
 }
 

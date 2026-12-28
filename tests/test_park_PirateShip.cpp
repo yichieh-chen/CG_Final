@@ -242,7 +242,7 @@ void testBites(park::Attraction& ride)
         hurts = fx.hurts;
         CHECK(!before.actors.empty() && gap(before.actors.back(), before.building[kHull]) < 1.6f);
     });
-    CHECK(hurts >= 3);
+    CHECK(hurts >= 2); // the first bite only costs the oars
 
     const Play good = [&](const park::Stage& stage, const PassView& view) { return ride.autoplay(stage, view); };
     bool stood = false, fell = false;

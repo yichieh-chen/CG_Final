@@ -32,7 +32,7 @@ void nobody()
     CHECK(result.finished);
     CHECK(result.hurts >= 3 && result.quality < 0.35f);
     for (const float seconds : result.seconds)
-        CHECK(seconds < 75.0f);
+        CHECK(seconds < 85.0f); // each new rule waits up to four seconds for the right key
 }
 
 // Holding down everything is no way to win.
@@ -96,7 +96,7 @@ struct Step {
 };
 using Play = std::function<void(int round, const World& world, park::Input& input)>; // changes what the good player does
 
-void watch(std::uint32_t seed, const Play& play, const std::function<void(const Step&)>& look, int only = -1)
+void watch(std::uint32_t seed, const Play& play, const std::function<void(const Step&)>& look, int only = -1, Difficulty difficulty = Difficulty::Normal)
 {
     constexpr float kDt = 1.0f / 60.0f;
     World world;
@@ -104,7 +104,7 @@ void watch(std::uint32_t seed, const Play& play, const std::function<void(const 
     Watch fx;
     Rng rng(seed);
     const auto ride = park::makeCoaster();
-    const auto stage = [&]() -> park::Stage { return {world, fx, rng, park::padOf(park::RideId::Coaster), [](const glm::vec2&) { return 0.0f; }, world.time}; };
+    const auto stage = [&]() -> park::Stage { return {world, fx, rng, park::padOf(park::RideId::Coaster), [](const glm::vec2&) { return 0.0f; }, world.time, difficulty}; };
     for (int round = 0; round < 3; ++round) {
         if (only >= 0 && round != only)
             continue;
@@ -199,7 +199,7 @@ void honestHits()
             before.assign(world.props.begin() + static_cast<std::ptrdiff_t>(step.building), world.props.end());
             ink = world.ink;
             cars = now;
-        }, mistake.only);
+        }, mistake.only, Difficulty::Hard); // where not even the first mistake is free
         std::printf("who %s gets %d hurts\n", mistake.name, hurts);
         CHECK(hurts > 0);
         for (const char* word : mistake.words)

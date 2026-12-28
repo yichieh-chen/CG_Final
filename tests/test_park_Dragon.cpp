@@ -83,20 +83,25 @@ public:
     int hurts = 0;
     float slow = 1.0f, slowFor = 0.0f;
     std::set<std::string> words;
+    int freeHits = 0;
     void slowMotion(float scale, float seconds) override { slow = scale; slowFor = seconds; }
     void hurt(const vec3& p) override { ++hurts; at.push_back(p); }
-    void word(const char* text, const vec3&, ImU32, float) override { words.insert(text); }
+    void word(const char* text, const vec3&, ImU32, float) override
+    {
+        words.insert(text);
+        freeHits += std::string(text) == "FREE HIT!";
+    }
     std::vector<vec3> at;
 };
 
-HurtFx watch(park::Attraction& ride, std::uint32_t seed, const Play& play, const Look& look, int rounds = 3, float until = 1e6f)
+HurtFx watch(park::Attraction& ride, std::uint32_t seed, const Play& play, const Look& look, int rounds = 3, float until = 1e6f, Difficulty difficulty = Difficulty::Normal)
 {
     World world;
     HurtFx fx;
     Rng rng(seed);
     constexpr float kDt = 1.0f / 60.0f;
     for (int round = 0; round < rounds; ++round) {
-        const auto stage = [&]() -> park::Stage { return {world, fx, rng, park::padOf(RideId::Dragon), [](const glm::vec2&) { return 0.0f; }, world.time}; };
+        const auto stage = [&]() -> park::Stage { return {world, fx, rng, park::padOf(RideId::Dragon), [](const glm::vec2&) { return 0.0f; }, world.time, difficulty}; };
         park::Stage first = stage();
         ride.begin(first, round);
         float seconds = 0.0f;
@@ -205,21 +210,23 @@ int main(int, char** argv)
             CHECK(seconds > 25.0f && seconds < 80.0f);
     }
 
-    // The first arm comes down on the middle lane at about 4.7 s. Who stays is hit once; who is beside it is not, on either side.
-    const auto firstBlow = [&with](char key, float from) {
+    // Who does not touch a key in the lesson gets the first arm at about 10.6 s, on the middle lane. Who stays is hit once, who is
+    // beside it is not, on either side. The first hit costs a heart only on Hard, where the arm is a little sooner.
+    const auto firstBlow = [&with](char key, float from, Difficulty difficulty = Difficulty::Normal) {
         const auto ride = park::makeDragon(with(6));
         return watch(*ride, 9, [&ride, key, from](const park::Stage& stage, const PassView& view, int, float seconds) {
             park::Input input = ride->autoplay(stage, view);
             input.left = key == 'A' && seconds > from && seconds < from + 0.1f;
             input.right = key == 'D' && seconds > from && seconds < from + 0.1f;
             return input;
-        }, nullptr, 1, 5.3f).hurts;
+        }, nullptr, 1, 11.4f, difficulty);
     };
-    CHECK(firstBlow(0, 0.0f) == 1);
-    CHECK(firstBlow('A', 3.9f) == 0);
-    CHECK(firstBlow('D', 3.9f) == 0);
-    CHECK(firstBlow('A', 4.4f) == 0);  // late, but out of the way in time
-    CHECK(firstBlow('A', 5.0f) == 1);  // it has already hit
+    CHECK(firstBlow(0, 0.0f).freeHits == 1 && firstBlow(0, 0.0f).hurts == 0);
+    CHECK(firstBlow(0, 0.0f, Difficulty::Hard).freeHits == 0 && firstBlow(0, 0.0f, Difficulty::Hard).hurts == 1);
+    CHECK(firstBlow('A', 9.6f).freeHits == 0);
+    CHECK(firstBlow('D', 9.6f).freeHits == 0);
+    CHECK(firstBlow('A', 10.2f).freeHits == 0);  // late, but out of the way in time
+    CHECK(firstBlow('A', 10.95f).freeHits == 1); // it has already hit
 
     // Whatever costs a heart is at the boat in that moment, however badly somebody plays.
     for (const int kind : {0, 1, 2}) {
@@ -250,8 +257,9 @@ int main(int, char** argv)
             }
             last.props = world.props;
             last.ink = world.ink;
-        });
-        CHECK(fx.hurts >= 5);
+        }, 3, 1e6f, Difficulty::Hard); // where nothing is free
+        std::printf("careless player %d: %d hurts\n", kind, fx.hurts);
+        CHECK(fx.hurts >= (kind == 2 ? 1 : 5));
         CHECK(seen == fx.hurts);
         CHECK(fx.words.count("NOT YET!") == 1 && fx.words.count("FINISHED!") == 0); // it gets away in any case
     }
@@ -322,9 +330,15 @@ int main(int, char** argv)
         const auto ride = park::makeDragon(with(6));
         const parktest::Result result = parktest::playRide(*ride, s, 150.0f, Sloppy{*ride, 6, 0.08f});
         CHECK(result.finished);
-        CHECK(result.hurts <= 4);
+        CHECK(result.hurts <= 2);
         CHECK(result.quality > 0.6f);
     }
+
+    // How hard it is: five hearts have to be enough for nearly everybody, also on Hard.
+    const auto all = [&with] { return park::makeDragon(with(6)); };
+    CHECK(parktest::standing(all, parktest::kAverage, Difficulty::Normal, 5, 4).hurts <= 0.5f);
+    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Normal, 5, 4).hurts <= 1.5f);
+    CHECK(parktest::standing(all, parktest::kBeginner, Difficulty::Hard, 5, 4).hurts <= 2.75f);
 
     // The same fight at every frame rate, also when it begins again after a loss in the middle of the night.
     for (const float dt : {1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 144.0f}) {

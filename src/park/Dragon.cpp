@@ -34,10 +34,11 @@ constexpr float kRingReach = 50.0f;   // a click this near counts
 constexpr float kLightRadius = 118.0f;
 constexpr float kBlow = 0.26f;        // seconds from the end of a warning to the slam
 constexpr float kHiding = -16.0f;     // height of the head: only its eyes and horns are out of the water
-constexpr float kJumpLead = 0.4f;     // the ring closes this share of a jump before the arm arrives, for the top of it
+constexpr float kJumpLead = 0.5f;     // the ring closes this share of a jump before the arm arrives, for the top of it
 constexpr float kSweepReach = 34.0f;
 constexpr float kArmLag = 0.07f;      // the arm swings that far behind its goal
-constexpr int kStamps = 6;
+constexpr int kStamps = 5;
+constexpr int kSwings = 6;            // of the ship, to and fro
 constexpr float kBallWay = 6.4f;      // from the pen to the wing of the swan
 constexpr float kLastHealth = 0.12f;
 constexpr float kArmRadius = 3.1f;
@@ -653,10 +654,12 @@ const models::BossPose kDazed = look(0.5f, 1.25f, -1.1f, -0.25f, 1.0f, 2.6f);
 const models::BossPose kHurtFace = look(0.65f, -0.1f, -0.25f, 0.7f, -0.4f, 1.0f);
 
 enum class Act {
+    Learn,                                                // shows a key in safety and lets the player try it; kind: a Lesson
     Nap, Roar, Slam, Sweep, Stuck, Balls, Rockets, Bite, Dive,   // round 1
     Drink, Search, Loop, Tug, Light,                      // round 2
     Call, Show, Weak, Rear, Stroke, Freeze, Escape         // round 3
 };
+enum Lesson { kRow, kBat, kJump };
 struct Step {
     Act act;
     int kind = 0;
@@ -680,12 +683,12 @@ const char* nameOf(RideId id)
 const char* callOf(RideId id)
 {
     switch (id) {
-    case RideId::Rockets: return "[MOUSE] light all three";
-    case RideId::PirateShip: return "[A] [D] in turns: swing it up";
-    case RideId::FerrisWheel: return "[DRAG] round and round: spin it";
-    case RideId::Coaster: return "hold [SPACE], let go in the green";
-    case RideId::GhostHouse: return "press the keys in this order";
-    case RideId::InkCircle: return "[DRAG] hold on to the drop";
+    case RideId::Rockets: return "[MOUSE] click all three rockets";
+    case RideId::PirateShip: return "[A] [D] in turns, quickly: swing the ship";
+    case RideId::FerrisWheel: return "[DRAG] hold the button and draw circles around the wheel";
+    case RideId::Coaster: return "hold [SPACE] , let go when the bar is green";
+    case RideId::GhostHouse: return "press these keys from left to right";
+    case RideId::InkCircle: return "[DRAG] hold the button on the drop and follow it";
     case RideId::Dragon: break;
     }
     return "";
@@ -705,7 +708,8 @@ ImU32 colorOf(RideId id)
     return hud::kPaper;
 }
 
-constexpr float kWheelTurns = 1.6f; // that the player has to spin
+constexpr float kSteamLow = 0.55f, kSteamHigh = 1.0f, kSteamMost = 1.15f; // of the engine
+constexpr float kWheelTurns = 1.4f; // that the player has to spin
 const vec3 kWheelStand(25.0f, 17.0f, 14.0f);
 
 class Dragon final : public Attraction {
@@ -718,9 +722,9 @@ public:
     ImU32 color() const override { return hud::kRed; }
     std::array<Round, 3> rounds() const override
     {
-        return {{{"WAKE IT UP", "[MOUSE] rings 1-2-3   [A] [D] dodge   [SPACE] bat"},
-                 {"IT DRINKS THE LIGHT", "[MOUSE] find it   [DRAG] tie it   [SPACE] pull"},
-                 {"THE WHOLE PARK", "Do what it says, fast: your rides help to drive it out!"}}};
+        return {{{"WAKE IT UP", "[MOUSE] click the rings in order: 1, 2, 3"},
+                 {"IT DRINKS THE LIGHT", "[MOUSE] find it with your light, then tie it up"},
+                 {"THE WHOLE PARK", "Your rides come to help! The keys are at the bottom."}}};
     }
 
     void begin(Stage& stage, int round) override;
@@ -794,6 +798,10 @@ private:
     void camera(const vec3& eye, const vec3& target, float fov = 0.85f, float follow = 5.0f);
     void struck(Stage& stage, const vec3& p, const vec3& kick, float force);
     void hurt(Stage& stage, const char* word, const vec3& where); // where: what has hit it there
+    int topic() const;       // the rule that this act is about, a bit of m_met; -1 = none
+    int mistake() const { return topic() < 6 || topic() > 14 ? topic() : 6 + (topic() - 6) / 3 * 3; } // the same for m_forgiven: all searches are one rule, all loops, all ropes
+    bool swing(Stage& stage, const Input& input); // of the pen
+    void jump(Stage& stage, const Input& input);
     void slip(Stage& stage, const char* word); // a chance is gone, but no heart
     void boom(Stage& stage, const vec3& p, float size);
     void colors(Stage& stage, const vec3& p, float radius, int count);
@@ -813,6 +821,8 @@ private:
     int ringsLeft() const;
     bool wind(const Input& input, const vec3& center, float leastRadius); // draws; true when a button is held
 
+    bool runLearn(Stage& stage, const Input& input);
+    float practice() const { return 1.5f - std::fmod(m_t, 2.1f); } // seconds until the rings of a lesson meet
     bool runSlam(Stage& stage);
     bool runSweep(Stage& stage, const Input& input);
     float sweepLeft() const; // seconds until the right moment to jump
@@ -852,6 +862,9 @@ private:
     void drawRings(const hud::Canvas& c) const;
     void drawPath(const hud::Canvas& c, ImU32 color, float width) const;
     void drawPrompt(const hud::Canvas& c, const char* line, ImU32 color, float share) const;
+    void drawTitle(const hud::Canvas& c, const char* text, ImU32 color) const; // what happens; the key stands in the prompt
+    void drawLearn(const hud::Canvas& c) const;
+    void drawBeat(const hud::Canvas& c, const ImVec2& p, float base, float left, float pace, bool now) const; // press when both rings meet
     void drawCall(const hud::Canvas& c) const;
     void drawTug(const hud::Canvas& c) const;
     void drawKey(const hud::Canvas& c, const ImVec2& p, float size, char key, ImU32 color) const;
@@ -886,6 +899,12 @@ private:
 
     // What the difficulty decides; in seconds
     float m_jumpTime = 0.7f, m_warn = 1.0f, m_sweep = 0.95f, m_batWindow = 0.25f, m_late = 0.2f, m_perfect = 0.1f, m_beatWindow = 0.19f, m_circleTime = 2.0f, m_steam = 1.25f;
+    float m_patience = 1.0f;             // times all that has a limit
+    unsigned m_met = 0;                  // rules that the player has been through, one bit each
+    unsigned m_forgiven = 0;             // and those whose first mistake has cost nothing
+    float m_grace = 0.0f;                // seconds of an act in which its limit does not run: time to read
+    float m_safe = 0.0f;                 // seconds after a blow in which another one costs nothing
+    float m_notice = 0.0f;               // seconds for which the free mistake is explained
     bool m_beaten = false;               // in the last round of clicks before it dives
     float m_lunge = -1.0f;               // seconds since it has begun
     bool m_struck = false;               // the boat, in this act
@@ -1022,14 +1041,61 @@ void Dragon::struck(Stage& stage, const vec3& p, const vec3& kick, float force)
 void Dragon::hurt(Stage& stage, const char* word, const vec3& where)
 {
     m_struck = true;
-    stage.fx.hurt(where);
+    const unsigned rule = mistake() < 0 ? 0u : 1u << mistake();
+    const bool safe = m_safe > 0.0f, free = !safe && stage.difficulty != Difficulty::Hard && !(m_forgiven & rule);
+    if (free) { // the first mistake with every rule
+        m_forgiven |= rule;
+        m_notice = 3.2f;
+    } else if (!safe) {
+        stage.fx.hurt(where);
+        m_notice = 0.0f;
+    }
+    m_safe = stage.pick(1.8f, 1.4f, 1.1f);
     stage.fx.hitStop(0.07f);
     stage.fx.shake(0.5f);
-    stage.fx.word(word, where + vec3(0.0f, 4.5f, 0.0f), hud::kRed, 0.9f);
+    stage.fx.word(free ? "FREE HIT!" : word, where + vec3(0.0f, 4.5f, 0.0f), free ? hud::kPink : hud::kRed, 0.9f);
     stage.fx.splash(boat(), 3.0f);
     stage.fx.sparks(where, vec3(0.0f, 1.0f, 0.0f), 12);
     stage.fx.shatter(where, 1.6f, 24, kDarkInk, 1.2f);
     m_boatHit = 1.0f;
+}
+
+int Dragon::topic() const
+{
+    const int kind = m_script[std::min(m_at, m_script.size() - 1)].kind;
+    switch (act()) {
+    case Act::Learn: return kind;
+    case Act::Slam: return kRow;
+    case Act::Balls: return kBat;
+    case Act::Sweep: return kJump;
+    case Act::Rockets: return 3;
+    case Act::Bite: return 4;
+    case Act::Stroke: return 5;
+    case Act::Search: return 6 + kind; // each time there is something new about it
+    case Act::Loop: return 9 + kind;
+    case Act::Tug: return 12 + kind;
+    case Act::Call: return 15 + kind;
+    default: return -1;
+    }
+}
+
+bool Dragon::swing(Stage& stage, const Input& input)
+{
+    if (!input.action || m_swingRest > 0.0f)
+        return false;
+    m_swing = 1.0f;
+    m_swingRest = 0.3f;
+    stage.fx.soundAt(Sound::FanShot, boat(), 0.35f);
+    return true;
+}
+
+void Dragon::jump(Stage& stage, const Input& input)
+{
+    if (!input.action || m_jump > 0.0f)
+        return;
+    m_jump = 0.001f;
+    stage.fx.splash(boat(), 1.8f);
+    stage.fx.soundAt(Sound::FanShot, boat(), 0.5f);
 }
 
 glm::mat4 Dragon::swan(float time) const
@@ -1250,6 +1316,7 @@ void Dragon::begin(Stage& stage, int round)
     m_round = round;
     if (round == 0) {
         m_got = m_most = 0.0f;
+        m_forgiven = 0;
         m_shownHealth = 1.0f;
         m_filled = 0.0f;
         m_pos = m_goal = kHome - vec3(0.0f, 11.0f, 0.0f);
@@ -1265,6 +1332,7 @@ void Dragon::begin(Stage& stage, int round)
     m_rate = 1.0f;
     m_rateFor = 0.0f;
     m_flash = m_noose = m_page = 0.0f;
+    m_safe = m_notice = m_grace = 0.0f;
     m_darkGoal = 0.0f;
     m_kick = vec3(0.0f);
     m_turnGoal = vec3(0.0f);
@@ -1295,8 +1363,9 @@ void Dragon::begin(Stage& stage, int round)
 
     m_script.clear();
     if (round == 0) {
-        m_script = {{Act::Nap, 0, 1.0f}, {Act::Roar}, {Act::Slam, 1, 0.7f}, {Act::Slam, 2, 0.7f}, {Act::Slam, 5, 0.7f}, {Act::Stuck, 0, 1.2f},
-                    {Act::Balls, 0, 2.0f}, {Act::Rockets, 3, 1.5f}, {Act::Sweep, 2, 1.2f}, {Act::Balls, 1, 1.0f}, {Act::Slam, 2, 0.7f}, {Act::Rockets, 4, 1.8f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
+        // One new key after the other, each with a lesson first.
+        m_script = {{Act::Nap, 0, 1.0f}, {Act::Roar}, {Act::Learn, kRow}, {Act::Slam, 1, 0.7f}, {Act::Slam, 5, 0.7f}, {Act::Stuck, 0, 1.2f}, {Act::Learn, kBat}, {Act::Balls, 0, 2.0f},
+                    {Act::Rockets, 3, 1.5f}, {Act::Learn, kJump}, {Act::Sweep, 2, 1.2f}, {Act::Slam, 2, 0.7f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
     } else if (round == 1) {
         m_goal = kHome;
         m_script = {{Act::Drink}, {Act::Search, 0, 1.0f}, {Act::Loop, 0, 1.0f}, {Act::Tug, 0, 1.2f}, {Act::Search, 1, 1.0f}, {Act::Loop, 1, 1.0f}, {Act::Tug, 1, 1.2f},
@@ -1315,12 +1384,13 @@ void Dragon::begin(Stage& stage, int round)
             const int kind = static_cast<int>(rides[i]);
             m_script.push_back({Act::Call, kind, 1.0f});
             m_script.push_back({Act::Show, kind});
-            m_script.push_back({Act::Weak, kind, 0.7f});
+            if (rides.size() < 5 || i == 0 || i == 3 || i == 5) // many rides: some of them have to do without, or it gets long
+                m_script.push_back({Act::Weak, kind, 0.7f});
             if (i == 0)
                 m_script.push_back({Act::Slam, 2, 0.6f});
             if (i == 1)
                 m_script.push_back({Act::Sweep, 1, 0.6f});
-            if (i == 2)
+            if (i == 2 && rides.size() < 6) // with all of them there is enough to do
                 m_script.push_back({Act::Balls, 1, 0.8f});
         }
         m_script.insert(m_script.end(), {{Act::Rear}, {Act::Stroke, 0, 2.0f}, {Act::Freeze}, {Act::Escape}});
@@ -1340,6 +1410,8 @@ void Dragon::begin(Stage& stage, int round)
 void Dragon::next(Stage& stage)
 {
     const bool wasShow = act() == Act::Show;
+    if (topic() >= 0)
+        m_met |= 1u << topic();
     ++m_at;
     if (over())
         return;
@@ -1362,16 +1434,19 @@ void Dragon::enter(Stage& stage)
     m_handDown = false;
     m_balls.clear();
     m_sharks.clear();
-    m_warn = m_round == 2 ? stage.pick(1.5f, 0.95f, 0.72f) : stage.pick(1.6f, 1.1f, 0.85f);
-    m_sweep = stage.pick(1.15f, 0.95f, 0.75f);
-    m_jumpTime = stage.pick(0.95f, 0.75f, 0.65f);
-    m_batWindow = stage.pick(0.42f, 0.25f, 0.19f);
-    m_late = stage.pick(0.38f, 0.21f, 0.15f); // before the ball hits
-    m_perfect = stage.pick(0.14f, 0.09f, 0.07f);
-    m_beatWindow = stage.pick(0.34f, 0.21f, 0.15f);
-    m_circleTime = stage.pick(2.6f, 2.0f, 1.7f);
-    m_steam = stage.pick(1.9f, 1.4f, 1.1f);
-    const float patience = stage.pick(1.45f, 1.0f, 0.8f); // of all that has a limit
+    m_warn = stage.pick(2.2f, 1.7f, 1.3f);
+    m_sweep = stage.pick(1.15f, 1.0f, 0.9f);
+    m_jumpTime = stage.pick(1.4f, 1.25f, 1.05f);
+    m_batWindow = stage.pick(0.6f, 0.5f, 0.36f);
+    m_late = stage.pick(0.6f, 0.48f, 0.34f); // before the ball hits
+    m_perfect = stage.pick(0.18f, 0.14f, 0.1f);
+    m_beatWindow = stage.pick(0.45f, 0.38f, 0.3f);
+    m_circleTime = stage.pick(2.6f, 2.2f, 1.9f);
+    m_steam = stage.pick(2.6f, 2.1f, 1.8f);
+    m_patience = stage.pick(2.2f, 1.7f, 1.3f);
+    const float patience = m_patience;
+    const bool met = topic() < 0 || (m_met & (1u << topic()));
+    m_grace = met ? 0.0f : 3.0f;
     Rng& rng = stage.rng;
     m_handSlip = rng.range(-0.12f, 0.12f);
     const int kind = m_script[m_at].kind;
@@ -1380,10 +1455,14 @@ void Dragon::enter(Stage& stage)
         setRings({kLeftFin, kCrown, kNose}, true, true, rng);
         limit(9.0f * patience);
         break;
+    case Act::Learn:
+        m_lanes = kind == kRow ? 1 << (m_lane + 1) : 0;
+        break;
     case Act::Slam: {
         m_lanes = 1 << (m_lane + 1);
-        if (kind == 2) { // one more, so that one is left
-            const int other = m_lane == 0 ? (rng.uniform() < 0.5f ? 0 : 2) : (rng.uniform() < 0.5f ? 1 : 1 - m_lane);
+        if (kind == 2) { // one more, so that one is left, next to the boat
+            m_warn *= 1.2f;
+            const int other = m_lane == 0 ? (rng.uniform() < 0.5f ? 0 : 2) : 1 - m_lane;
             m_lanes |= 1 << other;
         }
         break;
@@ -1392,15 +1471,15 @@ void Dragon::enter(Stage& stage)
         limit(3.4f * patience);
         break;
     case Act::Balls: {
-        const float gap = stage.pick(1.0f, 0.7f, 0.5f);
-        const std::vector<float> starts = kind == 0 ? std::vector<float>{0.55f, 1.85f, 1.85f + gap, 3.8f + gap}
-                                        : m_round == 2 && stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 0.5f + gap, 0.5f + 2.0f * gap}
-                                                                                              : std::vector<float>{0.5f, 0.5f + gap};
+        const float gap = stage.pick(1.7f, 1.4f, 1.0f);
+        const std::vector<float> starts = kind != 0 ? std::vector<float>{0.5f, 0.5f + gap}
+                                        : stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 2.2f, 2.2f + gap, 4.2f + gap}
+                                                                               : std::vector<float>{0.5f, 1.2f + gap, 2.0f + 2.0f * gap};
         for (size_t i = 0; i < starts.size(); ++i) {
             Ball ball;
             ball.age = -starts[i];
             ball.big = kind == 0 && i + 1 == starts.size();
-            ball.flight = (ball.big ? 1.5f : 1.1f) * stage.pick(1.25f, 1.0f, 0.85f);
+            ball.flight = (ball.big ? 1.6f : 1.3f) * stage.pick(1.35f, 1.15f, 1.0f);
             ball.slip = rng.range(-0.11f, 0.11f);
             m_balls.push_back(ball);
         }
@@ -1408,7 +1487,7 @@ void Dragon::enter(Stage& stage)
     }
     case Act::Rockets: {
         std::vector<vec3> places;
-        const int count = kind == 4 ? stage.pick(3, 4, 5) : 3;
+        const int count = kind;
         for (int i = 0; i < count; ++i) {
             m_sharks.push_back({kTwoPi * static_cast<float>(i) / static_cast<float>(count) + 0.5f});
             places.push_back(vec3(0.0f));
@@ -1418,8 +1497,12 @@ void Dragon::enter(Stage& stage)
         break;
     }
     case Act::Bite:
-        setRings({kLeftFin, kRightFin, kThroat, kCrown, kNose + vec3(0.0f, 2.0f, 0.0f)}, true, true, rng);
+    {
+        std::vector<vec3> places{kLeftFin, kRightFin, kThroat, kCrown, kNose + vec3(0.0f, 2.0f, 0.0f)};
+        places.resize(stage.pick<size_t>(3, 4, 5));
+        setRings(places, true, true, rng);
         limit(4.2f * patience);
+    }
         break;
     case Act::Search: {
         m_places = {{-41.0f, 0.0f, -14.0f}, {-14.5f, 0.0f, 0.0f}, {14.5f, 0.0f, -2.0f}, {41.0f, 0.0f, -15.0f}};
@@ -1430,7 +1513,7 @@ void Dragon::enter(Stage& stage)
         m_lastPlace = m_places[0];
         m_place = 0;
         m_decoys.clear();
-        for (int i = 0; i <= kind; ++i)
+        for (int i = 0; i < std::min(kind + 1, stage.pick(1, 2, 3)); ++i)
             m_decoys.push_back({m_places[static_cast<size_t>(i) + 1]});
         m_goal = m_places[0] + vec3(0.0f, kHiding, 0.0f);
         m_pos = m_goal - vec3(0.0f, 28.0f, 0.0f);
@@ -1453,14 +1536,14 @@ void Dragon::enter(Stage& stage)
         m_beats.clear();
         if (m_freed)
             break;
-        const std::vector<float> steps = kind == 0 ? std::vector<float>{0.0f, 0.75f, 0.75f, 0.75f, 0.75f}
-                                         : kind == 1 ? std::vector<float>{0.0f, 0.6f, 0.6f, 0.6f, 0.6f, 0.6f}
-                                                     : std::vector<float>{0.0f, 0.65f, 0.42f, 0.85f, 0.42f, 0.42f, 0.85f};
-        const char* keys = kind == 0 ? "     " : kind == 1 ? "ADADAD" : " AD  AD";
-        float time = 1.35f;
+        const std::vector<float> steps = kind == 0 ? std::vector<float>{0.0f, 1.0f, 1.0f, 1.0f}
+                                         : kind == 1 ? std::vector<float>{0.0f, 0.95f, 0.95f, 0.95f, 0.95f}
+                                                     : std::vector<float>{0.0f, 0.95f, 0.8f, 1.15f, 0.8f, 0.8f};
+        const char* keys = kind == 0 ? "    " : kind == 1 ? "ADADA" : " AD AD";
+        float time = met ? 1.5f : 3.2f; // the first time there is something to read
         for (size_t i = 0; i < steps.size(); ++i) {
-            time += steps[i] * stage.pick(1.35f, 1.0f, 0.88f);
-            m_beats.push_back({time, kind == 2 && i == 6 ? ' ' : keys[i], 0, rng.range(-0.11f, 0.11f)});
+            time += steps[i] * stage.pick(1.2f, 1.0f, 0.88f);
+            m_beats.push_back({time, keys[i], 0, rng.range(-0.11f, 0.11f)});
         }
         break;
     }
@@ -1508,6 +1591,7 @@ bool Dragon::run(Stage& stage, const Input& input)
     if (wide)
         camera({0.5f * m_boatX, 25.0f, m_round == 0 ? 84.0f : 80.0f}, {0.12f * m_boatX, 13.4f, 4.0f}, 0.88f);
     switch (act()) {
+    case Act::Learn: return runLearn(stage, input);
     case Act::Nap: {
         m_goal = kHome - vec3(0.0f, 11.0f, 0.0f);
         m_mood = kAsleep;
@@ -1641,6 +1725,48 @@ bool Dragon::run(Stage& stage, const Input& input)
 
 // ---------------------------------------------------------------- round 1
 
+// Nothing can happen here. It goes on when the player has tried the key, or after a while.
+bool Dragon::runLearn(Stage& stage, const Input& input)
+{
+    Fx& fx = stage.fx;
+    const int kind = m_script[m_at].kind;
+    m_goal = kHome;
+    m_mood = kind == kBat ? kSpit : kThreat;
+    m_turnGoal = {-0.08f, 0.0f, 0.0f};
+    bool tried = false;
+    if (kind == kRow) { // the arm hangs over the boat, but waits
+        Arm& arm = m_arms[m_lanes & 1 ? 1 : m_lanes & 4 ? 0 : static_cast<size_t>(m_arm)];
+        arm.mode = ArmMode::Raise;
+        arm.height = 1.0f;
+        arm.target = {kLane * static_cast<float>(m_lanes == 1 ? -1 : m_lanes == 4 ? 1 : 0), 0.6f, kBoatZ};
+        tried = !(m_lanes & (1 << (m_lane + 1)));
+    } else if (kind == kBat) {
+        if (swing(stage, input)) {
+            tried = std::abs(practice()) < m_batWindow;
+            if (!tried && !m_flag)
+                fx.word("TOO EARLY!", boat(13.0f), hud::kViolet, 0.6f);
+        }
+    } else {
+        Arm& arm = m_arms[0];
+        arm.mode = ArmMode::Sweep;
+        arm.height = 0.3f + 0.1f * std::sin(5.0f * m_w);
+        arm.target = {kSweepReach + 5.0f, 3.0f, kBoatZ};
+        jump(stage, input);
+        tried = m_jump > 0.0f;
+    }
+    if (tried && !m_flag) {
+        m_flag = true;
+        m_mark = m_t;
+        fx.word("GOOD!", boat(13.0f), hud::kGreen, 0.8f);
+        fx.sound(Sound::Pickup, 0.7f);
+    }
+    if (!(m_flag ? m_t > std::max(m_grace, m_mark + 0.7f) && m_jump <= 0.0f : m_t > 2.0f + m_grace))
+        return false;
+    for (Arm& arm : m_arms)
+        arm.mode = ArmMode::Idle;
+    return true;
+}
+
 bool Dragon::runSlam(Stage& stage)
 {
     Fx& fx = stage.fx;
@@ -1738,11 +1864,7 @@ bool Dragon::runSweep(Stage& stage, const Input& input)
             arm.mode = ArmMode::Idle;
         return m_jump <= 0.0f && m_w > m_mark + 0.25f;
     }
-    if (input.action && m_jump <= 0.0f) {
-        m_jump = 0.001f;
-        fx.splash(boat(), 1.8f);
-        fx.soundAt(Sound::FanShot, boat(), 0.5f);
-    }
+    jump(stage, input);
     const float side = m_count % 2 ? -1.0f : 1.0f, t = m_w - m_mark - m_warn;
     m_turnGoal = {0.05f, (t < 0.0f ? 0.35f : -0.35f) * side, 0.12f * side};
     Arm& arm = m_arms[m_count % 2 ? 1 : 0];
@@ -1812,11 +1934,10 @@ bool Dragon::runStuck(Stage& stage, const Input& input)
         if (m_arms[i].mode == ArmMode::Strike || m_arms[i].mode == ArmMode::Stuck)
             which = i;
     Arm& arm = m_arms[which];
-    const std::array<float, 3> kSpots{{0.34f, 0.55f, 0.76f}};
+    const std::array<float, 3> kSpots{{0.3f, 0.52f, 0.76f}};
     if (m_rings.empty()) {
         arm.mode = ArmMode::Stuck;
         setRings({arm.body.point(kSpots[0]), arm.body.point(kSpots[1]), arm.body.point(kSpots[2])}, false, true, stage.rng);
-        fx.word("STUCK!", arm.body.point(0.6f) + vec3(0.0f, 5.0f, 0.0f), hud::kGold, 0.8f);
     }
     for (size_t i = 0; i < 3; ++i)
         m_rings[i].now = arm.body.point(kSpots[i]);
@@ -1824,7 +1945,8 @@ bool Dragon::runStuck(Stage& stage, const Input& input)
     const float side = arm.target.x;
     if (!m_flag) {
         slow(stage, 0.32f);
-        camera({0.6f * side + 6.0f, 21.0f, 72.0f}, {0.6f * side, 9.0f, 14.0f}, 0.8f, 6.0f);
+        // From the other side: from behind the boat the rings would lie one upon the other.
+        camera({which == 0 ? -34.0f : 34.0f, 26.0f, 62.0f}, {0.7f * side + (which == 0 ? 6.0f : -6.0f), 7.0f, 14.0f}, 0.84f, 6.0f);
         clickRings(stage, input);
         if (ringsLeft() == 0) {
             m_flag = true;
@@ -1880,13 +2002,8 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
     m_goal = kHome;
     m_mood = kSpit;
     m_turnGoal = vec3(0.0f);
-    const bool swings = input.action && m_swingRest <= 0.0f;
-    if (swings) {
-        m_swing = 1.0f;
-        m_swingRest = 0.3f;
-        fx.soundAt(Sound::FanShot, boat(), 0.35f);
-    }
-    bool batted = false;
+    const bool swings = swing(stage, input);
+    bool batted = false, early = false;
     const float share = 1.0f / static_cast<float>(m_balls.size());
     bool busy = false;
     for (Ball& ball : m_balls) {
@@ -1912,7 +2029,7 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
                 struck(stage, onHead(kNose), {0.0f, 1.0f, ball.big ? -8.0f : -4.0f}, ball.big ? 0.8f : 0.3f);
                 colors(stage, onHead(kNose), 2.4f, ball.big ? 14 : 5);
                 if (ball.big)
-                    fx.word("SPLAT!", onHead({0.0f, 33.0f, 15.0f}), hud::kGold, 1.2f);
+                    fx.word("SPLAT!", onHead({22.0f, 27.0f, 15.0f}), hud::kGold, 1.2f);
             }
             continue;
         }
@@ -1924,8 +2041,8 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
             grade(how);
             m_script[m_at].worth = worth;
         };
-        const float window = ball.big ? 0.8f * m_batWindow : m_batWindow;
-        if (swings && !batted && ball.bat <= 0.0f && left < window) {
+        early = early || ball.bat <= 0.0f;
+        if (swings && !batted && ball.bat <= 0.0f && left < m_batWindow) {
             batted = true;
             ball.bat = std::abs(left) < m_perfect ? 1.0f : 0.6f;
         }
@@ -1951,8 +2068,11 @@ bool Dragon::runBalls(Stage& stage, const Input& input)
             count(0.0f);
         }
     }
-    if (swings && !batted)
+    if (swings && !batted) {
         fx.miss();
+        if (early)
+            fx.word("TOO EARLY!", boat(13.0f), hud::kViolet, 0.6f);
+    }
     if (busy)
         m_mark = m_t;
     return m_t > m_mark + 0.3f;
@@ -1966,7 +2086,7 @@ vec3 Dragon::sharkPlace(size_t i) const
     const float count = static_cast<float>(m_sharks.size());
     const float a = m_sharks[i].angle + (count > 3.0f ? -1.5f : 1.1f) * m_t * (0.5f + 0.5f * close);
     const float radius = glm::mix(13.5f, 11.0f, close * close);
-    const vec3 hover = vec3(1.45f * radius * std::cos(a) + 0.3f * m_boatX, 22.0f - 2.0f * close + 0.7f * radius * std::sin(a), glm::mix(18.5f, 21.0f, close));
+    const vec3 hover = vec3(1.45f * radius * std::cos(a) + 0.3f * m_boatX, 19.5f - 1.0f * close + 0.65f * radius * std::sin(a), glm::mix(18.5f, 21.0f, close));
     const vec3 sea(1.35f * radius * std::cos(m_sharks[i].angle), -6.0f, 13.0f + 5.0f * std::sin(m_sharks[i].angle)); // each below its own place
     vec3 p = glm::mix(sea, hover, ease(launch)) + vec3(0.0f, 26.0f * launch * (1.0f - launch), 0.0f);
     if (m_sharks[i].dive > 0.0f) { // nobody has hit it: down on the boat
@@ -2077,7 +2197,7 @@ bool Dragon::runBite(Stage& stage, const Input& input)
             m_flag = true;
             m_mark = m_t;
             const bool won = m_beaten = ringsLeft() == 0;
-            grade((1.0f - static_cast<float>(ringsLeft()) / 5.0f) * (won ? 0.35f + 0.65f * quick() : 0.6f));
+            grade((1.0f - static_cast<float>(ringsLeft()) / static_cast<float>(m_rings.size())) * (won ? 0.35f + 0.65f * quick() : 0.6f));
             if (won) {
                 fx.impact(0.14f);
                 struck(stage, onHead(kNose), {0.0f, 5.0f, -8.0f}, 1.0f);
@@ -2301,7 +2421,7 @@ bool Dragon::runTug(Stage& stage, const Input&)
     if (m_key != 0) {
         Beat* nearest = nullptr;
         for (Beat& beat : m_beats)
-            if (beat.result == 0 && std::abs(beat.time - m_t) < 0.3f && (!nearest || std::abs(beat.time - m_t) < std::abs(nearest->time - m_t)))
+            if (beat.result == 0 && std::abs(beat.time - m_t) < m_beatWindow + 0.06f && (!nearest || std::abs(beat.time - m_t) < std::abs(nearest->time - m_t)))
                 nearest = &beat;
         if (nearest) {
             const float away = std::abs(nearest->time - m_t);
@@ -2467,8 +2587,8 @@ bool Dragon::runCall(Stage& stage, const Input& input)
             fx.sound(Sound::FanShot, 0.4f);
             fx.shake(0.08f);
         }
-        m_power += (static_cast<float>(m_count) / 6.0f - m_power) * std::min(8.0f * m_pdt, 1.0f);
-        done = m_count >= 6;
+        m_power += (static_cast<float>(m_count) / static_cast<float>(kSwings) - m_power) * std::min(8.0f * m_pdt, 1.0f);
+        done = m_count >= kSwings;
         break;
     case RideId::GhostHouse:
         if (m_key != 0 && m_key != ' ') {
@@ -2479,7 +2599,6 @@ bool Dragon::runCall(Stage& stage, const Input& input)
             } else {
                 fx.miss();
                 fx.shake(0.15f);
-                m_left -= 0.25f;
             }
         }
         done = m_count >= 4;
@@ -2501,7 +2620,7 @@ bool Dragon::runCall(Stage& stage, const Input& input)
         done = m_power >= 1.0f;
         break;
     case RideId::InkCircle:
-        if (input.held && off(input.aim, circlePlace(m_power)) < 90.0f) {
+        if (input.held && off(input.aim, circlePlace(m_power)) < 110.0f) {
             m_power += m_pdt / m_circleTime;
             if (every(0.03f))
                 fx.shatter(circlePlace(m_power), 0.8f, 2, 1.4f * kInks[4], 0.8f);
@@ -2514,13 +2633,13 @@ bool Dragon::runCall(Stage& stage, const Input& input)
             m_power += m_pdt / m_steam;
             if (every(0.05f))
                 fx.puff(boat(6.0f), vec3(0.0f, 9.0f, 0.0f), 0.8f + m_power);
-            if (m_power > 1.12f) {
+            if (m_power > kSteamMost) {
                 m_power = 0.0f;
                 fx.miss();
                 fx.word("TOO MUCH!", boat(8.0f), hud::kViolet, 0.6f);
             }
         } else if (m_power > 0.0f) {
-            done = m_power > 0.62f && m_power < 0.98f;
+            done = m_power > kSteamLow && m_power < kSteamHigh;
             if (!done)
                 fx.miss();
             m_power = done ? 1.0f : 0.0f;
@@ -2810,7 +2929,7 @@ bool Dragon::runStroke(Stage& stage, const Input& input)
         if (m_tries < 2) {
             m_tries = 2;
             m_event = 0;
-            limit(4.5f * stage.pick(1.45f, 1.0f, 0.8f));
+            limit(4.5f * m_patience);
             return false;
         }
         grade(0.0f);
@@ -2981,7 +3100,9 @@ void Dragon::update(Stage& stage, const Input& input, float dt)
     m_clock += dt;
     m_t += m_pdt;
     m_w += dt;
-    m_left = std::max(m_left - m_pdt, 0.0f);
+    m_left = m_t < m_grace ? m_limit : std::max(m_left - m_pdt, 0.0f);
+    m_safe -= m_pdt;
+    m_notice -= m_pdt;
 
     m_key = 0;
     const auto edge = [&](bool now, bool& was, char key) {
@@ -3017,7 +3138,7 @@ void Dragon::update(Stage& stage, const Input& input, float dt)
 void Dragon::moveBoat(Stage& stage)
 {
     // Between the lanes only where the arms can hit it.
-    const bool steers = act() == Act::Slam || (m_round == 0 && act() != Act::Sweep && act() != Act::Bite && act() != Act::Dive) || act() == Act::Balls;
+    const bool steers = act() == Act::Slam || (act() == Act::Learn && m_script[m_at].kind != kJump) || (m_round == 0 && act() != Act::Learn && act() != Act::Sweep && act() != Act::Bite && act() != Act::Dive) || act() == Act::Balls;
     if (steers && (m_key == 'A' || m_key == 'D')) {
         int to = glm::clamp(m_lane + (m_key == 'D' ? 1 : -1), -1, 1);
         // Where an arm lies in the water there is no way through.
@@ -3030,7 +3151,7 @@ void Dragon::moveBoat(Stage& stage)
         }
         m_lane = to;
     }
-    if (m_round == 1 || (act() == Act::Call && m_t > 1.0f) || act() == Act::Sweep) // back to the middle, out of the way
+    if (m_round == 1 || (act() == Act::Call && m_t > 1.0f) || act() == Act::Sweep || (act() == Act::Learn && m_script[m_at].kind == kJump)) // back to the middle, out of the way
         m_lane = 0;
     m_boatX += (kLane * static_cast<float>(m_lane) - m_boatX) * (1.0f - std::exp(-11.0f * m_pdt));
     if (m_jump > 0.0f) {
@@ -3048,7 +3169,7 @@ void Dragon::moveBoat(Stage& stage)
     m_boatHit = std::max(m_boatHit - 1.3f * m_dt, 0.0f);
     m_swing = std::max(m_swing - 3.6f * m_pdt, 0.0f);
     // The pen stays on the right, beside the neck of the swan: cocked, forward with a blow, or at rest.
-    const vec2 pen = m_swing > 0.15f ? vec2(-0.3f, -0.12f) : act() == Act::Balls ? vec2(-2.1f, -0.35f) : vec2(-1.0f, -0.85f);
+    const vec2 pen = m_swing > 0.15f ? vec2(-0.3f, -0.12f) : act() == Act::Balls || act() == Act::Learn ? vec2(-2.1f, -0.35f) : vec2(-1.0f, -0.85f);
     m_pen += (pen - m_pen) * (1.0f - std::exp(-(m_swing > 0.15f ? 26.0f : 9.0f) * m_pdt));
     m_swingRest -= m_pdt;
 }
@@ -3313,6 +3434,8 @@ void Dragon::addActors(World& world, const Stage& stage) const
         const float fill = std::max(4.7f * share, 0.6f);
         world.props.push_back({ModelId::Marker, m * sized({fill, 0.35f, fill}), vec4(blink * vec3(0.12f, 0.01f, 0.05f), 0.0f), 0.0f, true});
     };
+    if (act() == Act::Learn && m_lanes != 0)
+        spot(kLane * static_cast<float>(m_lanes == 1 ? -1 : m_lanes == 4 ? 1 : 0), 0.35f);
     if (act() == Act::Slam && m_event < 2)
         for (int lane = 0; lane < 3; ++lane)
             if (m_lanes & (1 << lane))
@@ -3507,13 +3630,56 @@ void Dragon::drawPath(const hud::Canvas& c, ImU32 color, float width) const
 
 void Dragon::drawPrompt(const hud::Canvas& c, const char* line, ImU32 color, float share) const
 {
-    const float u = c.u, size = 27.0f * u;
+    const float u = c.u, size = 31.0f * u;
     const float w = c.keyLineWidth(line, size) + 60.0f * u, x = 0.5f * (c.width - w), y = c.height - 62.0f * u;
     c.slab(x - 4.0f * u, y - 4.0f * u, w + 8.0f * u, 54.0f * u, hud::kInk);
     c.slab(x, y, w, 46.0f * u, hud::kDark);
     if (share >= 0.0f)
         c.slab(x, y + 40.0f * u, w * share, 6.0f * u, share < 0.3f ? hud::kRed : color);
     c.keyLine(x + 30.0f * u, y + 22.0f * u, size, hud::kPaper, line, m_t);
+}
+
+void Dragon::drawTitle(const hud::Canvas& c, const char* text, ImU32 color) const
+{
+    c.text(0.5f * c.width, 74.0f * c.u, 50.0f * hud::easeOutBack(std::min(m_t / 0.25f, 1.0f)) * c.u, color, text, hud::Canvas::Align::Center);
+}
+
+void Dragon::drawBeat(const hud::Canvas& c, const ImVec2& p, float base, float left, float pace, bool now) const
+{
+    const float u = c.u, more = pace * std::max(left, 0.0f) * u;
+    c.list->AddCircle(p, base * u, hud::kInk, 44, 11.0f * u);
+    c.list->AddCircle(p, base * u, now ? hud::kGold : hud::kPaper, 44, 6.0f * u);
+    c.list->AddCircle(p, base * u + more, hud::kInk, 48, 11.0f * u);
+    c.list->AddCircle(p, base * u + more, now ? hud::kGold : hud::kViolet, 48, 7.0f * u);
+    drawKey(c, p, (now ? 46.0f : 30.0f) * u, ' ', now ? hud::kGold : hud::kPaper);
+}
+
+void Dragon::drawLearn(const hud::Canvas& c) const
+{
+    const float u = c.u;
+    const int kind = m_script[m_at].kind;
+    drawTitle(c, kind == kRow ? "ARMS HIT THE RED SPOTS!" : kind == kBat ? "IT WILL SPIT INK AT YOU!" : "AN ARM WILL SWEEP THE SEA!", hud::kGold);
+    drawPrompt(c, kind == kRow ? "[A] [D] row out of the red" : kind == kBat ? "[SPACE] hit the ink back when the rings meet" : "[SPACE] jump over the arm", hud::kGold, -1.0f);
+    c.text(0.5f * c.width, 132.0f * u, 28.0f * u, m_flag ? hud::kGreen : hud::kPaper, m_flag ? "That is it!" : "Nothing can hit you yet. Try it!", hud::Canvas::Align::Center);
+    if (m_flag)
+        return;
+    if (kind == kRow) {
+        const ImVec2 p = c.project(boat(3.0f)).position;
+        for (const int side : {-1, 1}) {
+            if (std::abs(m_lane + side) > 1)
+                continue;
+            const float s = static_cast<float>(side), push = 10.0f * std::sin(9.0f * m_t);
+            drawKey(c, ImVec2(p.x + s * 150.0f * u, p.y), 62.0f * u, side < 0 ? 'A' : 'D', hud::kGold);
+            c.arrow(ImVec2(p.x + s * (215.0f + push) * u, p.y), {s, 0.0f}, 26.0f * u, hud::kGold);
+        }
+    } else if (kind == kBat) {
+        if (practice() > -0.4f)
+            drawBeat(c, c.project(batSpot(false)).position, 56.0f, practice(), 110.0f, practice() < m_batWindow);
+    } else {
+        const ImVec2 p = c.project(boat(3.0f)).position;
+        drawKey(c, ImVec2(p.x, p.y - 128.0f * u), 48.0f * u, ' ', hud::kGold);
+        c.arrow(ImVec2(p.x, p.y - (190.0f + 9.0f * std::sin(9.0f * m_t)) * u), {0.0f, -1.0f}, 26.0f * u, hud::kGold);
+    }
 }
 
 void Dragon::drawCall(const hud::Canvas& c) const
@@ -3565,8 +3731,8 @@ void Dragon::drawCall(const hud::Canvas& c) const
     }
     case RideId::Coaster: {
         const float w = 420.0f * u, x = middle.x - 0.5f * w, y = middle.y - 14.0f * u;
-        c.bar(x, y, w, 34.0f * u, std::min(m_power / 1.12f, 1.0f), m_power > 0.62f && m_power < 0.98f ? hud::kGreen : hud::kOrange, 1);
-        const float a = x + w * 0.62f / 1.12f, b = x + w * 0.98f / 1.12f;
+        c.bar(x, y, w, 34.0f * u, std::min(m_power / kSteamMost, 1.0f), m_power > kSteamLow && m_power < kSteamHigh ? hud::kGreen : hud::kOrange, 1);
+        const float a = x + w * kSteamLow / kSteamMost, b = x + w * kSteamHigh / kSteamMost;
         c.list->AddRect(ImVec2(a, y - 9.0f * u), ImVec2(b, y + 43.0f * u), hud::kInk, 6.0f * u, 0, 10.0f * u);
         c.list->AddRect(ImVec2(a, y - 9.0f * u), ImVec2(b, y + 43.0f * u), hud::kGreen, 6.0f * u, 0, 5.0f * u);
         break;
@@ -3580,7 +3746,7 @@ void Dragon::drawTug(const hud::Canvas& c) const
 {
     const float u = c.u;
     const ImVec2 p(0.5f * c.width, c.height - 120.0f * u);
-    const float reach = 290.0f; // units per second
+    const float reach = 250.0f; // units per second
     c.slab(p.x - 60.0f * u, p.y - 36.0f * u, 560.0f * u, 72.0f * u, hud::withAlpha(hud::kInk, 0.75f));
     for (auto beat = m_beats.rbegin(); beat != m_beats.rend(); ++beat) {
         const float x = p.x + reach * (beat->time - m_t) * u;
@@ -3615,16 +3781,27 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
     const bool finished = m_flag && (now == Act::Stuck || now == Act::Rockets || now == Act::Bite || now == Act::Weak || now == Act::Loop);
     if (!finished && !(now == Act::Call && m_flag) && (now != Act::Bite || m_t > 0.55f) && (now != Act::Rockets || m_t > 0.5f))
         drawRings(c);
+    if (m_notice > 0.0f && now != Act::Freeze) { // below the hearts
+        c.text(34.0f * u, 140.0f * u, 27.0f * u, hud::kPink, "NO HEART LOST");
+        c.text(34.0f * u, 170.0f * u, 21.0f * u, hud::kPaper, "the next one counts");
+    }
     switch (now) {
-    case Act::Nap: drawPrompt(c, "[MOUSE] 1 - 2 - 3: tickle it awake", hud::kGold, -1.0f); break;
+    case Act::Learn: drawLearn(c); break;
+    case Act::Nap:
+        drawTitle(c, "IT SLEEPS. WAKE IT UP!", hud::kGold);
+        drawPrompt(c, "[MOUSE] click the rings in order: 1, 2, 3", hud::kGold, -1.0f);
+        break;
     case Act::Slam:
-        if (m_event < 2)
-            drawPrompt(c, "[A] [D] out of the red", hud::kRed, -1.0f);
+        if (m_event < 2) {
+            drawTitle(c, m_script[m_at].kind == 2 ? "TWO ARMS! FIND THE FREE PLACE!" : "AN ARM COMES DOWN!", hud::kRed);
+            drawPrompt(c, "[A] [D] row out of the red", hud::kRed, -1.0f);
+        }
         break;
     case Act::Sweep: {
         if (m_count >= m_script[m_at].kind)
             break;
-        drawPrompt(c, "[SPACE] jump when the ring closes", hud::kTeal, -1.0f);
+        drawTitle(c, "JUMP OVER THE ARM!", hud::kTeal);
+        drawPrompt(c, "[SPACE] jump when the rings meet", hud::kTeal, -1.0f);
         const float side = m_count % 2 ? -1.0f : 1.0f, left = sweepLeft();
         for (int i = 0; i < 5; ++i) { // where it will go
             const float t = std::fmod(0.2f * static_cast<float>(i) + 0.9f * m_t, 1.0f);
@@ -3633,53 +3810,52 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
                 continue;
             c.arrow(c.project(at({x, 0.5f, kBoatZ + 3.0f})).position, {-side, 0.0f}, 17.0f * u, hud::kRed);
         }
-        if (m_event == 0 && m_jump <= 0.0f && left > -0.3f) {
-            const ImVec2 p = c.project(boat(3.0f)).position;
-            const float base = 56.0f * u, more = 130.0f * std::max(left, 0.0f) * u;
-            c.list->AddCircle(p, base, hud::withAlpha(hud::kPaper, 0.8f), 44, 4.0f * u);
-            c.list->AddCircle(p, base + more, hud::kInk, 48, 10.0f * u);
-            c.list->AddCircle(p, base + more, left < 0.24f ? hud::kGold : hud::kTeal, 48, 6.0f * u);
-        }
+        if (m_event == 0 && m_jump <= 0.0f && left > -0.35f)
+            drawBeat(c, c.project(boat(7.0f)).position, 56.0f, left, 90.0f, left < 0.28f);
         break;
     }
     case Act::Stuck:
-        if (!finished)
-            drawPrompt(c, "[MOUSE] 1 - 2 - 3", hud::kGold, share);
+        if (!finished) {
+            drawTitle(c, "THE ARM IS STUCK!", hud::kGold);
+            drawPrompt(c, "[MOUSE] click the rings in order: 1, 2, 3", hud::kGold, share);
+        }
         break;
     case Act::Rockets:
-        if (!finished && m_t > 0.5f)
-            drawPrompt(c, "[MOUSE] in order!", hud::kGold, share);
+        if (!finished) {
+            drawTitle(c, "ROCKETS! SHOOT THEM DOWN!", hud::kRed);
+            drawPrompt(c, "[MOUSE] click them in order: 1, 2, 3", hud::kGold, share);
+        }
         break;
     case Act::Bite:
-        if (!finished && m_t > 0.55f)
-            drawPrompt(c, "[MOUSE] 1 - 2 - 3 - 4 - 5", hud::kRed, share);
+        if (!finished) {
+            drawTitle(c, "IT IS GOING TO BITE!", hud::kRed);
+            drawPrompt(c, "[MOUSE] click the rings in order to stop it", hud::kRed, share);
+        }
         break;
     case Act::Balls: {
-        drawPrompt(c, "[SPACE] when the ring closes", hud::kViolet, -1.0f);
+        drawTitle(c, "HIT THE INK BACK!", hud::kViolet);
+        drawPrompt(c, "[SPACE] swing when the rings meet", hud::kViolet, -1.0f);
         for (const Ball& ball : m_balls) {
             if (ball.gone || ball.back || ball.bat > 0.0f || ball.age < 0.0f)
                 continue;
-            const float left = std::max(ball.flight - ball.age, 0.0f);
-            const hud::ScreenPoint p = c.project(batSpot(ball.big));
-            const bool hit = left < (ball.big ? 0.8f : 1.0f) * m_batWindow;
-            const float base = (ball.big ? 74.0f : 56.0f) * u;
-            c.list->AddCircle(p.position, base, hud::withAlpha(hud::kPaper, 0.8f), 44, 4.0f * u);
-            c.list->AddCircle(p.position, base + 150.0f * left * u, hud::kInk, 48, 10.0f * u);
-            c.list->AddCircle(p.position, base + 150.0f * left * u, hit ? hud::kGold : hud::kViolet, 48, 6.0f * u);
+            const float left = ball.flight - ball.age;
+            drawBeat(c, c.project(batSpot(ball.big)).position, ball.big ? 74.0f : 56.0f, left, 110.0f, left < m_batWindow);
         }
         break;
     }
     case Act::Search:
         if (m_freed)
             break;
-        drawPrompt(c, m_script[m_at].kind == 0 ? "[MOUSE] move the light: find it" : m_script[m_at].kind == 1 ? "[MOUSE] they swim: which one is it?" : "[MOUSE] only the real one blinks!", hud::kGold, share);
+        drawTitle(c, m_script[m_at].kind == 0 ? "WHERE IS THE DRAGON?" : m_script[m_at].kind == 1 ? "NOW THEY SWIM! WHICH ONE IS IT?" : "ONLY THE REAL ONE BLINKS!", hud::kGold);
+        drawPrompt(c, "[MOUSE] hold the light on the eyes. Fakes blow up", hud::kGold, share);
         break;
     case Act::Loop: {
         if (m_flag || m_freed)
             break;
         const bool back = m_wayRound != 0.0f;
         const int kind = m_script[m_at].kind;
-        drawPrompt(c, back ? "[DRAG] and back the other way!" : kind == 2 ? "[DRAG] a knot: once round, then back" : kind == 1 ? "[DRAG] a loop: follow its head!" : "[DRAG] a loop around its head", back ? hud::kPink : hud::kGold, share);
+        drawTitle(c, back ? "NOW THE OTHER WAY ROUND!" : kind == 2 ? "TIE A KNOT!" : kind == 1 ? "IT DODGES! FOLLOW ITS HEAD!" : "TIE IT UP!", back ? hud::kPink : hud::kGold);
+        drawPrompt(c, back ? "[DRAG] keep holding, circle back" : kind == 2 ? "[DRAG] hold the button: one circle, then one back" : "[DRAG] hold the button, draw a circle around its head", back ? hud::kPink : hud::kGold, share);
         const float turn = back && m_wayRound < 0.0f ? -1.0f : 1.0f; // on the picture, 1 = clockwise
         const hud::ScreenPoint center = c.project(onHead({0.0f, 20.0f, 6.0f}));
         for (int i = 0; i < 28; ++i) {
@@ -3693,9 +3869,12 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
     case Act::Tug:
         if (m_freed || m_event >= 3)
             break;
-        if (!m_flag)
+        if (!m_flag) {
             drawTug(c);
-        drawPrompt(c, m_script[m_at].kind == 0 ? "[SPACE] pull on the beat" : m_script[m_at].kind == 1 ? "[A] [D] left, right, on the beat" : "[A] [D] [SPACE] on the beat", hud::kGold, -1.0f);
+            if (m_t > 0.8f) // "TIED UP!" is still there
+                drawTitle(c, "PULL THE ROPE!", hud::kGold);
+        }
+        drawPrompt(c, m_script[m_at].kind == 0 ? "[SPACE] press it when it is in the ring" : m_script[m_at].kind == 1 ? "[A] [D] press each one when it is in the ring" : "[A] [D] [SPACE] press each one in the ring", hud::kGold, -1.0f);
         break;
     case Act::Call:
         if (!m_flag)
@@ -3705,7 +3884,8 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
         if (finished || m_tries < 0)
             break;
         if (stamps()) {
-            drawPrompt(c, "[SPACE] again and again: stamp it down!", hud::kPink, share);
+            drawTitle(c, "KEEP IT DOWN!", hud::kPink);
+            drawPrompt(c, "[SPACE] press it again and again", hud::kPink, share);
             const ImVec2 p(0.5f * c.width, c.height - 120.0f * u);
             const float grow = 1.0f + 0.22f * m_swing;
             drawKey(c, p, 54.0f * grow * u, ' ', m_swing > 0.4f ? hud::kGold : hud::kPaper);
@@ -3715,14 +3895,15 @@ void Dragon::drawHud(const hud::Canvas& c, const Stage&) const
                 c.list->AddCircleFilled(q, 10.0f * u, i < m_count ? hud::kPink : hud::kPaper, 20);
             }
         } else {
-            drawPrompt(c, "[MOUSE] now! hit the rings", hud::kGold, share);
+            drawTitle(c, "IT IS DIZZY! HIT IT!", hud::kGold);
+            drawPrompt(c, m_rings.empty() || m_rings.front().number == 0 ? "[MOUSE] click the rings" : "[MOUSE] click the rings in order: 1, 2, 3", hud::kGold, share);
         }
         break;
     case Act::Stroke: {
         if (m_flag)
             break;
         c.text(0.5f * c.width, 74.0f * u, 54.0f * u, hud::kGold, "DRIVE IT OUT!", hud::Canvas::Align::Center);
-        drawPrompt(c, "[DRAG] from the ring to the arrow", hud::kGold, share);
+        drawPrompt(c, "[DRAG] hold the button, pull from the ring to the arrow", hud::kGold, share);
         const ImVec2 a = c.project(m_from).position, b = c.project(m_to).position;
         for (int i = 1; i < 18; ++i) {
             const float t = static_cast<float>(i) / 18.0f;
@@ -3782,6 +3963,15 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
     const Act now = act();
     const int kind = m_script[m_at].kind;
     switch (now) {
+    case Act::Learn:
+        if (m_flag || m_t < 0.9f || m_handRest > 0.0f)
+            break;
+        if (kind == kRow)
+            (m_lane > 0 ? input.left : input.right) = true;
+        else
+            input.action = kind == kJump || (practice() < 0.05f && practice() > -0.1f);
+        m_handRest = input.action || kind == kRow ? 0.5f : 0.0f;
+        break;
     case Act::Nap: clickRing(0.7f); break;
     case Act::Stuck:
     case Act::Weak:
@@ -3805,12 +3995,15 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
             if (!(m_lanes & (1 << (lane + 1))) && (best == 0 || std::abs(lane - m_lane) < std::abs(best)))
                 best = lane - m_lane;
         (best > 0 ? input.right : input.left) = !(best > 0 ? m_wasRight : m_wasLeft);
+        m_handRest = 0.45f; // presses once and looks what happens
         break;
     }
     case Act::Balls:
         for (const Ball& ball : m_balls)
-            if (!ball.gone && !ball.back && ball.bat <= 0.0f && ball.age > 0.0f && ball.flight - ball.age < 0.04f + ball.slip * (ball.big ? 0.6f : 1.0f) && m_swingRest <= 0.0f)
+            if (!ball.gone && !ball.back && ball.bat <= 0.0f && ball.age > 0.0f && ball.flight - ball.age < 0.04f + ball.slip * (ball.big ? 0.6f : 1.0f) && m_swingRest <= 0.0f && m_handRest <= 0.0f) {
                 input.action = true;
+                m_handRest = 0.4f;
+            }
         break;
     case Act::Search: {
         // From one pair of eyes to the next; what turns out to be a mine is left again.
@@ -3847,8 +4040,9 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
     }
     case Act::Tug:
         for (const Beat& beat : m_beats) {
-            if (beat.result != 0 || m_t < beat.time + beat.slip)
+            if (beat.result != 0 || m_t < beat.time + beat.slip || m_handRest > 0.0f)
                 continue;
+            m_handRest = 0.4f;
             if (beat.key == ' ')
                 input.action = true;
             else
@@ -3885,7 +4079,7 @@ Input Dragon::autoplay(const Stage&, const PassView& view)
             input.pressed = down && !m_handDown;
             break;
         default:
-            input.actionHeld = m_power < 0.8f;
+            input.actionHeld = m_power < 0.72f;
             input.action = input.actionHeld && m_power <= 0.0f && !m_wasAction;
             m_wasAction = input.actionHeld;
             break;

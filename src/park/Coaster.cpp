@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -856,9 +857,9 @@ public:
     ImU32 color() const override { return hud::kBlue; }
     std::array<Round, 3> rounds() const override
     {
-        return {{{"NO BRAKEMAN!", "[W] full steam   [S] brake at red bends   [A] [D] hold on"},
-                 {"LOW BRIDGE!", "[A] [D] lean   [SHIFT] tear paper   [S] brake"},
-                 {"LEAP OF FAITH!", "[W] speed   [SPACE] at the edge   then do the tricks"}}};
+        return {{{"NO BRAKEMAN!", "Outrun the ink: hold [W]   Before red bends: brake [S]"},
+                 {"LOW BRIDGE!", "Lean out of the way with [A] [D]   The signs tell you more"},
+                 {"LEAP OF FAITH!", "Hold [W] for speed   Jump at the edge with [SPACE]"}}};
     }
 
     void begin(Stage& stage, int round) override;
@@ -900,17 +901,35 @@ private:
 
     void slow(Stage& stage, float scale)
     {
+        if (m_slowed && scale > m_slow) // the slowest one counts
+            return;
         stage.fx.slowMotion(scale, 0.08f);
         m_slow = scale;
         m_slowed = true;
     }
-    void hurt(Stage& stage, const glm::vec3& p, const char* word) // p: where the two touch
+    // What there is to learn. The first mistake with each rule is free but on Hard; the last ones are only lessons.
+    enum Rule { kBite, kBend, kShaken, kDodge, kTear, kWait, kSmash, kEdge, kSpeed, kTricks, kSteam, kTurbo, kSwing, kRules };
+    void hurt(Stage& stage, const glm::vec3& p, const char* word, Rule rule) // p: where the two touch
     {
-        stage.fx.hurt(p);
-        stage.fx.word(word, p + glm::vec3(0.0f, 4.0f, 0.0f), hud::kRed, 1.0f);
+        const bool spared = stage.difficulty != Difficulty::Hard && !m_mistaken[rule];
+        m_mistaken[rule] = true;
+        m_spared = spared ? 3.2f : 0.0f;
+        if (!spared)
+            stage.fx.hurt(p);
+        stage.fx.word(word, p + glm::vec3(0.0f, 4.0f, 0.0f), spared ? hud::kOrange : hud::kRed, 1.0f);
         stage.fx.explosion(p, 1.3f);
-        m_safe = 1.2f;
-        m_earned[static_cast<size_t>(m_round)] -= 0.2f * m_possible[static_cast<size_t>(m_round)];
+        m_safe = 2.0f;
+        m_earned[static_cast<size_t>(m_round)] -= (spared ? 0.1f : 0.2f) * m_possible[static_cast<size_t>(m_round)];
+    }
+    // The first time the world almost stands still until the player does what the sign says; not for ever.
+    void teach(Stage& stage, Rule rule, bool now, bool done, float seconds)
+    {
+        if (done || m_waited[rule] > 4.0f)
+            m_known[rule] = true;
+        if (m_known[rule] || !now)
+            return;
+        m_waited[rule] += seconds;
+        slow(stage, 0.06f);
     }
     // The train loses its speed at once; the cruise control alone would take a second.
     void stopAt(Stage& stage, float speed, float recoil = 0.0f) // recoil: thrown back as fast as this
@@ -935,7 +954,7 @@ private:
     }
     float beastSize() const { return 4.3f + 0.6f * beastBite(); }
     float beastBite() const { return glm::clamp(1.0f - (m_way - kTail - m_beast - 6.0f) / 16.0f, 0.0f, 1.0f); }
-    void chomp(Stage& stage, const glm::vec3& p);
+    void chomp(Stage& stage, const glm::vec3& p, Rule rule);
 
     // The moving parts of the obstacles, for the picture and for the rules alike.
     glm::mat4 blockPose(const World& world, const Obstacle& o) const { return facing(world, o.place, o.side < 0); }
@@ -1029,8 +1048,17 @@ private:
     bool m_wasLeft = false, m_wasRight = false, m_wasDown = false; // for the edges of keys that are held
     Input m_in;
 
+    std::array<bool, kRules> m_known{}, m_mistaken{};
+    std::array<float, kRules> m_waited{};
+    float m_spared = 0.0f;    // seconds that the picture says so
+
     // One
     std::vector<Bend> m_bends;
+    bool m_started = false;   // full steam for the first time
+    bool m_tippedOnce = false;
+    float m_patience = 1.8f;  // seconds to save a train that tips
+    float m_shakeFor = 6.0f;
+    float m_loopLeast = 26.0f;
     int m_tipping = -1;
     float m_tip = 0.0f;       // seconds of the player since it tips
     float m_wrong = 0.0f;
@@ -1090,6 +1118,8 @@ private:
     float m_early = 0.0f;
     float m_fired = 0.0f;     // seconds since the ring of fire was left, 0 = not yet
     float m_fallingTo = 0.0f; // the rails that break behind the train
+    Rule m_fault = kEdge;     // why a flight falls short
+    float m_slack = 3.0f;     // so much too fast or too slow is good enough for a jump
     float m_calm = 27.0f, m_chance = 1.9f, m_now = 17.0f, m_after = 4.0f, m_airTime = 1.0f; // what the difficulty changes: see begin
     float m_lastBlow = 5.6f;
     float m_reaction = 0.0f;  // of the good player
@@ -1107,6 +1137,8 @@ void Coaster::begin(Stage& stage, int round)
     if (round == 0) {
         m_earned = {};
         m_possible = {{1.0f, 1.0f, 1.0f}};
+        m_known = m_mistaken = {};
+        m_waited = {};
     }
     m_round = round;
     const size_t r = static_cast<size_t>(round);
@@ -1126,15 +1158,19 @@ void Coaster::begin(Stage& stage, int round)
     train.usePhysics = false;
     train.cruiseSpeed = train.boost = train.lean = 0.0f;
     train.loose.clear();
-    m_calm = stage.pick(24.0f, 27.0f, 33.5f);
-    m_chance = stage.pick(2.4f, 1.8f, 1.2f);
-    m_now = stage.pick(24.0f, 16.0f, 11.0f);
-    m_after = stage.pick(6.5f, 4.0f, 1.0f);
-    m_airTime = stage.pick(1.2f, 1.0f, 0.72f);
-    m_lastBlow = stage.pick(6.6f, 5.8f, 5.4f);
-    m_tear = stage.pick(31.0f, 35.0f, 37.0f);
-    m_leanFor = 0.0f;
-    m_wallFor = stage.pick(5.0f, 3.8f, 2.9f);
+    m_calm = stage.pick(22.0f, 24.5f, 26.5f);
+    m_chance = stage.pick(3.6f, 3.0f, 2.4f);
+    m_now = stage.pick(26.0f, 22.0f, 18.0f);
+    m_after = stage.pick(7.0f, 6.0f, 5.0f);
+    m_airTime = stage.pick(1.35f, 1.2f, 1.0f);
+    m_slack = stage.pick(5.0f, 3.5f, 2.0f);
+    m_lastBlow = stage.pick(10.0f, 9.0f, 8.0f);
+    m_tear = stage.pick(28.0f, 30.0f, 32.0f);
+    m_shakeFor = stage.pick(8.0f, 7.0f, 6.0f);
+    m_loopLeast = stage.pick(22.0f, 25.0f, 27.0f);
+    m_leanFor = m_spared = 0.0f;
+    m_started = m_tippedOnce = false;
+    m_wallFor = stage.pick(8.0f, 6.5f, 5.0f);
 
     m_over = m_slowed = m_wallGone = m_taken = m_failed = m_splashed = false;
     m_cut = true;
@@ -1171,40 +1207,34 @@ void Coaster::begin(Stage& stage, int round)
         const int a = stage.rng.uniform() < 0.5f ? 1 : -1, b = stage.rng.uniform() < 0.5f ? 1 : -1;
         float place = 26.0f;
         const auto add = [&](Kind kind, float after, int side) {
-            const bool again = kind == Kind::Hammer && !m_obstacles.empty() && m_obstacles.back().kind == kind;
             place += after;
             m_obstacles.push_back({kind, place, side});
-            m_obstacles.back().sight = kind == Kind::Whale ? stage.pick(60.0f, 58.0f, 50.0f) : again ? 42.0f : stage.pick(58.0f, 56.0f, 47.0f);
+            m_obstacles.back().sight = stage.pick(62.0f, 62.0f, 60.0f);
         };
         const auto stars = [&](int side) {
             for (int i = 0; i < 4; ++i)
                 add(Kind::Star, i == 0 ? 40.0f : 6.0f, side);
         };
         const bool easy = stage.difficulty == Difficulty::Easy, hard = stage.difficulty == Difficulty::Hard;
-        stars(a);
+        stars(a); // whatever is new gets a long way of its own, so that there is time to read
         stars(-a);
-        add(Kind::Block, 50.0f, a);
-        add(Kind::Glove, 50.0f, -a);
+        add(Kind::Block, 84.0f, a);
+        add(Kind::Glove, 62.0f, -a);
+        add(Kind::Paper, 90.0f, 0);
+        add(Kind::Glove, 64.0f, b);
         if (hard)
-            add(Kind::Block, 46.0f, a);
-        add(Kind::Paper, 58.0f, 0);
-        add(Kind::Glove, 54.0f, b);
-        if (!easy)
-            add(Kind::Glove, 48.0f, -b);
-        add(Kind::Whale, 86.0f, 0);
+            add(Kind::Block, 58.0f, -b);
+        add(Kind::Whale, 104.0f, 0);
         stars(-b);
-        add(Kind::Block, 50.0f, b);
+        add(Kind::Block, 58.0f, b);
+        add(Kind::Hammer, 92.0f, a);
         if (hard)
-            add(Kind::Glove, 46.0f, -b);
-        add(Kind::Hammer, 70.0f, a);
+            add(Kind::Hammer, 74.0f, -a);
         if (!easy)
-            add(Kind::Hammer, 46.0f, -a);
-        add(Kind::Block, 50.0f, -b);
-        if (hard)
-            add(Kind::Glove, 44.0f, b);
-        for (int i = 0; i < (easy ? 2 : 4); ++i)
-            add(Kind::Paper, i == 0 ? 64.0f : 40.0f, 0);
-        add(Kind::Wall, 70.0f, 0);
+            add(Kind::Block, 60.0f, -b);
+        for (int i = 0; i < stage.pick(2, 3, 3); ++i)
+            add(Kind::Paper, i == 0 ? 70.0f : 44.0f, 0);
+        add(Kind::Wall, 80.0f, 0);
         m_possible[1] = 0.0f;
         for (const Obstacle& o : m_obstacles)
             m_possible[1] += o.kind == Kind::Star ? kStarWorth : o.kind == Kind::Wall ? 2.0f : 1.0f;
@@ -1357,6 +1387,7 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
     m_age += seconds;
     m_clock += dt;
     m_safe = std::max(m_safe - seconds, 0.0f);
+    m_spared = std::max(m_spared - seconds, 0.0f);
     m_emit += dt;
     m_emitNow = m_emit > 1.0f / 40.0f;
     if (m_emitNow)
@@ -1402,7 +1433,6 @@ void Coaster::update(Stage& stage, const Input& input, float dt)
 }
 
 constexpr float kGrabAt = 290.0f; // where the ink jumps at the train: the only long straight between the bends
-constexpr float kShakeTime = 4.4f;
 const glm::vec3 kInkChips{0.2f, 0.04f, 0.42f};
 
 // ---- One: speed --------------------------------------------------------------------------------------------------------
@@ -1416,13 +1446,13 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
     if (m_way > m_loopBegin) { // the loop drives itself: nobody can steer upside down
         if (m_loopSpeed == 0.0f) {
             m_loopSpeed = m_v;
-            if (m_v < 29.0f) {
+            if (m_v < m_loopLeast) {
                 m_lunge = true; // too slow: the ink comes in a leap
                 m_loopSpeed = 30.0f;
                 fx.word("TOO SLOW!", trainAt(world) + glm::vec3(0.0f, 14.0f, 0.0f), hud::kViolet, 0.9f);
                 fx.sound(Sound::BossRoar, 0.5f);
             } else {
-                m_earned[0] += 0.75f + 0.75f * glm::clamp((m_v - 29.0f) / 9.0f, 0.0f, 1.0f);
+                m_earned[0] += 0.75f + 0.75f * glm::clamp((m_v - m_loopLeast) / 9.0f, 0.0f, 1.0f);
                 fx.score(200, trainAt(world));
                 fx.sound(Sound::Whistle);
             }
@@ -1454,10 +1484,12 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
             continue;
         bend.most = std::max(bend.most, m_v);
         const glm::vec3 p = trainAt(world);
-        if (m_tipping < 0 && m_shake != Shake::On && !bend.tipped && m_v > bend.limit + 1.2f && m_way < bend.end - 4.0f && m_safe <= 0.0f) {
+        if (m_tipping < 0 && m_shake != Shake::On && !bend.tipped && m_v > bend.limit + stage.pick(3.0f, 2.2f, 1.5f) && m_way < bend.end - 4.0f && m_safe <= 0.0f) {
             bend.tipped = true;
             m_tipping = static_cast<int>(i);
             m_tip = m_wrong = 0.0f;
+            m_patience = m_chance + (m_tippedOnce ? 0.0f : 1.5f); // time to read, the first time
+            m_tippedOnce = true;
             fx.word("SCREEECH!", p - glm::vec3(0.0f, 7.0f, 0.0f), hud::kOrange, 0.85f);
             fx.soundAt(Sound::TrackBreak, p, 0.6f);
             fx.shake(0.35f);
@@ -1475,6 +1507,15 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
         }
     }
 
+    if (input.up)
+        m_started = true;
+    if (m_tipping < 0 && m_shake != Shake::On && m_loopSpeed == 0.0f) { // the last place where the brakes are good for the first bend
+        const Bend& first = m_bends.front();
+        const float way = first.begin - m_way;
+        if (way > 0.0f && way < 60.0f)
+            teach(stage, kBend, m_v > first.limit && way < (m_v * m_v - first.limit * first.limit) / 34.0f + 5.0f, input.down, seconds);
+    }
+
     float wish = 0.0f; // lean, to the right
     if (m_tipping >= 0) {
         Bend& bend = m_bends[static_cast<size_t>(m_tipping)];
@@ -1483,7 +1524,7 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
         if (key == -bend.side)
             m_wrong += seconds;
         slow(stage, 0.17f);
-        const float share = std::min((m_tip + m_wrong) / m_chance, 1.0f);
+        const float share = std::min((m_tip + m_wrong) / m_patience, 1.0f);
         wish = -static_cast<float>(bend.side) * (0.2f + 0.72f * share * share * (1.6f - 0.6f * share)); // slowly first, then for good
         if (m_emitNow) // the outer rail burns
             fx.sparks(on(world, m_way - 4.0f, -2.5f * static_cast<float>(bend.side), 0.3f), world.track.frameAt(m_way).tangent * -1.0f + glm::vec3(0.0f, 0.7f, 0.0f), 4);
@@ -1512,7 +1553,7 @@ void Coaster::updateBends(Stage& stage, const Input& input, float dt, float seco
         if (crash) {
             m_tipping = -1;
             m_crash = 0.55f;
-            hurt(stage, *crash, "CRASH!");
+            hurt(stage, *crash, "CRASH!", kBend);
             fx.hitStop(0.1f);
             fx.shatter(*crash, 2.5f, 40, {0.9f, 0.1f, 0.06f}, 1.4f);
             stopAt(stage, 13.0f);
@@ -1579,10 +1620,10 @@ void Coaster::updateShake(Stage& stage, const Input& input, float seconds)
         fx.sparks(on(world, m_way - 12.0f, 2.5f * static_cast<float>(key), 0.3f), {0.0f, 1.0f, 0.0f}, 10);
         fx.soundAt(Sound::WeakHit, p, 0.4f + 0.08f * static_cast<float>(m_shakes));
     }
-    if (m_shakes >= stage.pick(5, 6, 8)) {
+    if (m_shakes >= stage.pick(4, 5, 6)) {
         m_shake = Shake::Done;
         m_flung = 1.15f;
-        m_earned[0] += glm::clamp(1.5f - m_shakeTime / kShakeTime, 0.4f, 1.0f); // the sooner the better
+        m_earned[0] += glm::clamp(1.5f - m_shakeTime / m_shakeFor, 0.4f, 1.0f); // the sooner the better
         fx.hitStop(0.1f);
         fx.impact(0.1f);
         fx.shake(0.8f);
@@ -1592,21 +1633,21 @@ void Coaster::updateShake(Stage& stage, const Input& input, float seconds)
         fx.score(200, p);
         fx.sound(Sound::MonsterHurt);
         m_v = 26.0f;
-    } else if (m_shakeTime > kShakeTime) {
+    } else if (m_shakeTime > m_shakeFor) {
         m_shake = Shake::Done;
         m_cut = true;
-        chomp(stage, p);
+        chomp(stage, p, kShaken);
     }
 }
 
 // It has bitten off a piece, and chews on it while the train gets away.
-void Coaster::chomp(Stage& stage, const glm::vec3& p)
+void Coaster::chomp(Stage& stage, const glm::vec3& p, Rule rule)
 {
-    hurt(stage, p, "CHOMP!");
+    hurt(stage, p, "CHOMP!", rule);
     stage.fx.shatter(p, 2.2f, 36, {0.75f, 0.1f, 0.08f}, 1.4f);
     stage.fx.sound(Sound::BossRoar, 0.5f);
     m_v = std::max(m_v, 26.0f); // it throws the train ahead
-    m_chew = 1.4f;
+    m_chew = 2.2f;
 }
 
 glm::vec3 Coaster::beastHead(const Stage& stage) const
@@ -1686,7 +1727,7 @@ void Coaster::updateBeast(Stage& stage, float dt)
             fx.shatter(beastHead(stage), 3.0f, 3, kInkChips, 1.3f);
         if (bites()) {
             m_lunge = false;
-            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)));
+            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)), kBite);
             m_loopSpeed = 36.0f;
         }
         return;
@@ -1703,7 +1744,7 @@ void Coaster::updateBeast(Stage& stage, float dt)
         }
         return;
     }
-    if (m_age < 0.8f || m_shake == Shake::On)
+    if (m_shake == Shake::On || (!m_started && m_age < 5.0f)) // it waits until the player has found the key
         return;
     if (m_flung > 0.0f) {
         m_beast -= 42.0f * dt;
@@ -1717,10 +1758,10 @@ void Coaster::updateBeast(Stage& stage, float dt)
         return;
     }
     const float gap = tail - m_beast;
-    m_beast += glm::clamp(stage.pick(14.0f, 16.0f, 18.5f) + 0.4f * (gap - 14.0f), 11.0f, 43.0f) * dt;
+    m_beast += glm::clamp(stage.pick(11.0f, 13.0f, 15.0f) + 0.4f * (gap - 14.0f), 11.0f, 43.0f) * dt;
     if (m_tipping < 0) {
         if (bites() && m_safe <= 0.0f)
-            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)));
+            chomp(stage, nearestOf(trainSolids(world).back(), beastHead(stage)), kBite);
         m_beast = std::min(m_beast, tail - 4.0f); // not into the caboose
     }
     if (m_emitNow && gap < 40.0f)
@@ -1913,7 +1954,7 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
     const float toWall = wall.place - m_way - kNose;
 
     int side = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    m_leanFor = side != 0 ? stage.pick(0.55f, 0.18f, 0.0f) : m_leanFor - seconds; // a finger that slips does no harm at once
+    m_leanFor = side != 0 ? stage.pick(0.7f, 0.65f, 0.6f) : m_leanFor - seconds; // a finger that slips does no harm at once
     if (side != 0)
         m_leanTo = side;
     else if (m_leanFor > 0.0f)
@@ -1945,13 +1986,13 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
         if (o.passed || ahead > 70.0f || o.kind == Kind::Star)
             continue;
         const float hand = static_cast<float>(o.side);
-        const auto fail = [&](const glm::vec3& p, const char* word, float speed, float recoil) {
+        const auto fail = [&](const glm::vec3& p, const char* word, float speed, float recoil, Rule rule) {
             o.hit = true;
             o.hitFor = 0.0f;
             fx.miss();
             if (m_safe > 0.0f)
                 return; // one blow at a time
-            hurt(stage, p, word);
+            hurt(stage, p, word, rule);
             fx.hitStop(0.1f);
             stopAt(stage, speed, recoil);
         };
@@ -1965,8 +2006,10 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
         switch (o.kind) {
         case Kind::Star: break;
         case Kind::Block:
+            if (ahead > 0.0f)
+                teach(stage, kDodge, ahead < 18.0f, ahead < 40.0f && side == -o.side, seconds);
             if (touched) {
-                fail(*touched, "BONK!", 0.0f, 20.0f);
+                fail(*touched, "BONK!", 0.0f, 20.0f, kDodge);
                 m_lean = -0.45f * hand; // thrown aside by its slanting edge
                 smash(stage, o);
                 fx.shatter(*touched, 2.0f, 30, {1.0f, 0.8f, 0.1f}, 1.4f);
@@ -1986,7 +2029,7 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                 const float moving = (o.clock - kWindUp) / kPunch;
                 for (o.reach = glm::clamp(glm::mix(-0.14f, 1.0f, moving), 0.0f, 1.0f), o.hitFor = 0.0f; o.reach > 0.05f && meets(world, cars, o);)
                     o.reach -= 0.02f; // it does not get into the train
-                fail(*touched, "POW!", 13.0f, 0.0f);
+                fail(*touched, "POW!", 13.0f, 0.0f, kDodge);
                 m_lean = -0.62f * hand; // knocked over to the other side
                 fx.sparks(*touched, on(world, o.place, 0.0f, 3.0f) - on(world, o.place, hand, 0.0f), 26);
             } else if (!o.hit && comes(kWindUp + kPunch + 0.05f)) {
@@ -2003,6 +2046,8 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
             if (o.hit) { // it has thrown the train back, and gives way to the next push
                 if (ahead < kTailPast)
                     o.passed = true;
+            } else if (ahead > 3.0f) {
+                teach(stage, kTear, ahead < 26.0f, ahead < 50.0f && dashing, seconds);
             } else if (ahead < 0.2f) {
                 const glm::vec3 p = on(world, o.place, 0.0f, 5.0f);
                 const auto tear = [&](int count) {
@@ -2021,13 +2066,15 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                     for (int i = -2; i <= 2; ++i)
                         fx.streak(p, p + 26.0f * world.track.frameAt(o.place).tangent + glm::vec3(0.0f, 3.0f * static_cast<float>(i), 0.0f) + 3.0f * static_cast<float>(i) * world.track.frameAt(o.place).right, 0.35f);
                 } else {
-                    fail(p, "BOING!", 0.0f, 22.0f);
+                    fail(0.5f * (p + nearestOf(cars.front(), p)), "BOING!", 0.0f, 22.0f, kTear);
                     tear(16);
                 }
             }
             break;
         case Kind::Whale: {
-            m_brisk = glm::clamp(1.35f - 0.4f * (o.clock - kWhaleOut), 0.3f, 1.0f); // who sleeps at the green light gets less
+            if (o.clock > 0.3f && o.clock < kLeapFrom)
+                teach(stage, kWait, ahead < 48.0f, input.down, seconds);
+            m_brisk = glm::clamp(1.5f - 0.22f * (o.clock - kWhaleOut), 0.4f, 1.0f); // who sleeps at the green light gets less
             if (o.clock < 0.0f && ahead < o.sight) {
                 o.clock = 0.0f;
                 fx.word("!", on(world, o.place, 0.0f, 16.0f), hud::kRed, 1.2f);
@@ -2050,7 +2097,7 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
             if (o.clock > kLeapFrom && o.clock < kLeapFrom + 0.9f * kLeapTime && m_emitNow)
                 fx.puff(glm::vec3(whalePose(world, o)[3]) - glm::vec3(0.0f, 4.0f, 0.0f), {0.0f, -3.0f, 0.0f}, 1.0f);
             if (touched) {
-                fail(*touched, "WHALE!", 0.0f, 24.0f);
+                fail(*touched, "WHALE!", 0.0f, 24.0f, kWait);
                 fx.splash(*touched, 2.5f);
             }
             if (ahead < kTailPast) {
@@ -2061,7 +2108,9 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
             break;
         }
         case Kind::Hammer: {
-            m_brisk = glm::clamp(1.35f - 0.4f * (o.clock - kHammerOut), 0.3f, 1.0f);
+            if (o.clock > 0.3f && o.clock < 1.3f)
+                teach(stage, kSwing, ahead < 48.0f, input.down, seconds);
+            m_brisk = glm::clamp(1.5f - 0.22f * (o.clock - kHammerOut), 0.4f, 1.0f);
             if (o.clock < 0.0f && ahead < o.sight)
                 o.clock = 0.0f;
             for (const float when : {0.35f, 1.35f, 2.35f, m_lastBlow}) {
@@ -2078,7 +2127,7 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                 o.reach = hammerLift(o);
                 const glm::vec3 roof(glm::inverse(cars.front().at) * glm::vec4(*touched, 1.0f));
                 const bool ran = roof.z > cars.front().half.z - 0.5f; // into it, or it has fallen on the roof
-                fail(*touched, ran ? "CLANG!" : "BAM!", ran ? 0.0f : 7.0f, ran ? 22.0f : 0.0f);
+                fail(*touched, ran ? "CLANG!" : "BAM!", ran ? 0.0f : 7.0f, ran ? 22.0f : 0.0f, kWait);
                 fx.sparks(*touched, {0.0f, 1.0f, 0.0f}, 30);
             }
             if (ahead < kTailPast) {
@@ -2097,7 +2146,7 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                 const float left = m_wallFor - m_wallTime;
                 const bool open = m_weakHit[0] && m_weakHit[1] && m_weakHit[2];
                 slow(stage, open || left < 0.0f ? 0.75f : glm::clamp((toWall - 9.0f) / (std::max(left, 0.05f) * std::max(m_v, 20.0f)), 0.06f, 0.6f));
-                float nearest = 0.062f; // radians: about 50 units of the canvas
+                float nearest = 0.085f; // radians: about 70 units of the canvas
                 size_t aimed = kWeak.size();
                 for (size_t i = 0; i < kWeak.size() && input.pressed && left > 0.0f; ++i) {
                     const glm::vec3 p(facing(world, o.place) * glm::vec4(kWeak[i], 1.0f));
@@ -2120,9 +2169,9 @@ void Coaster::updateObstacles(Stage& stage, const Input& input, float dt, float 
                 }
                 if (left >= 0.0f)
                     m_wallLeft = left / m_wallFor;
-                if (toWall < 0.3f) { // there it is
+                if (toWall < 0.3f + m_v * dt) { // there it is, before the next step
                     if (!open)
-                        hurt(stage, on(world, m_way + kNose, 0.0f, 5.0f), "OUCH!");
+                        hurt(stage, on(world, m_way + kNose, 0.0f, 5.0f), "OUCH!", kSmash);
                     breakWall(stage, o, open);
                     if (!open)
                         stopAt(stage, 14.0f);
@@ -2303,7 +2352,7 @@ void Coaster::touchDown(Stage& stage, int car, const TrainCarPose& pose)
         const glm::vec3 side(pose.body * glm::vec4(std::copysign(2.5f, -m_askew), 0.3f, 3.0f, 1.0f));
         fx.sparks(side, glm::vec3(pose.body[2]) + glm::vec3(0.0f, 0.6f, 0.0f), 60);
         m_earned[2] += 0.35f;
-        hurt(stage, side, "CRUNCH!");
+        hurt(stage, side, "CRUNCH!", kTricks);
         fx.hitStop(0.1f);
         stopAt(stage, 24.0f);
     } else {
@@ -2327,7 +2376,7 @@ void Coaster::touchDown(Stage& stage, int car, const TrainCarPose& pose)
 void Coaster::crunch(Stage& stage, const glm::vec3& p)
 {
     m_crunch = 0.0f;
-    hurt(stage, p, "CRUNCH!");
+    hurt(stage, p, "CRUNCH!", m_fault);
     stage.fx.hitStop(0.12f);
     stage.fx.shatter(p, 2.5f, 40, kWood, 1.7f);
     stage.fx.sparks(p, {0.0f, 1.0f, 0.0f}, 50);
@@ -2395,9 +2444,18 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
                 setGap(world, m_jump);
             }
         }
-        const bool fits = m_v >= jump.least - 0.5f && m_v <= jump.most + 0.5f;
+        const bool fits = m_v >= jump.least - m_slack && m_v <= jump.most + m_slack;
         if (ahead < m_now + 13.0f && !m_taken)
-            slow(stage, 0.45f);
+            slow(stage, 0.35f);
+        if (!m_flight.on && ahead > 0.0f && !m_taken) { // one lesson before each edge, then the edge itself
+            if (m_jump == 0)
+                teach(stage, kSteam, ahead < 60.0f && m_v < jump.least, ahead < 90.0f && input.up, seconds);
+            else if (m_jump == 1)
+                teach(stage, kSpeed, ahead < 60.0f && m_v > jump.most, ahead < 90.0f && input.down, seconds);
+            else
+                teach(stage, kTurbo, ahead < 85.0f && m_v < jump.least, ahead < 130.0f && dashing, seconds);
+            teach(stage, kEdge, ahead < 7.0f, ahead < m_now && input.action, seconds);
+        }
         if (input.action && !m_taken && ahead < 60.0f && ahead > -m_after) {
             if (ahead > m_now) {
                 m_early = 0.7f;
@@ -2412,7 +2470,8 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             m_phase = Phase::Air;
             m_lean = world.train.lean = 0.0f;
             m_failed = !m_taken || !fits;
-            takeOff(stage, m_taken && m_v > jump.most);
+            m_fault = m_taken ? kSpeed : kEdge;
+            takeOff(stage, m_failed && m_taken && m_v > jump.most);
             m_trick = {};
             m_trickNow = 0;
             m_trickWell = {};
@@ -2429,7 +2488,7 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
             fx.sparks(p, world.track.frameAt(leap.begin).tangent, 40);
             fx.shake(0.4f);
             if (m_failed) {
-                fx.word(!m_taken ? "TOO LATE!" : m_v < jump.least ? "TOO SLOW!" : "TOO FAST!", trainAt(world) + glm::vec3(0.0f, 6.0f, 0.0f), hud::kRed, 1.0f);
+                fx.word(!m_taken ? "TOO LATE!" : m_v < jump.least - m_slack ? "TOO SLOW!" : "TOO FAST!", trainAt(world) + glm::vec3(0.0f, 6.0f, 0.0f), hud::kRed, 1.0f);
                 m_v = std::max(m_v, 27.0f);
             } else {
                 fx.hitStop(0.07f);
@@ -2463,13 +2522,17 @@ void Coaster::updateJumps(Stage& stage, const Input& input, float dt, float seco
         const float pace = glm::mix(1.7f, 0.86f, eased(share / 0.14f)) + 0.7f * eased((share - 0.86f) / 0.1f);
         if (m_trickNow >= jump.tricks && m_askew == 0.0f && share > 0.7f) { // too many went wrong
             const int missed = static_cast<int>(std::count(m_trick.begin(), m_trick.begin() + jump.tricks, -1));
-            if (missed * stage.pick(1, 2, 3) > jump.tricks) {
+            if (missed * stage.pick(2, 3, 2) > jump.tricks * stage.pick(2, 2, 1)) { // never on Easy, more than two in three, more than half
                 m_askew = m_trickNow % 2 ? 0.42f : -0.42f;
                 fx.word("WOBBLY!", trainAt(world) + glm::vec3(0.0f, 9.0f, 0.0f), hud::kOrange, 0.8f);
             }
         }
         slow(stage, std::min(pace * m_flight.whole / (m_v * m_airTime * jump.seconds), 0.9f));
         const int count = jump.tricks;
+        if (m_jump == 0) {
+            const auto [from, to] = trickWindow(0);
+            teach(stage, kTricks, share > glm::mix(from, to, 0.45f), m_trickNow > 0, seconds);
+        }
         if (m_trickNow < count) {
             const size_t k = static_cast<size_t>(m_trickNow);
             const auto [from, to] = trickWindow(m_trickNow);
@@ -2584,14 +2647,14 @@ Shot Coaster::shot(const Stage& stage) const
         }
         if (m_shake == Shake::On || m_flung > 0.0f) { // beside the train, face to face with the ink
             const Frame f = world.track.frameAt(m_way - kTail);
-            const float t = std::min(m_shakeTime / kShakeTime, 1.0f);
+            const float t = std::min(m_shakeTime / m_shakeFor, 1.0f);
             s.eye = f.position + (17.0f - 3.0f * t) * f.tangent - 14.0f * f.right + (13.0f - 2.0f * t) * up;
             s.target = f.position + 1.0f * f.tangent + 9.0f * up;
             s.fov = 1.0f;
             s.roll = 0.1f * m_lean;
             return s;
         }
-        const float near = m_tipping >= 0 ? 0.0f : eased((34.0f - (m_way - kTail - m_beast)) / 16.0f); // over the ink that comes close
+        const float near = m_tipping >= 0 || m_way < kStart + 45.0f ? 0.0f : eased((34.0f - (m_way - kTail - m_beast)) / 16.0f); // over the ink that comes close
         chase(37.0f + 3.0f * near, 12.5f + 12.0f * near, 14.0f - 14.0f * near, 3.0f);
         if (m_tipping >= 0) { // low behind the outer rail
             const float side = static_cast<float>(m_bends[static_cast<size_t>(m_tipping)].side);
@@ -3006,13 +3069,16 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         }
     };
 
+    if (m_spared > 0.0f && m_phase == Phase::Run && m_shake != Shake::On && m_tipping < 0) // the first mistake with a rule
+        banner(c, "NO HEART LOST: THE FIRST ONE IS FREE", hud::kTeal, low, 22.0f, 0.0f);
+
     if (m_round == 0 && (m_shake == Shake::On || m_flung > 0.0f)) {
         if (m_shake != Shake::On)
             return;
-        banner(c, "IT'S GOT US!  SHAKE IT OFF!", hud::kViolet, 150.0f, 40.0f, m_age);
+        banner(c, "SHAKE THE INK OFF!  TAP  [A]  [D]  [A]  [D]", hud::kViolet, 150.0f, 38.0f, m_age);
         const float middle = 0.5f * c.width, y = (low - 44.0f) * u, wide = 250.0f * u;
-        c.bar(middle - 0.5f * wide, y - 17.0f * u, wide, 34.0f * u, static_cast<float>(m_shakes) / static_cast<float>(stage.pick(5, 6, 8)), hud::kGold, stage.pick(5, 6, 8));
-        c.timeRing(ImVec2(middle, y - 62.0f * u), 24.0f * u, std::max(1.0f - m_shakeTime / kShakeTime, 0.0f), m_shakeTime > 0.65f * kShakeTime ? hud::kRed : hud::kGold);
+        c.bar(middle - 0.5f * wide, y - 17.0f * u, wide, 34.0f * u, static_cast<float>(m_shakes) / static_cast<float>(stage.pick(4, 5, 6)), hud::kGold, stage.pick(4, 5, 6));
+        c.timeRing(ImVec2(middle, y - 62.0f * u), 24.0f * u, std::max(1.0f - m_shakeTime / m_shakeFor, 0.0f), m_shakeTime > 0.65f * m_shakeFor ? hud::kRed : hud::kGold);
         for (const int side : {-1, 1}) { // one after the other
             const bool now = m_shakeSide == 0 ? (side < 0) == (std::fmod(m_age, 0.5f) < 0.25f) : side != m_shakeSide;
             const ImVec2 p(middle + static_cast<float>(side) * 205.0f * u, y);
@@ -3027,30 +3093,34 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
     if (m_round == 0) {
         const Bend* next = nullptr;
         for (const Bend& b : m_bends) {
-            if (!b.done && b.begin - m_way < 62.0f) {
+            if (!b.done && b.begin - m_way < (&b == &m_bends.front() ? 125.0f : 75.0f)) {
                 next = &b;
                 break;
             }
         }
         const bool loop = m_way > m_bends.back().end && m_loopSpeed == 0.0f;
         if (m_loopSpeed == 0.0f)
-            dial(c, next ? 0.72f * next->limit : loop ? 29.0f : 24.0f, next ? next->limit : 54.0f, next ? "RED BEND" : loop ? "FOR THE LOOP" : nullptr);
+            dial(c, next ? 0.72f * next->limit : loop ? m_loopLeast : 24.0f, next ? next->limit : 54.0f, next ? "RED BEND" : loop ? "FOR THE LOOP" : nullptr);
         if (m_tipping >= 0) {
             const int side = m_bends[static_cast<size_t>(m_tipping)].side;
-            banner(c, side > 0 ? "HOLD ON!  LEAN  [D]" : "HOLD ON!  LEAN  [A]", hud::kRed, 178.0f, 44.0f, m_age);
+            banner(c, side > 0 ? "WE TIP OVER!  HOLD  [D]" : "WE TIP OVER!  HOLD  [A]", hud::kRed, 178.0f, 44.0f, m_age);
             arrows(side, 258.0f, hud::kGold, 34.0f);
-            c.timeRing(ImVec2(0.5f * c.width, 330.0f * u), 26.0f * u, 1.0f - (m_tip + m_wrong) / m_chance, hud::kGold);
-        } else if (m_loopSpeed == 0.0f && m_way - kTail - m_beast < 20.0f && !(next && m_v > 0.95f * next->limit)) {
-            banner(c, "IT BITES!  FASTER  [W]", hud::kViolet, 150.0f, 38.0f, m_age);
+            c.timeRing(ImVec2(0.5f * c.width, 330.0f * u), 26.0f * u, 1.0f - (m_tip + m_wrong) / m_patience, hud::kGold);
+        } else if (m_started && m_loopSpeed == 0.0f && m_way - kTail - m_beast < 20.0f && !(next && m_v > 0.95f * next->limit)) {
+            banner(c, "THE INK IS CLOSE!  FASTER  [W]", hud::kViolet, 150.0f, 38.0f, m_age);
         } else if (next) {
             const bool fast = m_v > next->limit;
             arrows(next->side, 128.0f, hud::kRed, 30.0f);
             if (fast)
-                banner(c, "BRAKE!  [S]", hud::kRed, 196.0f, 36.0f, m_age);
+                banner(c, "RED BEND!  BRAKE  [S]", hud::kRed, 196.0f, 38.0f, m_age);
+            else if (m_v < 0.72f * next->limit)
+                banner(c, m_started ? "FASTER!  HOLD  [W]" : "HOLD  [W]  TO DRIVE", hud::kBlue, 196.0f, 34.0f, m_age);
+            else if (next == &m_bends.front())
+                banner(c, "GOOD!  KEEP THE NEEDLE GREEN", hud::kGreen, 196.0f, 32.0f, m_age);
         } else if (loop) {
-            banner(c, "LOOP AHEAD!  FULL STEAM  [W]", hud::kBlue, 150.0f, 34.0f, m_age);
+            banner(c, "LOOP AHEAD!  HOLD  [W]", hud::kBlue, 150.0f, 34.0f, m_age);
         } else if (m_loopSpeed == 0.0f && m_v < 24.0f) {
-            banner(c, "FASTER!  [W]", hud::kBlue, 150.0f, 34.0f, m_age);
+            banner(c, m_started ? "FASTER!  HOLD  [W]" : "HOLD  [W]  TO DRIVE", hud::kBlue, 150.0f, 34.0f, m_age);
         }
         if (m_loopSpeed == 0.0f) { // how far behind the ink is
             const float gap = std::max(m_way - kTail - m_beast - 5.0f, 0.0f);
@@ -3067,7 +3137,9 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         drawStars(c, stage.world);
         const Obstacle* next = nullptr;
         for (const Obstacle& o : m_obstacles) {
-            const float sight = o.kind == Kind::Block || o.kind == Kind::Glove ? 46.0f : 62.0f;
+            // The first of each kind is announced early
+            const Rule rule = o.kind == Kind::Paper ? kTear : o.kind == Kind::Whale ? kWait : o.kind == Kind::Hammer ? kSwing : kDodge;
+            const float sight = m_known[rule] ? 58.0f : 76.0f;
             if (!o.passed && !o.hit && !(o.place < m_way && (o.kind == Kind::Hammer || o.kind == Kind::Whale)) && o.place - m_way - kNose < sight && o.kind != Kind::Star) {
                 next = &o;
                 break;
@@ -3075,34 +3147,34 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         }
         const bool stars = std::any_of(m_obstacles.begin(), m_obstacles.end(), [this](const Obstacle& o) { return o.kind == Kind::Star && !o.passed && o.place - m_way > 0.0f && o.place - m_way < 62.0f; });
         if (stars && !next)
-            banner(c, "LEAN FOR THE STARS  [A]  [D]", hud::kBlue, 150.0f, 30.0f, m_age);
+            banner(c, "LEAN TO THE STARS  [A]  [D]", hud::kBlue, 150.0f, 30.0f, m_age);
         if (!next)
             return;
         switch (next->kind) {
         case Kind::Block:
         case Kind::Glove:
-            banner(c, next->side > 0 ? "LEAN LEFT  [A]" : "LEAN RIGHT  [D]", next->kind == Kind::Block ? hud::kOrange : hud::kRed, 150.0f, 38.0f, m_age);
+            banner(c, next->kind == Kind::Block ? (next->side > 0 ? "LOW BEAM!  LEAN LEFT  [A]" : "LOW BEAM!  LEAN RIGHT  [D]") : (next->side > 0 ? "PUNCH!  LEAN LEFT  [A]" : "PUNCH!  LEAN RIGHT  [D]"), next->kind == Kind::Block ? hud::kOrange : hud::kRed, 150.0f, 38.0f, m_age);
             arrows(-next->side, 226.0f, hud::kGold, 30.0f);
             break;
         case Kind::Paper:
-            banner(c, "HOLD  [SHIFT]  TEAR IT!", hud::kPink, 150.0f, 38.0f, m_age);
+            banner(c, "PAPER WALL!  HOLD  [SHIFT]  TO TEAR IT", hud::kPink, 150.0f, 38.0f, m_age);
             break;
         case Kind::Whale:
             if (next->clock < kWhaleOut - 0.25f)
-                banner(c, "WHALE!  BRAKE  [S]", hud::kRed, 150.0f, 40.0f, m_age);
+                banner(c, "WHALE!  HOLD  [S]  AND WAIT", hud::kRed, 150.0f, 40.0f, m_age);
             else
-                banner(c, "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
+                banner(c, m_in.down ? "GO!  LET GO OF  [S]" : "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
             break;
         case Kind::Hammer:
             if (next->clock < kHammerOut - 0.1f || next->clock > m_lastBlow - 0.7f)
-                banner(c, "HAMMER!  BRAKE  [S]", hud::kRed, 150.0f, 40.0f, m_age);
+                banner(c, "HAMMER!  HOLD  [S]  AND WAIT", hud::kRed, 150.0f, 40.0f, m_age);
             else
-                banner(c, "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
+                banner(c, m_in.down ? "GO!  LET GO OF  [S]" : "GO!", hud::kGreen, 150.0f, 40.0f, m_age);
             break;
         case Kind::Wall: {
             if (next->place - m_way - kNose > kWallNear)
                 break;
-            banner(c, "[MOUSE]  HIT THE WEAK POINTS!", hud::kRed, 150.0f, 40.0f, m_age);
+            banner(c, "CLICK ALL THREE TARGETS  [MOUSE]", hud::kRed, 150.0f, 40.0f, m_age);
             const glm::mat4 at = facing(stage.world, next->place);
             const float left = 1.0f - m_wallTime / m_wallFor;
             for (size_t i = 0; i < kWeak.size(); ++i) {
@@ -3139,23 +3211,23 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         if (m_flight.on) {
             // the landing has the picture for itself
         } else if (m_taken) {
-            banner(c, "HOLD ON!", hud::kGreen, 150.0f, 40.0f, m_age);
+            banner(c, "HERE WE GO!", hud::kGreen, 150.0f, 40.0f, m_age);
         } else if (m_early > 0.0f) {
-            banner(c, "TOO EARLY!", hud::kOrange, 150.0f, 40.0f, m_age);
+            banner(c, "TOO EARLY!  PRESS  [SPACE]  AT THE EDGE", hud::kOrange, 150.0f, 40.0f, m_age);
         } else if (ahead < m_now + 13.0f) {
             const bool now = ahead < m_now;
-            banner(c, now ? "NOW!  [SPACE]" : "READY...  [SPACE]", now ? hud::kGreen : hud::kOrange, 150.0f, now ? 48.0f : 38.0f, m_age);
+            banner(c, now ? "JUMP NOW!  [SPACE]" : "WAIT FOR THE EDGE...", now ? hud::kGreen : hud::kOrange, 150.0f, now ? 48.0f : 38.0f, m_age);
             const hud::ScreenPoint p = c.project(on(stage.world, leap.begin, 0.0f, 1.0f));
             if (p.visible) // closes on the edge
                 c.timeRing(p.position, (28.0f + 3.4f * std::max(ahead, 0.0f)) * u, 1.0f, now ? hud::kGreen : hud::kGold);
         } else if (starsNear) {
             banner(c, m_jump == 2 ? "CHARGE THE TURBO  [A]  [D]" : "GRAB THE STARS  [A]  [D]", hud::kBlue, 150.0f, 32.0f, m_age);
         } else if (m_v > jump.most) {
-            banner(c, "TOO FAST!  BRAKE  [S]", hud::kRed, 150.0f, 34.0f, m_age);
+            banner(c, "TOO FAST!  BRAKE  [S]", hud::kRed, 150.0f, 38.0f, m_age);
         } else if (m_v < jump.least) {
-            banner(c, m_jump == 2 ? "TURBO!  HOLD  [SHIFT]" : "MORE SPEED!  [W]", m_jump == 2 ? hud::kPink : hud::kBlue, 150.0f, 34.0f, m_age);
+            banner(c, m_jump == 2 ? "THE BIG JUMP!  HOLD  [SHIFT]  FOR TURBO" : "MORE SPEED!  HOLD  [W]", m_jump == 2 ? hud::kPink : hud::kBlue, 150.0f, 34.0f, m_age);
         } else if (ahead < 130.0f) {
-            banner(c, m_jump == 0 ? "GOOD!  KEEP GOING  [W]" : m_jump == 1 ? "KEEP IT GREEN  [W]  [S]" : "TURBO!  KEEP IT ON  [SHIFT]", hud::kGreen, 150.0f, 28.0f, m_age);
+            banner(c, m_jump == 0 ? "GOOD!  KEEP HOLDING  [W]" : m_jump == 1 ? "KEEP THE NEEDLE GREEN  [W]  [S]" : "TURBO!  KEEP HOLDING  [SHIFT]", hud::kGreen, 150.0f, 34.0f, m_age);
         }
         if (ahead < 170.0f && ahead > 0.0f) {
             char buffer[24];
@@ -3168,6 +3240,11 @@ void Coaster::drawHud(const hud::Canvas& c, const Stage& stage) const
         return;
     // The tricks: the one to press is large and has a clock
     const float share = airShare();
+    if (m_trickNow < jump.tricks) {
+        const std::array<char, 3> name{{'[', m_keys[static_cast<size_t>(m_trickNow)], ']'}};
+        const std::string line = (m_jump == 0 && m_trickNow == 0 ? "SHOW THEM A TRICK!  PRESS  " : "TRICK!  PRESS  ") + std::string(name.data(), name.size());
+        banner(c, line.c_str(), hud::kPink, 150.0f, 36.0f, m_age);
+    }
     const float gap = 132.0f, first = 0.5f * c.width - 0.5f * gap * static_cast<float>(jump.tricks - 1) * u;
     for (int k = 0; k < jump.tricks; ++k) {
         const size_t i = static_cast<size_t>(k);
@@ -3237,17 +3314,16 @@ Input Coaster::autoplay(const Stage& stage, const PassView& view)
             if (o.passed || (o.hit && o.kind != Kind::Block && o.kind != Kind::Glove) || (ahead < -3.0f && (o.kind == Kind::Hammer || o.kind == Kind::Whale)))
                 continue;
             if (o.kind == Kind::Block || o.kind == Kind::Glove) {
-                if (ahead < 17.0f) { // until the caboose is past it as well
+                if (ahead < 20.0f) { // until the caboose is past it as well
                     in.right = o.side < 0;
                     in.left = o.side > 0;
                 }
             } else if (o.kind == Kind::Paper)
                 in.dash = ahead < 44.0f;
             else if (o.kind == Kind::Whale || o.kind == Kind::Hammer) {
-                // Waits so far away that it gets there at full speed as soon as the way is free
-                const float left = std::max((o.kind == Kind::Whale ? kWhaleOut : kHammerOut) - o.clock, 0.0f);
-                const float reach = std::min(m_v * left + 9.5f * left * left, m_calm * left);
-                in.down = !o.hit && o.clock > 0.35f && left > 0.0f && ahead < 5.0f + reach;
+                // Brakes as long as the sign says so, creeps up if there is much room
+                const float out = o.kind == Kind::Whale ? kWhaleOut - 0.25f : kHammerOut - 0.1f;
+                in.down = !o.hit && o.clock > 0.45f && o.clock < out && ahead < 45.0f;
                 if (o.kind == Kind::Hammer && !o.hit && o.clock > m_lastBlow - 0.9f && o.clock < m_lastBlow + 0.5f)
                     in.down = ahead > 2.0f && ahead < 14.0f; // slept too long: lets the last blow pass as well
             }

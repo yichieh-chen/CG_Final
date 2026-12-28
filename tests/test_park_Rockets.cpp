@@ -186,7 +186,7 @@ int main(int, char** argv)
         CHECK(result.finished);
         CHECK(result.hurts >= 3 && result.quality < 0.35f);
         for (const float seconds : result.seconds)
-            CHECK(seconds < 75.0f);
+            CHECK(seconds < 95.0f); // every new rule waits until it can be read
     }
     // Somebody who only hammers the button with a resting hand: every round still ends.
     int step = 0;
@@ -201,12 +201,12 @@ int main(int, char** argv)
     CHECK(hammer.finished);
     CHECK(hammer.quality < 0.6f);
     for (const float seconds : hammer.seconds)
-        CHECK(seconds < 75.0f);
+        CHECK(seconds < 95.0f);
 
     // Whatever hurts is there: the nose at the eye, or the friend that was hit. The others go past and cost nothing.
     {
         const Seen lost = watch(5, idle, 0, 0, 0);
-        CHECK(lost.hurts == 5); // one for each salvo, though several rockets come
+        CHECK(lost.hurts == 2); // at most one for each salvo, though several rockets come; the first with each of three rules is free
         CHECK(lost.passed > 10);
         CHECK(lost.hurtGap < 3.0f);
         CHECK(lost.eyeGap > 1.5f);
@@ -215,7 +215,7 @@ int main(int, char** argv)
         CHECK(later.hurtGap < 4.0f);
         CHECK(later.eyeGap > 1.5f);
     }
-    // The penguin: a shot over its head costs nothing, one at its belly does.
+    // The penguin: a shot over its head costs nothing, one at its belly does, after a warning.
     const auto shootAt = [](float above) {
         return [above, step = 0](const park::Stage& stage, const PassView& view) mutable {
             park::Input input;

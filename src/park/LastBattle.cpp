@@ -31,8 +31,9 @@ struct Tuning {
     float armour; // times what a train can take in a round of the arcade
     float charge; // seconds in which the meter fills by itself
     int bomb;     // bullets for one of them
+    float mend;   // how fast the world runs while the rails are broken
 };
-constexpr std::array<Tuning, 3> kTuning{{{40.0f, 200.0f, 1.0f, 26.0f, 2}, {62.0f, 165.0f, 0.42f, 32.0f, 5}, {72.0f, 165.0f, 0.4f, 34.0f, 6}}};
+constexpr std::array<Tuning, 3> kTuning{{{30.0f, 260.0f, 1.6f, 20.0f, 1, 0.6f}, {42.0f, 240.0f, 0.9f, 22.0f, 2, 0.7f}, {48.0f, 230.0f, 0.85f, 26.0f, 3, 0.75f}}};
 
 const Tuning& tuningOf(Difficulty difficulty) { return kTuning[static_cast<size_t>(difficulty)]; }
 
@@ -162,21 +163,30 @@ void LastBattle::updateBoss(GameContext& context, Fx& fx, const GameInput& input
     const BossFight::StepResult result = m_boss.update(context, m_rules.terrain(), input, dt);
     const glm::vec3 engine = m_rules.cars().front().center;
     if (result.trainFell) {
-        ++m_falls;
+        const float before = m_rules.health();
         m_rules.trainFell(engine);
+        const bool free = ++m_falls == 1 && m_setup.difficulty != Difficulty::Hard;
+        if (free) // the first time costs nothing
+            m_rules.mend(before - m_rules.health());
         m_rules.updateCars(context.world);
         m_camera.reset(Turret::pivot(m_rules.gunCar()), m_rules.gunCar());
         fx.flash({0.85f, 0.04f, 0.1f}, 0.5f); // while the train is put back on the rails
         fx.shake(0.8f);
-        m_callout = {"OFF THE RAILS!", "Drag the glowing point back in time.", false, 0.0f};
+        m_callout = {"OFF THE RAILS!", free ? "This one was free. Next time drag the glowing point back." : "Drag the glowing point back in time.", false, 0.0f};
     }
+    if (m_boss.trackBroken() && !m_rules.ending())
+        fx.slowMotion(tuningOf(m_setup.difficulty).mend, 0.1f); // more time for the hand
     if (result.trackRepaired) {
         m_rules.trackRepaired(engine);
         m_rescue.charge(0.08f);
     }
     for (const glm::vec3& p : result.bombHits) {
-        ++m_bombHits;
+        const float before = m_rules.health();
         m_rules.bombHit(p);
+        if (++m_bombHits == 1 && m_setup.difficulty != Difficulty::Hard) {
+            m_rules.mend(before - m_rules.health());
+            m_callout = {"INK BOMB!", "This one was free. Next time press SHIFT and dash away.", false, 0.0f};
+        }
         fx.shake(0.45f);
     }
     if (result.newPhase) {
@@ -414,6 +424,23 @@ void LastBattle::drawHelp(const hud::Canvas& c) const
         char buffer[32];
         std::snprintf(buffer, sizeof(buffer), "GUARDS  %d", m_rescue.shields());
         c.text(324.0f * u, bottom - 92.0f * u, 22.0f * u, hud::kPink, buffer, Canvas::Align::Right);
+    }
+
+    // What to do now, and with which key. At the bottom, where it hides neither the dragon nor a callout.
+    const bool mending = m_boss.trackBroken();
+    const char* line = !m_boss.active() ? nullptr
+                     : mending ? "[DRAG] pull the glowing point to the rails"
+                     : m_rules.heart() ? "[MOUSE] shoot the red heart, or dash: [SHIFT]"
+                     : !m_rules.threats().empty() ? "[SHIFT] dash away from the ink bombs"
+                     : m_boss.hint() ? "[MOUSE] its mouth is open: shoot into it!"
+                     : ready ? "[SPACE] call your ride to help!"
+                     : m_time < 12.0f ? "[MOUSE] hold the button and shoot the dragon"
+                                      : nullptr;
+    if (line) {
+        const float size = 25.0f * u, wide = c.keyLineWidth(line, size) + 52.0f * u, x = 0.5f * (c.width - wide), y = c.height - 62.0f * u;
+        c.slab(x - 4.0f * u, y - 4.0f * u, wide + 8.0f * u, 48.0f * u, hud::kInk);
+        c.slab(x, y, wide, 40.0f * u, hud::kDark);
+        c.keyLine(x + 26.0f * u, y + 20.0f * u, size, hud::kPaper, line, m_time);
     }
 
     const float left = m_rules.bossTime() - m_rules.actTime();

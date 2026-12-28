@@ -31,12 +31,13 @@ constexpr vec3 kDrum{0.0f, 11.5f, -13.0f};
 constexpr vec3 kMascot{0.0f, 27.0f, -15.5f};
 constexpr float kMascotScale = 1.7f;
 constexpr float kGiantScale = 2.4f;
-constexpr float kReach = 50.0f;     // of the pointer around a weak point, in canvas units
+constexpr float kReach = 60.0f;     // of the pointer around a weak point, in canvas units
 constexpr float kFlight = 1.35f;    // from the drum to the place where time slows down
 constexpr float kContact = 4.0f;    // a nose that comes this near to the eye has hit the player
 constexpr float kRingRadius = 44.0f;
 constexpr float kRingEarly = 0.5f;  // share of the way; clicks before this cannot be meant for the ring and cost nothing
 constexpr float kHopFlight = 0.12f; // of the spark from one rocket to the next
+constexpr float kAside = 11.0f;     // this far from the eye a rocket shoots past
 constexpr int kPaints = 6;
 constexpr float kBloomLife = 1.25f;
 constexpr float kPieceLife = 4.0f;
@@ -738,10 +739,34 @@ struct Tuning {
     float dud, plates, points;
     float push, drain; // of the hammering
     int last;      // rings at the end
+    float read;    // seconds in which nothing happens but a new rule is explained
 };
-constexpr Tuning kEasy{1.15f, 1.3f, 2.4f, 1.6f, 0.3f, 0.12f, 3, 5.4f, 5.6f, 12.0f, 8.5f, 0.095f, 0.12f, 4};
-constexpr Tuning kNormal{0.56f, 0.62f, 1.3f, 1.1f, 0.155f, 0.065f, 2, 2.4f, 2.5f, 3.3f, 2.7f, 0.07f, 0.24f, 2};
-constexpr Tuning kHard{0.49f, 0.505f, 1.0f, 1.0f, 0.152f, 0.055f, 2, 2.3f, 2.1f, 2.7f, 2.65f, 0.063f, 0.32f, 2};
+constexpr Tuning kEasy{1.6f, 2.0f, 3.6f, 2.0f, 0.42f, 0.13f, 3, 7.0f, 7.0f, 11.0f, 10.0f, 0.12f, 0.07f, 4, 5.0f};
+constexpr Tuning kNormal{1.15f, 1.4f, 3.2f, 1.7f, 0.34f, 0.1f, 2, 5.2f, 5.2f, 7.5f, 7.0f, 0.1f, 0.12f, 4, 4.5f};
+constexpr Tuning kHard{0.92f, 1.1f, 2.6f, 1.5f, 0.28f, 0.08f, 2, 4.4f, 4.4f, 6.2f, 6.0f, 0.09f, 0.14f, 3, 4.0f};
+
+// Every new rule is explained before it counts, and on Easy and Normal the first mistake with it costs nothing.
+enum class Rule { Order, Hop, Memory, Armour, Sweep, Friend, Flick, Rip, Stroke, Hammer };
+constexpr int kRules = 10;
+struct Lesson {
+    const char* head = nullptr;
+    const char* line = nullptr;
+};
+constexpr Lesson kOrderLesson{"HIT THE NUMBERS!", "[MOUSE] click 1, then 2, then 3"};
+constexpr Lesson kHopLesson{"CATCH THE SPARK!", "[MOUSE] click the red !  It jumps to the next rocket"};
+constexpr Lesson kMemoryLesson{"REMEMBER THE NUMBERS!", "They hide soon.  Then [MOUSE] click 1, 2, 3, 4"};
+constexpr Lesson kWheelLesson{"NOW THEY MOVE!", "[MOUSE] click 1 to 5 in order"};
+constexpr Lesson kArmourLesson{"IT WEARS ARMOUR!", "[MOUSE] click it when the rings meet"};
+constexpr Lesson kSweepLesson{"LITTLE ROCKETS!", "[DRAG] hold the button and sweep through all of them"};
+constexpr Lesson kFriendLesson{"A FRIEND ON BOARD!", "Never click the penguin!  [MOUSE] only the one with the rings"};
+constexpr Lesson kFlickLesson{"THIS ONE IS A DUD!", "[DRAG] pull it along the green arrow, onto the target"};
+constexpr Lesson kTwoLesson{"TWO AT ONCE!", "[MOUSE] one after the other, when its rings meet"};
+constexpr Lesson kAroundLesson{"DO NOT TOUCH THE PENGUIN!", "[DRAG] sweep around it, through all the little ones"};
+constexpr Lesson kCaptainLesson{"THE CAPTAIN!", "[DRAG] pull the smoking rocket towards him"};
+constexpr Lesson kRipLesson{"RIP OFF ITS ARMOUR!", "[DRAG] pull each plate along its arrow"};
+constexpr Lesson kStrokeLesson{"JOIN 1 TO 6!", "[DRAG] hold the button and draw through the numbers"};
+constexpr Lesson kHammerLesson{"IT PUSHES! PUSH BACK!", "[MOUSE] click its nose as fast as you can"};
+constexpr Lesson kFinishLesson{"NOW FINISH IT!", "[MOUSE] one click, when the rings meet"};
 
 // What pieces bounce off: the front with its drum, the stalls and the counter.
 const std::array<Solid, 4>& scenery()
@@ -779,8 +804,8 @@ public:
     std::array<Round, 3> rounds() const override
     {
         return {{{"CHAIN SALVO", "[MOUSE] hit the weak points in order: 1, 2, 3"},
-                 {"WHAT'S INSIDE?", "[MOUSE] time it   [DRAG] sweep or flick   Spare the penguin"},
-                 {"THE BIG ONE", "[DRAG] rip off its armour, then finish it"}}};
+                 {"WHAT'S INSIDE?", "Every rocket has a trick: read it, then [MOUSE] click or [DRAG] drag"},
+                 {"THE BIG ONE", "[DRAG] pull off its armour, then [MOUSE] click its nose"}}};
     }
 
     void begin(Stage& stage, int round) override;
@@ -811,6 +836,12 @@ private:
     static constexpr int kHop = 2, kMemory = 3, kWheel = 4; // the salvos with rules of their own
     static constexpr int kHops = 7;
     static constexpr int kActs = 7;
+    static constexpr float kPraise = 3.2f; // seconds that a note without a lesson stays at least
+    struct BigNote {
+        Lesson what;
+        float age = 0.0f; // in the time of the player
+        bool lesson = false;
+    };
 
     void clearActors()
     {
@@ -826,6 +857,24 @@ private:
         m_stroke.clear();
         m_hint = nullptr;
         m_fuse = -1.0f;
+        m_note = m_nextNote = {};
+    }
+
+    // The big words of a new rule. Nothing runs out while they are read, but whoever knows it may begin at once.
+    void teach(const Lesson& lesson)
+    {
+        if (m_note.what.head && !m_note.lesson && m_note.age < kPraise)
+            m_nextNote = {lesson, 0.0f, true};
+        else
+            m_note = {lesson, 0.0f, true};
+    }
+    bool reading() const { return m_nextNote.what.head || (m_note.what.head && m_note.lesson && m_note.age < m_tune.read); }
+    bool forgiven(const Stage& stage, Rule rule, const char* line) // the first mistake with a rule
+    {
+        if (stage.difficulty == Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
+            return false;
+        m_note = {{"PHEW! NO HEART LOST", line}, 0.0f, false};
+        return true;
     }
 
     Shot localShot() const;
@@ -925,11 +974,15 @@ private:
     float m_drumTurn = 0.0f, m_drumSpeed = 0.0f;
     float m_targetHit = 0.0f;   // the sign that was hit by a dud turns over
     const char* m_hint = nullptr;
+    BigNote m_note, m_nextNote;
+    std::array<bool, kRules> m_forgiven{};
+    float m_warnedAt = -9.0f;   // m_human when the penguin was hit without harm
+    float m_struckAt = -9.0f;   // m_human when a rocket last came at the player
     float m_fuse = -1.0f;       // what is left of the time, 0..1; below 0 there is no limit
 
     Ray m_aim;
     vec2 m_pointer{640.0f, 360.0f}, m_pointerBefore{640.0f, 360.0f};
-    bool m_held = false;
+    bool m_held = false, m_heldBefore = false;
     float m_clickFlash = 0.0f;
     std::vector<vec2> m_stroke;
 
@@ -947,6 +1000,7 @@ private:
     int m_next = 0;
     int m_wrong = 0;
     float m_phaseAge = 0.0f, m_phaseHuman = 0.0f;
+    float m_peek = 0.0f;        // the numbers to remember are shown once more
     float m_hopHuman = 0.0f;    // since the spark left for its present place
     int m_late = 0;             // sparks that got away
     vec3 m_hopFrom{0.0f};
@@ -1112,6 +1166,9 @@ void Rockets::begin(Stage& stage, int round)
         m_drumTurn = 0.0f;
     }
     clearActors();
+    m_forgiven = {};
+    m_struckAt = m_warnedAt = -9.0f;
+    m_peek = 0.0f;
     m_round = round;
     m_active = true;
     m_over = false;
@@ -1157,7 +1214,13 @@ void Rockets::update(Stage& stage, const Input& input, float dt)
     m_aim = {vec3(toLocal * glm::vec4(input.aim.origin, 1.0f)), glm::mat3(toLocal) * input.aim.direction};
     m_pointerBefore = m_pointer;
     m_pointer = input.pointer;
-    m_held = input.held;
+    m_heldBefore = std::exchange(m_held, input.held);
+    if (m_note.what.head)
+        m_note.age += m_step;
+    if (m_nextNote.what.head && m_note.age >= kPraise)
+        m_note = std::exchange(m_nextNote, {});
+    else if (m_note.age > (m_note.lesson ? m_tune.read + 0.5f : kPraise))
+        m_note = {};
     m_clickFlash = input.pressed ? 1.0f : std::max(m_clickFlash - 6.0f * m_step, 0.0f);
     if (m_held)
         m_stroke.push_back(m_pointer);
@@ -1505,10 +1568,13 @@ void Rockets::strike(Stage& stage, Rocket& r, const vec2& beside, float wait)
 {
     if (r.state == Rocket::State::Strike)
         return;
+    const bool aimed = beside == vec2(0.0f), again = aimed && m_human - m_struckAt < 3.0f; // never two hearts in one go
+    if (aimed && !again)
+        m_struckAt = m_human;
     r.state = Rocket::State::Strike;
     r.age = -wait;
     r.human = 0.0f;
-    r.beside = beside;
+    r.beside = again ? kAside * vec2(r.position.x < 0.0f ? -1.0f : 1.0f, 0.3f) : beside;
     r.grabbed = false;
     stage.fx.soundAt(Sound::MonsterHurt, stage.at(r.position), 0.6f);
 }
@@ -1625,7 +1691,9 @@ void Rockets::startSalvo(Stage& stage)
     m_phase = Phase::Launch;
     m_phaseAge = m_phaseHuman = 0.0f;
     m_next = m_wrong = m_late = 0;
-    m_hopHuman = 0.0f;
+    m_hopHuman = m_peek = 0.0f;
+    if (m_salvo != 1)
+        teach(m_salvo == 0 ? kOrderLesson : m_salvo == kHop ? kHopLesson : m_salvo == kMemory ? kMemoryLesson : kWheelLesson);
     const int first = static_cast<int>(stage.rng.next() % kPaints);
     const auto paint = [&](int i) { return (first + i) % kPaints; };
     const float flip = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
@@ -1736,8 +1804,13 @@ void Rockets::updateSalvo(Stage& stage, const Input& input, float dt)
     case Phase::Window: {
         crawl(stage, 0.1f);
         m_hopHuman += m_step;
+        m_peek = std::max(m_peek - m_step, 0.0f);
+        if (reading()) { // the clocks wait
+            m_phaseHuman = std::min(m_phaseHuman, 0.45f);
+            m_hopHuman = std::min(m_hopHuman, 0.45f);
+        }
         m_fuse = m_salvo == kHop ? glm::clamp(1.0f - m_hopHuman / hopLimit(), 0.0f, 1.0f) : 1.0f - m_phaseHuman / limit;
-        m_hint = m_salvo == kHop ? "[MOUSE] catch the spark, wherever it jumps!" : m_salvo == kMemory ? (m_phaseHuman < m_tune.show && m_next == 0 ? "REMEMBER THE NUMBERS!" : "[MOUSE] in order, from memory") : "[MOUSE] in order: 1, 2, 3 ...";
+        m_hint = m_salvo == kHop ? "[MOUSE] click the red !" : m_salvo == kMemory ? (m_phaseHuman < m_tune.show && m_next == 0 ? "Remember the numbers!" : "[MOUSE] click them in order, from memory") : "[MOUSE] click them in order: 1, 2, 3 ...";
         for (Rocket& r : m_rockets)
             r.near = m_salvo == kHop ? 0.5f * smooth(m_phaseHuman / 10.0f) : smooth(m_phaseHuman / limit) * (m_salvo == kWheel ? 0.35f : 0.75f);
         if (input.pressed) {
@@ -1783,7 +1856,8 @@ void Rockets::updateSalvo(Stage& stage, const Input& input, float dt)
             if (best >= 0) {
                 m_rockets[static_cast<size_t>(m_spots[static_cast<size_t>(best)].rocket)].shudder = 1.0f;
                 fx.word("NOT YET!", stage.at(spotAt(m_spots[static_cast<size_t>(best)])), hud::kViolet, 0.55f);
-                m_phaseHuman += 0.25f;
+                if (m_salvo == kMemory)
+                    m_peek = 1.5f;
             }
         }
         bool escaped = false;
@@ -1804,7 +1878,8 @@ void Rockets::updateSalvo(Stage& stage, const Input& input, float dt)
         if (m_phase == Phase::Window && (escaped || m_phaseHuman > limit)) {
             result(0.4f * static_cast<float>(std::max(m_next - m_late, 0)) / static_cast<float>(m_spots.size()), 1.0f);
             fx.miss();
-            bool struck = false; // one comes straight at the player, the others shoot past; those with a hit go to pieces
+            const Rule rule = m_salvo == kHop ? Rule::Hop : m_salvo == kMemory ? Rule::Memory : Rule::Order;
+            bool struck = forgiven(stage, rule, "Be quicker next time:  [MOUSE] click them all"); // one comes straight at the player, the others shoot past; those with a hit go to pieces
             for (size_t i = 0; i < m_rockets.size(); ++i) {
                 Rocket& r = m_rockets[i];
                 const bool whole = std::any_of(m_spots.begin(), m_spots.end(), [&](const Spot& s) { return s.rocket == static_cast<int>(i) && !s.hit; });
@@ -1812,7 +1887,7 @@ void Rockets::updateSalvo(Stage& stage, const Input& input, float dt)
                     strike(stage, r);
                     struck = true;
                 } else if (whole) {
-                    strike(stage, r, std::abs(r.position.x) < 3.0f ? vec2(0.0f, r.position.y > 11.0f ? 11.0f : -8.5f) : vec2(r.position.x < 0.0f ? -11.0f : 11.0f, 0.3f * (r.position.y - 11.0f)), 0.12f * static_cast<float>(i));
+                    strike(stage, r, std::abs(r.position.x) < 3.0f ? vec2(0.0f, r.position.y > 11.0f ? kAside : -8.5f) : vec2(r.position.x < 0.0f ? -kAside : kAside, 0.3f * (r.position.y - 11.0f)), 0.12f * static_cast<float>(i));
                 } else {
                     m_chain.push_back({0.25f + 0.1f * static_cast<float>(i), r.position, 0, r.paint, r.frame()});
                 }
@@ -1856,29 +1931,36 @@ void Rockets::startAct(Stage& stage)
     const float side = stage.rng.uniform() < 0.5f ? -1.0f : 1.0f;
     switch (m_act) {
     case 0:
+        teach(kArmourLesson);
         launch(Kind::Armoured, p, {0.0f, 12.5f, 3.0f}, 0.6f * side, 0.0f, 0.4f);
         break;
     case 1:
+        teach(kSweepLesson);
         launch(Kind::Split, p, {0.0f, 12.0f, 2.0f}, 1.2f * side, 0.0f, 0.2f);
         break;
     case 2:
+        teach(kFriendLesson);
         launch(Kind::Passenger, 1, {-7.5f * side, 14.0f, 3.0f}, 1.0f * side, 0.05f, 0.15f);
         launch(Kind::Armoured, p, {7.0f * side, 10.9f, 3.0f}, -0.6f * side, 0.0f, 0.45f);
         break;
     case 3:
+        teach(kFlickLesson);
         launch(Kind::Dud, 2, {3.5f, 11.0f, 4.0f}, -0.9f, 0.1f, 0.2f);
         break;
     case 4:
+        teach(kTwoLesson);
         launch(Kind::Armoured, p, {-8.0f * side, 14.5f, 2.0f}, 0.7f * side, 0.0f, 0.15f);
         launch(Kind::Armoured, (p + 2) % kPaints, {8.0f * side, 10.8f, 2.0f}, -0.7f * side, 0.0f, 0.3f);
         m_rockets.back().ring = -0.95f;
         break;
     case 5:
+        teach(kAroundLesson);
         launch(Kind::Split, (p + 1) % kPaints, {0.0f, 13.0f, 9.0f}, 1.2f * side, 0.0f, 0.55f); // hides the other one
         launch(Kind::Passenger, 1, {0.0f, 12.0f, -1.0f}, 1.25f * side, 0.0f, 0.15f);
         m_sweepPassenger = 1;
         break;
     default:
+        teach(kCaptainLesson);
         launch(Kind::Captain, 0, {8.0f, 15.0f, 1.0f}, -0.75f, 0.0f, 0.15f);
         launch(Kind::Dud, 2, {-6.0f, 8.5f, 5.0f}, 0.7f, 0.1f, 0.6f);
         m_duds = 1;
@@ -1888,8 +1970,9 @@ void Rockets::startAct(Stage& stage)
 void Rockets::updateRing(Stage& stage, Rocket& r, bool& pressed)
 {
     Fx& fx = stage.fx;
-    r.ring += m_step;
-    const float off = r.ring - m_tune.ring, most = static_cast<float>(m_tune.tries);
+    r.ring += reading() ? 0.0f : m_step;
+    const int tries = m_tune.tries + (m_act == 0 ? 1 : 0);
+    const float off = r.ring - m_tune.ring, most = static_cast<float>(tries);
     const float near = std::min((static_cast<float>(r.tries) + glm::clamp(r.ring / m_tune.ring, 0.0f, 1.0f)) / most, 1.0f);
     r.near += (near - r.near) * std::min(9.0f * m_step, 1.0f);
     const auto again = [&](const char* word) {
@@ -1898,9 +1981,9 @@ void Rockets::updateRing(Stage& stage, Rocket& r, bool& pressed)
         r.shudder = 1.0f;
         fx.miss();
         fx.word(word, stage.at(r.position), hud::kViolet, 0.65f);
-        if (r.tries >= m_tune.tries) {
+        if (r.tries >= tries) {
             result(0.0f, 1.0f);
-            strike(stage, r);
+            strike(stage, r, forgiven(stage, Rule::Armour, "[MOUSE] click when the ring is green: NOW!") ? vec2(kAside, 3.0f) : vec2(0.0f));
         }
     };
     if (pressed && r.ring > 0.0f && hullGap(r.position, r.forward, r.scale) < 22.0f) {
@@ -1984,6 +2067,16 @@ void Rockets::openSplit(Stage& stage, Rocket& r)
 void Rockets::hurtPassenger(Stage& stage, Rocket& r)
 {
     const vec3 p = stage.at(r.position);
+    if (m_human - m_warnedAt < 1.2f) // still the same mistake
+        return;
+    if (forgiven(stage, Rule::Friend, "That is a friend.  Keep the mouse away from the penguin")) {
+        m_warnedAt = m_human;
+        r.shudder = 1.0f;
+        stage.fx.word("CAREFUL!", p, hud::kRed, 1.0f);
+        stage.fx.sound(Sound::MonsterHurt, 0.5f);
+        stage.fx.miss();
+        return;
+    }
     stage.fx.word("NOT HIM!", p, hud::kRed, 1.2f);
     stage.fx.hurt(p);
     result(0.0f, 0.6f);
@@ -2033,6 +2126,8 @@ void Rockets::updateMinis(Stage& stage, const Input& input)
         return;
     }
     m_miniHuman += m_step;
+    if (reading())
+        m_miniHuman = std::min(m_miniHuman, 0.6f);
     const float open = hud::easeOutBack(std::min(m_miniHuman / kOpen, 1.0f));
     const float near = 0.3f * smooth(m_miniHuman / kTime);
     int left = 0;
@@ -2083,18 +2178,17 @@ void Rockets::updateMinis(Stage& stage, const Input& input)
         m_sweeping = false;
     }
     if (left > 0 && m_miniHuman > kTime) {
-        result(left == 1 ? 0.4f : 0.0f, 1.0f);
+        result(left <= 2 ? 0.4f : 0.0f, 1.0f);
         fx.miss();
         fx.sound(Sound::MonsterHurt, 0.6f);
         m_dive = 0.0f;
-        bool aimed = left == 1; // a single one only makes one duck
+        const bool aside = left <= 2 || forgiven(stage, Rule::Sweep, "[DRAG] hold the button down and touch them all"); // one or two only make one duck
         for (Mini& m : m_minis) {
             if (m.gone)
                 continue;
             const vec2 out = glm::normalize(vec2(m.position.x, m.position.y - 9.0f) + vec2(0.01f, 0.0f));
-            const vec3 aim = eyeNow() + (aimed ? vec3(7.0f * out, 0.0f) : vec3(0.0f));
+            const vec3 aim = eyeNow() + (aside ? vec3(7.0f * out, 0.0f) : vec3(0.0f));
             m.aim = glm::normalize(aim - m.position);
-            aimed = true;
         }
     }
 }
@@ -2108,6 +2202,8 @@ void Rockets::updateDud(Stage& stage, Rocket& r, const Input& input, bool& press
         if (other.kind == Rocket::Kind::Captain && other.alive())
             r.goal = other.position;
     }
+    if (reading())
+        r.human = std::min(r.human, 0.6f);
     m_fuse = 1.0f - r.human / kTime;
     r.near = 0.6f * smooth(r.human / kTime);
     if (pressed && !r.grabbed && hullGap(r.position, r.forward, r.scale) < 26.0f) {
@@ -2121,12 +2217,12 @@ void Rockets::updateDud(Stage& stage, Rocket& r, const Input& input, bool& press
     if (r.grabbed) {
         r.pull = m_pointer - m_grabAt;
         const float length = glm::length(r.pull);
-        if (length > 120.0f || (!input.held && length > 60.0f)) {
+        if (length > 110.0f || (!input.held && length > 40.0f)) {
             const float unit = unitsPerCanvas(r.position);
             const vec3 seen = unit * vec3(r.pull.x, -r.pull.y, 0.0f);
             // The wish on the canvas, against the way to the target there.
             const vec2 wish = fromPointer(r.goal);
-            const bool well = glm::dot(glm::normalize(wish), r.pull / length) > 0.55f;
+            const bool well = glm::dot(glm::normalize(wish), r.pull / length) > 0.25f;
             r.state = Rocket::State::Flung;
             r.age = r.human = 0.0f;
             r.grabbed = false;
@@ -2146,7 +2242,7 @@ void Rockets::updateDud(Stage& stage, Rocket& r, const Input& input, bool& press
     }
     if (r.human > kTime) {
         result(0.0f, 1.0f);
-        strike(stage, r);
+        strike(stage, r, forgiven(stage, Rule::Flick, "[DRAG] grab the smoking rocket and pull it along the arrow") ? vec2(kAside, 3.0f) : vec2(0.0f));
         for (Rocket& other : m_rockets) {
             if (other.kind == Rocket::Kind::Captain && other.alive()) {
                 strike(stage, other, {11.0f, 3.0f}, 0.2f);
@@ -2170,7 +2266,7 @@ void Rockets::updateActs(Stage& stage, const Input& input, float dt)
         switch (r.kind) {
         case Kind::Armoured:
             waits = true;
-            m_hint = "[MOUSE] when the rings meet";
+            m_hint = "[MOUSE] click it when the rings meet";
             updateRing(stage, r, pressed);
             break;
         case Kind::Split:
@@ -2182,7 +2278,7 @@ void Rockets::updateActs(Stage& stage, const Input& input, float dt)
             break;
         case Kind::Dud:
             waits = true;
-            m_hint = m_act == 3 ? "[DRAG] flick it at the target" : "[DRAG] flick it at the captain";
+            m_hint = m_act == 3 ? "[DRAG] pull it along the arrow, onto the target" : "[DRAG] pull it along the arrow, at the captain";
             updateDud(stage, r, input, pressed);
             break;
         default:
@@ -2190,7 +2286,7 @@ void Rockets::updateActs(Stage& stage, const Input& input, float dt)
         }
     }
     if (minis) {
-        m_hint = m_sweepPassenger >= 0 ? "[DRAG] around the penguin, in one stroke" : "[DRAG] through all of them in one stroke";
+        m_hint = m_sweepPassenger >= 0 ? "[DRAG] around the penguin, through all of them" : "[DRAG] hold the button, through all of them";
         waits = true;
         updateMinis(stage, input);
     }
@@ -2294,6 +2390,22 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
     m_bigAge += dt;
     m_bigHuman += m_step;
     m_giantShudder = std::max(m_giantShudder - 3.0f * m_step, 0.0f);
+    if (reading() && (m_big == Big::Plates || m_big == Big::Points || m_big == Big::Nose))
+        m_bigHuman = std::min(m_bigHuman, 1.0f);
+    const auto spare = [&](Rule rule, size_t part, const char* line) { // it only growls, and the same thing comes again
+        if (!forgiven(stage, rule, line))
+            return false;
+        fx.miss();
+        fx.sound(Sound::BossRoar, 0.7f);
+        fx.word("GRRR!", stage.at(m_giant + vec3(0.0f, 5.0f, 4.0f)), hud::kViolet, 1.0f);
+        fx.shake(0.4f);
+        m_giantShudder = 1.0f;
+        m_plate = -1;
+        m_point = 0;
+        m_bigHuman = 0.0f;
+        ++m_fails[part];
+        return true;
+    };
     const auto ram = [&](Big next) { // it has had enough and charges
         m_after = next;
         m_plate = -1;
@@ -2373,6 +2485,9 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
             m_point = 0;
             m_push = 0.5f;
             fx.sound(Sound::Whirlpool, 0.6f);
+            const size_t k = m_big == Big::Plates ? 0 : m_big == Big::Points ? 1 : 2;
+            if (m_fails[k] == 0)
+                teach(k == 0 ? kRipLesson : k == 1 ? kStrokeLesson : kHammerLesson);
         }
         break;
     }
@@ -2390,7 +2505,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
         if (arrive < 1.0f)
             break;
         crawl(stage, 0.12f);
-        m_hint = "[DRAG] rip the plates off along the arrows";
+        m_hint = "[DRAG] pull the plates off along the arrows";
         m_fuse = 1.0f - m_bigHuman / kTime;
         if (input.pressed && m_plate < 0) {
             float nearest = 105.0f;
@@ -2413,7 +2528,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
             const vec3 p = stage.at(plateAt(m_plate));
             if (along > 40.0f && std::floor(m_human * 18.0f) != std::floor((m_human - m_step) * 18.0f))
                 fx.sparks(p, stage.along({way.x, -way.y, 0.8f}), 3);
-            if (along > 135.0f) {
+            if (along > 105.0f) {
                 dropPlate(m_plate, vec3(26.0f * way.x, -20.0f * way.y + 9.0f, 5.0f));
                 fx.score(150, p);
                 fx.word("RRRIP!", stage.at(plateAt(m_plate) + vec3(4.5f * way.x, -4.5f * way.y, 0.0f)), hud::kOrange, 0.65f);
@@ -2436,7 +2551,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
             if (!input.held)
                 m_plate = -1;
         }
-        if (m_big == Big::Plates && m_bigHuman > kTime) {
+        if (m_big == Big::Plates && m_bigHuman > kTime && !spare(Rule::Rip, 0, "Once more:  [DRAG] pull the plates along the arrows")) {
             const bool again = ++m_fails[0] < 2;
             if (!again)
                 result(0.0f, 1.5f);
@@ -2452,7 +2567,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
         if (arrive < 1.0f)
             break;
         crawl(stage, 0.08f);
-        m_hint = "[DRAG] 1 to 6 in one stroke, do not let go";
+        m_hint = "[DRAG] hold the button, from 1 to 6";
         m_fuse = 1.0f - m_bigHuman / kTime;
         if (input.held) {
             while (m_point < 6 && strokeTo(pointAt(m_point)) < kReach) {
@@ -2463,8 +2578,8 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
                 fx.score(40, p);
                 fx.shake(0.1f);
             }
-        } else if (m_point > 0) {
-            m_point = 0;
+        } else if (m_heldBefore && m_point > 0) { // whoever lets go does not have to begin again
+            m_point = std::max(m_point - stage.pick(0, 0, 1), 0);
             ++m_resets;
             fx.miss();
             fx.sound(Sound::TrackBreak, 0.5f);
@@ -2482,7 +2597,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
             m_giantShudder = 1.0f;
             m_after = Big::Nose;
             go(Big::Stagger);
-        } else if (m_bigHuman > kTime) {
+        } else if (m_bigHuman > kTime && !spare(Rule::Stroke, 1, "Once more:  [DRAG] hold the button, from 1 to 6")) {
             const bool again = ++m_fails[1] < 2;
             if (!again)
                 result(0.0f, 1.5f);
@@ -2501,7 +2616,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
         crawl(stage, 0.3f);
         fx.speedLines(0.7f);
         m_hint = "[MOUSE] [MOUSE] [MOUSE] hammer the nose!";
-        if (m_bigHuman > 1.1f)
+        if (m_bigHuman > 1.8f)
             m_push -= m_tune.drain * m_step;
         if (input.pressed && hullGap(m_giant, m_giantForward, m_giantScale, false, 1.9f) < 18.0f) {
             m_push += m_tune.push;
@@ -2518,7 +2633,10 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
             fx.hitStop(0.08f);
             fx.sound(Sound::TrackBreak);
             m_ring = -0.45f;
+            teach(kFinishLesson);
             go(Big::Ring);
+        } else if (m_push <= 0.0f && spare(Rule::Hammer, 2, "Faster!  [MOUSE] [MOUSE] [MOUSE] keep clicking its nose")) {
+            m_push = 0.5f;
         } else if (m_push <= 0.0f) {
             ++m_fails[2];
             m_push = 0.5f;
@@ -2533,7 +2651,7 @@ void Rockets::updateBig(Stage& stage, const Input& input, float dt)
         poseGiant(place, facing(place, -0.3f, -0.25f), m_bigHuman / 0.35f);
         crawl(stage, 0.1f);
         m_hint = "[MOUSE] once, when the rings meet!";
-        m_ring += m_step;
+        m_ring = reading() ? std::min(m_ring + m_step, 0.0f) : m_ring + m_step;
         const float off = m_ring - m_tune.ring;
         const vec3 nose = m_giant + 4.6f * m_giantScale * m_giantForward;
         const bool meant = input.pressed && hullGap(m_giant, m_giantForward, m_giantScale, false, 1.5f) < 30.0f;
@@ -2930,7 +3048,7 @@ void Rockets::drawHud(const hud::Canvas& c, const Stage& stage) const
         }
     }
     if (m_round == 0 && m_phase == Phase::Window && m_salvo != kHop) {
-        const bool hidden = m_salvo == kMemory && (m_phaseHuman > m_tune.show || m_next > 0);
+        const bool hidden = m_salvo == kMemory && (m_phaseHuman > m_tune.show || m_next > 0) && m_peek <= 0.0f;
         for (size_t k = m_spots.size(); k-- > 0;) {
             const Spot& s = m_spots[k];
             const ImVec2 p = at(c, stage, spotAt(s));
@@ -3041,7 +3159,7 @@ void Rockets::drawHud(const hud::Canvas& c, const Stage& stage) const
         }
         if (m_big == Big::Nose && m_bigAge > 0.45f) {
             const float x = 0.5f * c.width - 230.0f * u;
-            c.bar(x, c.height - 128.0f * u, 460.0f * u, 30.0f * u, glm::clamp(m_push, 0.0f, 1.0f), m_push < 0.25f ? hud::kRed : hud::kOrange, 4);
+            c.bar(x, c.height - 178.0f * u, 460.0f * u, 30.0f * u, glm::clamp(m_push, 0.0f, 1.0f), m_push < 0.25f ? hud::kRed : hud::kOrange, 4);
             const ImVec2 p = at(c, stage, m_giant + 4.6f * m_giantScale * m_giantForward);
             const float beat = std::fmod(5.0f * m_human, 1.0f);
             circle(c, p, 58.0f + 34.0f * beat, hud::kRed, 7.0f, 1.0f - beat);
@@ -3068,7 +3186,17 @@ void Rockets::drawHud(const hud::Canvas& c, const Stage& stage) const
             c.list->AddLine(ImVec2(end, y), ImVec2(end + r * std::cos(a), y + r * std::sin(a)), hud::kOrange, 3.5f * u);
         }
     }
-    if (m_hint) {
+    if (m_note.what.head) { // on the counter, where nothing else happens
+        const float in = hud::easeOutBack(std::min(m_note.age / 0.22f, 1.0f));
+        const float head = 46.0f * u, size = 30.0f * u, line = c.keyLineWidth(m_note.what.line, size);
+        const float w = std::max(c.measure(m_note.what.head, head).x, line) + 80.0f * u, x = 0.5f * c.width, y = c.height - (132.0f * in - 6.0f) * u;
+        const ImU32 color = m_note.lesson ? hud::kRed : hud::kGreen;
+        c.slab(x - 0.5f * w - 5.0f * u, y - 5.0f * u, w + 10.0f * u, 124.0f * u, hud::kInk);
+        c.slab(x - 0.5f * w, y, w, 114.0f * u, color);
+        c.slab(x - 0.5f * w, y + 56.0f * u, w, 58.0f * u, hud::kDark);
+        c.text(x, y + 5.0f * u, head, hud::kPaper, m_note.what.head, hud::Canvas::Align::Center);
+        c.keyLine(x - 0.5f * line, y + 85.0f * u, size, hud::kPaper, m_note.what.line, m_note.age);
+    } else if (m_hint) {
         const float size = 27.0f * u, width = c.keyLineWidth(m_hint, size), y = c.height - 46.0f * u;
         c.slab(0.5f * (c.width - width) - 26.0f * u, y - 25.0f * u, width + 52.0f * u, 50.0f * u, hud::kDark);
         c.keyLine(0.5f * (c.width - width), y, size, hud::kPaper, m_hint, m_human);
@@ -3184,7 +3312,7 @@ Input Rockets::autoplay(const Stage& stage, const PassView& view)
                 drag(canvas(plateAt(i)), m_handFrom + 185.0f * kPlateWay[static_cast<size_t>(i)], m_plate >= 0);
         }
     } else if (m_big == Big::Points && m_bigHuman > 0.95f && m_point < 6) {
-        drag(canvas(pointAt(0)), canvas(pointAt(m_point)), m_point > 0);
+        drag(canvas(pointAt(m_point)), canvas(pointAt(m_point)), m_point > 0);
         if (m_handHeld)
             speed = 12.0f;
     } else if (m_big == Big::Nose && m_bigHuman > 0.65f) {

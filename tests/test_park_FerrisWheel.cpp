@@ -147,9 +147,9 @@ std::vector<Hurt> hurtsOf(int round, std::uint32_t seed, Difficulty difficulty, 
 
 void honestHits()
 {
-    // Nobody hops: every heart is lost at a place where the wheel really touches the thing.
+    // Nobody hops (on Hard, where not even the first mistake is free): every heart is lost at a place where the wheel really touches the thing.
     int crashes = 0;
-    for (const Hurt& h : hurtsOf(2, 3, Difficulty::Normal, [](park::Attraction& ride, const park::Stage& stage, const PassView& view) {
+    for (const Hurt& h : hurtsOf(2, 3, Difficulty::Hard, [](park::Attraction& ride, const park::Stage& stage, const PassView& view) {
              park::Input input = ride.autoplay(stage, view);
              input.action = input.down = false;
              return input;
@@ -161,7 +161,7 @@ void honestHits()
         CHECK(h.contact > 0.02f);
         CHECK(h.contact < 2.0f); // at the first touch, not in the middle
     }
-    CHECK(crashes >= 7); // six things on the way that are not left behind by a bounce, and the ferry
+    CHECK(crashes >= 5); // most of the five things on the way, and the ferry
     // Who hops in time loses nothing.
     CHECK(hurtsOf(2, 3, Difficulty::Normal, [](park::Attraction& ride, const park::Stage& stage, const PassView& view) { return ride.autoplay(stage, view); }).empty());
 
@@ -240,7 +240,7 @@ int main(int, char** argv)
         CHECK(idle.hurts >= 3 || idle.quality < 0.35f);
         CHECK(idle.quality < 0.35f);
         for (const float seconds : idle.seconds)
-            CHECK(seconds < 75.0f);
+            CHECK(seconds < 95.0f); // each new rule waits up to five seconds for the right key
     }
 
     for (std::uint32_t seed = 1; seed <= 6; ++seed) { // a slower hand: everything happens a sixth of a second later
@@ -264,7 +264,7 @@ int main(int, char** argv)
     });
     CHECK(stubborn.finished);
     for (const float seconds : stubborn.seconds)
-        CHECK(seconds < 75.0f);
+        CHECK(seconds < 95.0f);
 
     // The same game with slow and with fast pictures, and right after one that has been given up.
     for (const float dt : {1.0f / 30.0f, 1.0f / 144.0f}) {

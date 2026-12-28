@@ -119,7 +119,7 @@ void testLoops()
             CHECK(game.fx.anyPool == !beside);
         }
         for (const bool beside : {false, true}) {
-            Game game(0, seed);
+            Game game(0, seed, Difficulty::Hard); // no mistake is free
             game.wait(1.6f);
             const auto swimmer = std::find_if(game.actors.props.begin(), game.actors.props.end(), [](const Prop& p) { return !p.creature; });
             CHECK(swimmer != game.actors.props.end());
@@ -155,7 +155,7 @@ void testWalls()
                 wall.push_back(middle + 0.55f * static_cast<float>(i) * side);
             game.draw(wall);
             float least = 1e9f;
-            for (int i = 0; i < 400 && game.fx.words == 0; ++i) {
+            for (int i = 0; i < 700 && game.fx.words == 0; ++i) {
                 if (!game.actors.ink.empty()) {
                     const Metaball& ink = game.actors.ink.front();
                     const glm::vec3 local = glm::transpose(glm::mat3(game.stage().pad)) * (ink.center - harbour);
@@ -165,7 +165,7 @@ void testWalls()
                 }
                 game.step(park::Input{});
             }
-            CHECK(game.fx.hurts == (aside == 0.0f ? 0 : 1));
+            CHECK(game.fx.hurts == (aside == 0.0f || difficulty != Difficulty::Hard ? 0 : 1)); // else the first one is free
             CHECK(game.fx.said == (aside == 0.0f ? "BOING!" : "SPLAT!"));
             if (aside != 0.0f)
                 CHECK(least < 0.4f); // they touch
@@ -177,7 +177,7 @@ void testWalls()
 void testBlows()
 {
     for (const int round : {0, 2}) {
-        Game game(round, 4);
+        Game game(round, 4, Difficulty::Hard);
         for (int i = 0; i < 1500 && game.fx.hurts == 0; ++i)
             game.step(park::Input{});
         CHECK(game.fx.hurts == 1);
@@ -189,6 +189,21 @@ void testBlows()
         for (const Metaball& ink : game.actors.ink)
             nearest = std::min(nearest, glm::distance(ink.center, game.fx.where) - ink.radius);
         CHECK(nearest < (round == 0 ? 4.0f : 1.0f));
+    }
+}
+
+// The first mistake with a rule is free, but on Hard; the second one costs a heart.
+void testFreeMistakes()
+{
+    for (const Difficulty difficulty : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard}) {
+        Game game(0, 2, difficulty);
+        for (int i = 0; i < 6000 && game.fx.words == 0; ++i)
+            game.step(park::Input{});
+        CHECK(game.fx.said == "CHOMP!");
+        CHECK(game.fx.hurts == (difficulty == Difficulty::Hard ? 1 : 0));
+        for (int i = 0; i < 6000 && game.fx.words == 1; ++i)
+            game.step(park::Input{});
+        CHECK(game.fx.hurts == (difficulty == Difficulty::Hard ? 2 : 1));
     }
 }
 
@@ -236,6 +251,7 @@ int main(int, char** argv)
     testLoops();
     testWalls();
     testBlows();
+    testFreeMistakes();
     testClipping();
     const auto ride = park::makeInkCircle();
     for (std::uint32_t seed = 1; seed <= 12; ++seed) { // the same object again and again, as in the game
@@ -254,7 +270,7 @@ int main(int, char** argv)
     CHECK(lazy.hurts >= 3);
     CHECK(lazy.quality < 0.35f);
     for (const float seconds : lazy.seconds)
-        CHECK(seconds < 75.0f);
+        CHECK(seconds < 115.0f); // the explanations stop every clock; in the game all hearts are gone long before
 
     // Holding the button all the time without moving is no way to stop the world for good.
     bool first = true;

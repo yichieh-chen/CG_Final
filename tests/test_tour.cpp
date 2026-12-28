@@ -23,8 +23,8 @@
 namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
-constexpr float kLongestTour = 178.0f; // seconds, so that it fits into the video
-constexpr float kShortTour = 161.0f;   // the same for the short cut
+constexpr float kLongestTour = 185.0f; // seconds
+constexpr float kShortTour = 167.0f;   // the video is made of it, and may take 180
 constexpr size_t kItems = 14;          // of the grading sheet, those that the program works for
 
 // The world moves, but nothing is drawn or heard and no round is played.
@@ -130,7 +130,7 @@ std::vector<float> describe(const Program& p)
         add(boat.position.x, boat.position.y, boat.heading);
     add(w.boats.buoys().size(), w.bossRage, train.lean);
     add(w.weather.mood(), w.weather.dusk(), w.weather.storm(), w.time, w.gapBegin, w.gapEnd);
-    add(w.props.size(), w.dynamicMeshes.size(), w.ink.size());
+    add(w.props.size(), w.dynamicMeshes.size(), w.built.size(), w.ink.size());
     const CameraPose pose = p.camera.pose();
     addPoint(pose.target);
     add(p.camera.mode, pose.yaw, pose.pitch, pose.distance, p.chaseView);
@@ -229,7 +229,7 @@ void testTable(const std::vector<tour::Stop>& stops)
     for (const char* tag : {"LINEAR", "CARDINAL", "B-SPLINE", "INTERPOLATING", "ARC LENGTH OFF", "ARC LENGTH ON", "WHEELS", "GRAVITY", "TOP VIEW", "TRAIN VIEW",
                             "DRAW A LINE", "SINE WAVES", "HEIGHT MAP", "WAVE EQUATION", "REFLECTION", "REFRACTION", "CAUSTICS", "FLAT BANDS", "HALFTONE DOTS",
                             "WHIRLPOOL", "INK LINES", "SPEED LINES", "NORMAL MAP", "PARALLAX", "HEADLIGHT", "METABALL", "PIXEL SHATTER", "SKY", "BLOOM", "ALL TRICKS OFF",
-                            "QUALITY", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "ISLAND", "LIGHTHOUSE", "L-SYSTEM", "LEVELS 0 TO 3", "WIREFRAME", "FLOCK",
+                            "QUALITY", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "6 LIGHTHOUSES", "6 PALMS", "6 ROCKS", "ISLAND", "LIGHTHOUSE", "L-SYSTEM", "LEVELS 0 TO 3", "WIREFRAME", "FLOCK",
                             "STEAM", "SPRAY", "FIRE", "HANDS UP", "DUSK", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "BROKEN", "MENDED"}) {
         if (tags.find(tag) == std::string::npos)
             std::fprintf(stderr, "no stop shows %s\n", tag);
@@ -252,7 +252,7 @@ void testShortCut(const std::vector<tour::Stop>& stops)
     CHECK(total >= 100.0f && total <= kShortTour);
     CHECK(itemsOf(stops).size() == kItems);
     for (const char* tag : {"DRAW A LINE", "INTERPOLATING", "ARC LENGTH ON", "WHEELS", "GRAVITY", "HANDS UP", "TRAIN VIEW", "SINE WAVES", "HEIGHT MAP",
-                            "WAVE EQUATION", "REFLECTION", "REFRACTION", "INK LINES", "PARALLAX", "METABALL", "PIXEL SHATTER", "ALL TRICKS OFF", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "LIGHTHOUSE", "L-SYSTEM",
+                            "WAVE EQUATION", "REFLECTION", "REFRACTION", "INK LINES", "PARALLAX", "METABALL", "PIXEL SHATTER", "ALL TRICKS OFF", "ADAPTIVE SPACING", "TUNNEL AND RIBS", "6 LIGHTHOUSES", "6 PALMS", "6 ROCKS", "LIGHTHOUSE", "L-SYSTEM",
                             "LEVELS 0 TO 3", "FLOCK", "STEAM", "SPRAY", "FIRE", "STORM", "COMPUTER PLAYER", "INVERSE KINEMATICS", "MENDED"})
         CHECK(tags.find(tag) != std::string::npos);
 }

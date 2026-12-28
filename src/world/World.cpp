@@ -13,6 +13,8 @@ World::World()
     home.params.seed = 3;
     home.params.plateau = 7.0f;
     home.lighthouseHeight = 34.0f;
+    home.lighthouseRadius = 4.4f;
+    home.lighthouseStripes = 7;
     home.palms = 26;
     home.rocks = 14;
 
@@ -47,6 +49,9 @@ World::World()
     west.params.seed = 33;
     west.params.plateau = 5.0f;
     west.lighthouseHeight = 24.0f;
+    west.lighthouseRadius = 2.3f;
+    west.lighthouseStripes = 3;
+    west.lighthousePaint = 0x2E6FA8;
     west.palms = 12;
     west.rocks = 8;
 

@@ -163,7 +163,7 @@ try {
         $runs = [ordered]@{
             "$config-title"    = '--title --screenshot "圖 title.png" --time 1 --size 640 360'
             "$config-play"     = '--play --screenshot "圖 play.png" --time 2 --size 640 360'
-            "$config-boss"     = '--tour-shot 19 3 "圖 boss.png" --size 640 360'
+            "$config-boss"     = '--tour-shot 20 3 "圖 boss.png" --size 640 360'
             "$config-train"    = '--decorate --screenshot "圖 train.png" --time 0 --size 640 360'
             "$config-stickers" = '--decorate --stickers "貼紙.txt" --screenshot "圖 stickers.png" --time 0 --size 640 360'
         }

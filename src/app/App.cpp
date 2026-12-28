@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -190,7 +191,8 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
     try {
         createWindow();
         initUi();
-        const Audio::Output output = !options.record ? Audio::Output::Device : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
+        const bool silent = !options.interactive() || std::getenv("SEATRAIN_SILENT"); // nobody listens to pictures and tests
+        const Audio::Output output = !options.record ? (silent ? Audio::Output::Nowhere : Audio::Output::Device) : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
         m_scene = std::make_unique<Scene>(options.scoreFile, options.stickerFolder, output);
         World& world = m_scene->world;
         if (!options.stickerFile.empty())

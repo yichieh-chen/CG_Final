@@ -37,6 +37,7 @@ struct AppOptions {
     StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
     bool park = false; // with Game: the lost park, beginning with this ride or with its map
     std::optional<park::RideId> ride;
+    bool lastBattle = false; // or with its end
     std::string track; // file name in assets/tracks; empty = the default track
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere

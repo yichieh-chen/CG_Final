@@ -45,11 +45,22 @@ public:
 
     enum class Hit { Miss, Body, WeakSpot, Bomb, BombBurst, Heart, HeartBurst };
 
-    void start(World& world, float health = 24.0f); // health: damage on the weak spots
+    // health: damage on the weak spots. exact: bombs and gaps get the train only when they touch it in the picture.
+    void start(World& world, float health = 24.0f, bool exact = false);
     void stop(World& world); // gives back the track that existed at start()
     void retreat() { m_retreats = true; } // dives and does not come up again: the round is over
     Events update(World& world, const GameInput& input, float swell, float dt);
     Hit hit(const glm::vec3& position, float radius, float damage);
+
+    // Help from outside. It has come up and can be reached:
+    bool up() const { return m_state == State::Idle || m_state == State::Telegraph || m_state == State::Strike || m_state == State::Recover; }
+    // Interrupts what it does, if it is up; its weak spots are open for so long. still: it cannot move meanwhile.
+    bool daze(float seconds, bool still = false);
+    bool held() const { return m_heldFor > 0.0f; }
+    void blast(float damage) { hurt(damage); } // from something larger than the gun
+    void shootDown(const glm::vec3& position); // a bomb there
+    void hardenBombs(int bullets) { m_bombs.toughness = bullets; }
+    void repair() { m_repairNow = m_break.active; } // as if the player had done it
 
     State state() const { return m_state; }
     Attack attack() const { return m_attack; } // the one that it announces, carries out or rests from
@@ -60,6 +71,7 @@ public:
     bool raging() const { return m_rage > 0.0f; } // the moment that begins a new phase
     float recoil() const { return m_recoil; }     // 1 while it spits a bomb
     float healthFraction() const;
+    float fullHealth() const { return m_fullHealth; }
 
     const glm::vec3& home() const { return m_home; }
     glm::mat4 headTransform() const;
@@ -133,6 +145,9 @@ private:
     void surface(const World& world, const Spot& spot, float riseTime);
 
     void enterState(State state);
+    void hurt(float damage);
+    float phaseEnd() const; // its health when this phase is over
+    float nose() const { return m_bombs.exact ? 0.0f : 5.0f; } // of the train, ahead of its position
     float telegraphTime() const;
     Attack nextAttack() const { return m_next; }
     void planNext();
@@ -162,6 +177,8 @@ private:
     float m_fullHealth = 1.0f;
     float m_health = 0.0f;
     float m_openLeft = 0.0f;
+    float m_heldFor = 0.0f;
+    bool m_repairNow = false;
 
     std::vector<Spot> m_spots;
     Spot m_spot; // the one at m_home

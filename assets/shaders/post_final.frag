@@ -26,7 +26,9 @@ uniform float uDotScale; // pixels per 1/720 of the height
 vec3 radialBlur(vec2 fromCenter)
 {
     const int COUNT = 14;
-    float reach = 0.22 * uDash * smoothstep(0.08, 0.75, length(fromCenter * vec2(uAspect, 1.0)) * 1.3);
+    // Less in the realistic style, where a player who never chose the blur has to aim through it.
+    float strength = uStyle == STYLE_REALISTIC ? 0.10 : 0.22;
+    float reach = strength * uDash * smoothstep(0.08, 0.75, length(fromCenter * vec2(uAspect, 1.0)) * 1.3);
     float jitter = hash12(gl_FragCoord.xy);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < COUNT; ++i) {
@@ -73,6 +75,10 @@ float speedLines(vec2 fromCenter)
 // Keeps colours below the knee as authored and rolls brighter ones off towards white.
 vec3 tonemap(vec3 c)
 {
+    if (uStyle == STYLE_REALISTIC) { // like film (Narkowicz's fit of the ACES curve): deep shadows, soft highlights
+        c *= 0.72;
+        return clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+    }
     const float knee = 0.75;
     vec3 over = max(c - knee, 0.0);
     return min(c, vec3(knee)) + (1.0 - knee) * (1.0 - exp(-over / (1.0 - knee)));
@@ -104,9 +110,37 @@ vec3 impact(vec3 color)
     return mix(color, frame, uImpact);
 }
 
+// What the mini games of the park do to the picture, in every style.
+vec3 moment(vec3 color)
+{
+    if (uDark > 0.0)
+        color = night(color);
+    if (uImpact > 0.0)
+        color = impact(color);
+    return mix(color, uFlash.rgb, uFlash.a);
+}
+
+// What the comic style shows at a place, before any effect of the dash.
+vec3 displayed(vec2 uv)
+{
+    vec3 color = uExposure * (texture(uScene, uv).rgb + uBloomStrength * texture(uBloom, uv).rgb);
+    return linearToSrgb(clamp(uTonemap ? tonemap(color) : color, 0.0, 1.0));
+}
+
+#include "drawn.glsl"
+
 void main()
 {
     vec2 fromCenter = vUv - 0.5;
+    if (uStyle == STYLE_PENCIL || uStyle == STYLE_WOODBLOCK) {
+        vec3 drawing = uStyle == STYLE_PENCIL ? pencilDrawing(vUv) : woodblockPrint(vUv);
+        if (uDash > 0.0)
+            drawing = mix(drawing, vec3(0.965, 0.945, 0.895), 0.9 * speedLines(fromCenter));
+        if (uDark > 0.0 || uImpact > 0.0 || uFlash.a > 0.0)
+            drawing = linearToSrgb(clamp(moment(pow(clamp(drawing, 0.0, 1.0), vec3(2.2))), 0.0, 1.0));
+        oColor = vec4(dither(drawing), 1.0);
+        return;
+    }
     vec3 color;
     if (uDash > 0.0 && uDashStyle == DASH_RADIAL_BLUR)
         color = radialBlur(fromCenter);
@@ -122,10 +156,6 @@ void main()
         color = tonemap(color);
     if (uDash > 0.0 && uDashStyle == DASH_SPEED_LINES)
         color = mix(color, vec3(1.0), 0.9 * speedLines(fromCenter));
-    if (uDark > 0.0)
-        color = night(color);
-    if (uImpact > 0.0)
-        color = impact(color);
-    color = mix(color, uFlash.rgb, uFlash.a);
+    color = moment(color);
     oColor = vec4(dither(linearToSrgb(clamp(color, 0.0, 1.0))), 1.0);
 }

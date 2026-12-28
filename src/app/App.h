@@ -45,6 +45,7 @@ struct AppOptions {
     std::string settingsFile; // the same for the settings
     std::string stickerFile;   // the same for the stickers on the train
     std::string stickerFolder; // with pictures of the user
+    std::optional<ArtStyle> style; // instead of the one in the settings
     bool decorate = false;     // begin with the stickers, while editing
     std::optional<int> tour; // begins with this stop of the guided tour, counted from 0
     bool shortTour = false;

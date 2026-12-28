@@ -25,6 +25,7 @@ private:
         float storm = 0.0f;
         bool cloudsMove = false;
         float cloudTime = 0.0f;
+        ArtStyle style = ArtStyle::Comic;
     };
     static Moment momentOf(const FrameContext& frame);
     static bool same(const Moment& a, const Moment& b);

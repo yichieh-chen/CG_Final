@@ -66,12 +66,14 @@ cmake --build --preset release
 | `--edit` | 直接進入編輯模式。 |
 | `--play` | 跳過標題畫面，以 Normal 難度開始遊戲。 |
 | `--tour [站]` | 從導覽的指定站開始。沒有指定時從第 1 站開始。 |
-| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 是 160 秒的短版，適合錄影；`full` 是全部（預設）。 |
+| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 是 166 秒的短版，適合錄影；`full` 是全部（預設）。 |
 | `--size 寬 高` | 設定視窗大小，兩個數字都至少是 64。預設是 1280×720。 |
 | `--view world`、`--view top`、`--view train` | 設定編輯模式的視角。 |
 | `--track 檔案` | 載入 `assets/tracks` 裡的軌道檔。 |
 | `--weather sunset`、`--weather dusk`、`--weather storm` | 設定天氣。 |
 | `--no-ui` | 不顯示面板、控制點和文字，適合截圖。 |
+| `--decorate` | 直接進入編輯模式，並開始貼貼紙。 |
+| `--stickers 檔案` | 使用這個檔案裡的貼紙。截圖和錄影也會顯示。 |
 
 使用 `--view`、`--no-ui`、`--screenshot` 或 `--benchmark` 時，如果沒有指定從哪裡開始，程式會直接進入編輯模式。截圖和錄影的參數在[第 9 節](#9-截圖和錄影)，量測的參數在[第 10 節](#10-畫質和效能)。
 
@@ -99,6 +101,7 @@ cmake --build --preset release
 | 項目 | 作用 |
 | --- | --- |
 | `QUALITY` | 畫質：`LOW`、`MEDIUM`、`HIGH`。 |
+| `STYLE` | 畫風：`COMIC`（漫畫，預設）、`REAL`（寫實）、`PENCIL`（色鉛筆）、`PRINT`（浮世繪版畫）。只改變畫面，不影響玩法。 |
 | `DYNAMIC RESOLUTION` | 開啟時，顯示卡來不及每秒畫 60 張，程式就會暫時降低解析度。文字和選單維持清晰。 |
 | `FULL SCREEN (F11)` | 切換全螢幕。 |
 | `VOLUME`、`MUSIC`、`EFFECTS` | 調整總音量、音樂和音效。 |
@@ -126,7 +129,7 @@ cmake --build --preset release
 
 ![導覽的第 2 站：同樣的控制點，四種曲線](images/tour.jpg)
 
-完整的導覽有 21 站，大約 178 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
+完整的導覽有 22 站，大約 185 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
 
 | 畫面上的標題 | 評分項目 | 內容 | 自動切換的開關 |
 | --- | --- | --- | --- |
@@ -143,6 +146,7 @@ cmake --build --preset release
 | PIXELS, INK AND GLOW | Really cool shaders | 融合的墨汁、碎成方塊的海怪、天空和光暈。 | `Shatter`、`Bloom` |
 | SAME PICTURE, LESS WORK | Hack Rendering and Performance Tricks | 逐一開啟九種效能技巧，觀察 draw call 和三角形的數量。 | `Performance` 的 9 個開關 |
 | SWEPT ALONG THE CURVE | Other modeling methods、Sweep objects | 比較鐵軌的等距取樣和自適應取樣，再看隧道和鯨骨。 | `Adaptive rails`、`Show rail samples` |
+| ONE RULE, MANY SHAPES | Parametric Instancing | 六座燈塔、六棵棕櫚樹和六顆岩石。同一列由同一個函式產生，上方是各自的參數。 | |
 | AN ISLAND FROM NUMBERS | Parametric Instancing、Other modeling methods | 一組參數產生一座島，L-system 長出棕櫚樹。 | |
 | SUBDIVISION STEP BY STEP | Subdivision | 並排比較四個細分等級，再加上網格線。 | `Compare levels 0 to 3`、`Wireframe` |
 | FLOCK AND PARTICLES | Animation Techniques | 36 隻海鷗成群飛行；蒸汽、水花和火焰是粒子。 | |
@@ -152,7 +156,7 @@ cmake --build --preset release
 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來。 | |
 | THANK YOU FOR RIDING | Artistic Points | 結尾。 | |
 
-短版（`--cut short`）有 22 站，大約 160 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。短版另外有一站 YOUR SCORE AND YOUR RANK，展示海龍被打倒之後的結算畫面和等級。
+短版（`--cut short`）有 23 站，大約 166 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。短版另外有一站 YOUR SCORE AND YOUR RANK，展示海龍被打倒之後的結算畫面和等級。
 
 ## 4. 編輯模式
 
@@ -220,6 +224,8 @@ cmake --build --preset release
 想用自己的圖片時，把 PNG 或 JPG 檔案拖進視窗。程式會把它複製到執行檔旁邊的 `my_stickers` 資料夾。PNG 的透明部分不會顯示。貼紙的位置存在執行檔旁邊的 `seatrain_stickers.txt`。
 
 截圖和錄影預設沒有貼紙，加上 `--stickers seatrain_stickers.txt` 才會顯示。
+
+![左邊是貼紙面板，右邊是貼在火車頭和車廂上的貼紙](images/stickers.jpg)
 
 ## 5. 遊戲模式
 
@@ -403,18 +409,19 @@ cmake --build --preset release
 
 | 項目 | 作用 |
 | --- | --- |
+| `Style` | 畫風：`Comic`（漫畫）、`Realistic`（寫實）、`Coloured pencil`（色鉛筆）、`Woodblock print`（浮世繪版畫）。和設定頁的 `STYLE` 相同，會儲存。 |
 | `Quality` | 畫質：`Low`、`Medium`、`High`。見[第 10 節](#10-畫質和效能)。 |
 | `Dynamic resolution` | 顯示卡來不及時降低解析度。旁邊顯示目前實際畫的大小。 |
-| `Flat bands` | 開啟時，光影是兩階的平塗顏色。關閉時是連續的光影。 |
-| `Halftone dots` | 開關陰影裡的漫畫網點。 |
-| `Ink outline`、`Line width` | 開關漫畫描邊，並調整線條寬度（1 到 5）。數值是視窗高度 720 時的像素數，其他高度會等比例縮放。 |
+| `Flat bands` | 開啟時，光影是兩階的平塗顏色。關閉時是連續的光影。只用在漫畫風。 |
+| `Halftone dots` | 開關陰影裡的漫畫網點。只用在漫畫風。 |
+| `Ink outline`、`Line width` | 開關漫畫描邊，並調整線條寬度（1 到 5）。數值是視窗高度 720 時的像素數，其他高度會等比例縮放。只用在漫畫和浮世繪。 |
 | `Anti-aliasing` | 開關 FXAA 反鋸齒。 |
 | `Dithering` | 加入看不見的雜訊，避免天空出現一條一條的色帶。 |
 | `Bloom` | 開關亮部的光暈。 |
 | `Shadows` | 開關太陽和車頭燈的陰影。 |
 | `Parallax rock` | 開關隧道岩壁的視差效果。 |
 | `Rock normal map` | 開關岩石和隧道岩壁的法線貼圖。 |
-| `Dash effect` | 選擇衝刺效果：`Speed lines`（速度線，預設）、`Radial blur`（放射模糊）、`Chromatic warp`（色散扭曲）。 |
+| `Dash effect` | 選擇衝刺效果：`Speed lines`（速度線，預設）、`Radial blur`（放射模糊）、`Chromatic warp`（色散扭曲）。寫實風格用放射模糊代替速度線；色鉛筆和浮世繪一律用速度線。 |
 
 ### Sound and controls（聲音和控制）
 
@@ -554,6 +561,15 @@ cmake --build --preset release
 2. 按 3，再按住左 Shift 衝刺。畫面四周會出現速度線。用 `Dash effect` 比較另外兩種效果。
 3. 看火車頭的煙囪。蒸汽是輪廓清楚的卡通煙團，會變大、上升並消失。
 
+### 四種畫風
+
+1. 展開 `Rendering`，依序選擇 `Style` 的四個選項。海水、天空、火車和陸地都會一起改變。
+2. 按 Tab 開始遊戲，在設定頁用 `STYLE` 切換，海龍和暴風雨也有各自的畫法。
+
+導覽一律使用漫畫風，結束後會回到你選的畫風。
+
+![左上：漫畫。右上：寫實。左下：色鉛筆。右下：浮世繪](images/styles.jpg)
+
 ### 細分曲面和像素碎裂
 
 1. 展開 `Showcase`，勾選 `Show a creature of the game` 和 `Compare levels 0 to 3`。四隻海怪並排顯示，從有稜角變成平滑。
@@ -640,6 +656,8 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 | --- | --- | --- |
 | `seatrain_scores.txt` | 執行檔旁邊 | 每個難度的最高分。刪除它就會清除紀錄。 |
 | `seatrain_settings.txt` | 執行檔旁邊 | 畫質、音量、滑鼠速度等設定。刪除它就會恢復預設值，並重新量測畫質。 |
+| `seatrain_stickers.txt` | 執行檔旁邊 | 火車上的貼紙。刪除它就會清除全部的貼紙。 |
+| `my_stickers` 資料夾 | 執行檔旁邊 | 拖進視窗的圖片。 |
 | 軌道檔 | `assets/tracks` | 按 `Save` 時寫入。 |
 | `benchmark.txt` | 目前的資料夾 | 量測報告。 |
 | 截圖、錄影的畫面、`sound.wav` 和影片 | 參數指定的位置 | 使用截圖或錄影參數時寫入。 |

@@ -21,7 +21,7 @@ What to begin with
   --park [RIDE]            the lost park, or at once one of its rides: rockets, ship, wheel, coaster,
                            ghosts, circle, dragon, battle; intro is the film that tells the story
   --tour [STOP]            the guided tour, from this stop on
-  --cut short|full         the tour in 160 seconds, for a video, or all of it (default)
+  --cut short|full         the tour in 166 seconds, for a video, or all of it (default)
 
 The view
   --size WIDTH HEIGHT      of the window (default 1280 720)
@@ -29,6 +29,7 @@ The view
   --track FILE             from assets/tracks
   --weather sunset|dusk|storm
   --no-ui                  only the picture, without any writing
+  --style NAME             Comic, Realistic, Pencil or Woodblock
   --decorate               the stickers of the train, in the editor
   --stickers FILE          a train with these stickers, also for pictures and videos
 
@@ -113,6 +114,14 @@ int main(int argc, char** argv)
             else if (mood == "storm")
                 options.mood = Weather::Mood::Storm;
             else
+                return usage();
+        } else if (arg == "--style" && left >= 1) {
+            const std::string name = argv[++i];
+            for (int k = 0; k < kArtStyleCount; ++k) {
+                if (name == artStyleName(static_cast<ArtStyle>(k)))
+                    options.style = static_cast<ArtStyle>(k);
+            }
+            if (!options.style)
                 return usage();
         } else if (arg == "--title") {
             start = StartScreen::Title;

@@ -102,9 +102,11 @@ function Test-Live([string]$folder, [string]$name) {
     $asked = [Desktop]::ShiftAsks()
     $program = Start-Program $folder $name '--size 640 360'
     $before = $null
-    $enter, $tab = 0x0D, 0x09
-    $report = foreach ($step in @(('title', 0, 40), ('play', $enter, 20), ('pause', $tab, 5), ('editor', $tab, 10))) {
-        $where, $key, $seconds = $step
+    $enter, $tab, $c = 0x0D, 0x09, 0x43
+    # What to do there, how many seconds, and how much of the picture must be new. The panel stays where it is for the stickers.
+    $steps = @(('title', 0, 40, 40), ('play', $enter, 20, 40), ('pause', $tab, 5, 40), ('editor', $tab, 10, 40), ('stickers', $c, 5, 25))
+    $report = foreach ($step in $steps) {
+        $where, $key, $seconds, $least = $step
         if ($key) { [Desktop]::Press($program.MainWindowHandle, $key) }
         if ($program.WaitForExit(1000 * $seconds)) { throw "$name has ended in ${where}: $(Wait-Program $program $name 1)" }
         $program.Refresh()
@@ -113,7 +115,7 @@ function Test-Live([string]$folder, [string]$name) {
         Save-Window $program.MainWindowHandle $file
         $colors = Test-Picture $file
         $changed = if ($before) { Compare-Pictures $before $file } else { 100 }
-        if ($changed -lt 40) { throw "$name has not gone to $where, only $changed % of the picture have changed" }
+        if ($changed -lt $least) { throw "$name has not gone to $where, only $changed % of the picture have changed" }
         "$where $colors colors, $changed % new"
         $before = $file
     }
@@ -124,6 +126,19 @@ function Test-Live([string]$folder, [string]$name) {
     [void](Wait-Program $program $name 30)
     if ([Desktop]::ShiftAsks() -ne $asked) { throw "$name has changed the settings of Sticky Keys" }
     return "$($report -join '; '); in front: $inFront; Shift asks: $asked, with the program $asks"
+}
+
+# A sticker on the locomotive, made of a picture of the player. The names of both files are not plain ASCII.
+function Add-Sticker([string]$folder) {
+    $own = New-Item -ItemType Directory -Force "$folder\my_stickers"
+    $picture = [System.Drawing.Bitmap]::new(64, 64)
+    $graphics = [System.Drawing.Graphics]::FromImage($picture)
+    $graphics.Clear([System.Drawing.Color]::Lime)
+    $graphics.Dispose()
+    $picture.Save("$own\我的貼紙.png")
+    $picture.Dispose()
+    # The car, the middle, the normal, up, the size and the picture, as in stickers::save.
+    Set-Content "$folder\貼紙.txt" '0 2.6 3.9 -2.9 1 0 0 0 1 0 5 我的貼紙.png' -Encoding utf8NoBOM
 }
 
 # As with a double click on the file.
@@ -143,11 +158,14 @@ try {
         Copy-Item "build/vs2022/$config/SeaTrain.exe", "build/vs2022/$config/benchmark.bat" $folder
         Copy-Item -Recurse -Force "build/vs2022/$config/assets" $folder
         Copy-Item "$mesa\opengl32.dll", "$mesa\libgallium_wgl.dll" $folder
+        Add-Sticker $folder
 
         $runs = [ordered]@{
-            "$config-title" = '--title --screenshot "圖 title.png" --time 1 --size 640 360'
-            "$config-play"  = '--play --screenshot "圖 play.png" --time 2 --size 640 360'
-            "$config-boss"  = '--tour-shot 19 3 "圖 boss.png" --size 640 360'
+            "$config-title"    = '--title --screenshot "圖 title.png" --time 1 --size 640 360'
+            "$config-play"     = '--play --screenshot "圖 play.png" --time 2 --size 640 360'
+            "$config-boss"     = '--tour-shot 20 3 "圖 boss.png" --size 640 360'
+            "$config-train"    = '--decorate --screenshot "圖 train.png" --time 0 --size 640 360'
+            "$config-stickers" = '--decorate --stickers "貼紙.txt" --screenshot "圖 stickers.png" --time 0 --size 640 360'
         }
         foreach ($name in $runs.Keys) {
             $report = Invoke-Program $folder $name $runs[$name] 240
@@ -156,6 +174,8 @@ try {
             Copy-Item $file "$pictures\$name.png"
             Write-Host "::notice title=${name}::$report, $colors colors"
         }
+        $covered = Compare-Pictures "$pictures\$config-train.png" "$pictures\$config-stickers.png"
+        if ($covered -lt 1) { throw "$config shows no sticker" }
         if ($config -eq 'Release') {
             Write-Host "::notice title=$config-live::$(Test-Live $folder "$config-live")"
             Write-Host "::notice title=$config-benchmark::$(Test-Benchmark $folder)"

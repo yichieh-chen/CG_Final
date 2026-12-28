@@ -12,7 +12,7 @@
 
 最快的確認方式是播放導覽：啟動程式，在標題畫面按 **T**。空白鍵跳到下一站，左方向鍵回到上一站，P 停住畫面。
 
-表格的「在哪裡看」先寫導覽的站名（大寫英文），再寫編輯模式的開關。按 Tab 就能進入編輯模式。最後一欄是本文件說明原理的章節。
+表格的「在哪裡看」先寫導覽的站名（大寫英文），再寫編輯模式的開關。按 Tab 就能進入編輯模式（遊戲進行中要按兩次）。最後一欄是本文件說明原理的章節。
 
 ### 基本軌道系統（Basic Spline System）
 
@@ -51,6 +51,7 @@
 | Really cool shaders 4 | 會改變天氣的天空和流動的雲 | PIXELS, INK AND GLOW、FROM DUSK TO STORM；`Sunset`、`Dusk`、`Storm` | `sky.glsl` | 12 |
 | Really cool shaders 5 | 燈塔的體積光束 | FROM DUSK TO STORM；`Dusk`、`Lighthouse beams` | `beam.glsl`、`beam.frag` | 14 |
 | Really cool shaders 6 | 準星周圍的網點開口 | 在遊戲中把準星移到自己的車廂上 | `style.glsl`、`scene.frag` | 12 |
+| Really cool shaders 7 | 寫實的海、天空和材質（PBR） | `Style` 選 `Realistic` | `realistic.glsl`、`water.frag` | 12 |
 | Hack rendering and performance tricks 1 | Instancing | SAME PICTURE, LESS WORK；`Instancing` | `src/gfx/Mesh.cpp` | 24 |
 | Hack rendering 2 | 視錐剔除 | 同上；`Frustum culling` | `src/core/Frustum.cpp`、`SceneRenderer::draw` | 24 |
 | Hack rendering 3 | 靜態陰影快取 | 同上；`Cached static shadows` | `src/render/SceneRenderer.cpp` | 24 |
@@ -60,16 +61,19 @@
 | Non-photorealistic rendering 1 | 分階上色和邊光 | DRAWN LIKE A COMIC；`Flat bands` | `style.glsl` | 12 |
 | Non-photorealistic rendering 2 | 陰影網點 | DRAWN LIKE A COMIC；`Halftone dots` | `style.glsl` | 12 |
 | Non-photorealistic rendering 3 | 螢幕空間描邊 | DRAWN LIKE A COMIC；`Ink outline`、`Line width` | `post_outline.frag` | 12 |
+| Non-photorealistic rendering 4 | 色鉛筆畫風：分層的筆觸和抖動的輪廓 | `Style` 選 `Coloured pencil` | `drawn.glsl` | 12 |
+| Non-photorealistic rendering 5 | 浮世繪畫風：普魯士藍、少量色版、木紋和紙紋 | `Style` 選 `Woodblock print` | `drawn.glsl`、`style.glsl`、`sky.glsl` | 12 |
 | Very Advanced Texturing 1 | 隧道岩壁的視差遮蔽貼圖和石縫的陰影 | ROCK WITH DEPTH；`Parallax rock` | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 2 | 程式產生的 normal map，用 triplanar mapping 貼在岩石上 | ROCK WITH DEPTH；`Rock normal map`；靠近海邊的岩石 | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 3 | 投影貼圖車頭燈 | ROCK WITH DEPTH；`Headlight` | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 4 | 在 vertex shader 讀取高度貼圖 | THREE KINDS OF WAVES；點選海面，看漣漪改變水面的形狀 | `water.vert`、`water_surface.glsl` | 10 |
+| Very Advanced Texturing 5 | 貼紙：把任何圖片投影到車身上，沿著曲面彎曲 | 按 C，把貼紙拖到火車上 | `src/world/Stickers.cpp`、`scene.frag` | 13 |
 
 ### 進階項目：建模（Modeling techniques）
 
 | 評分項目 | 我們做了什麼 | 在哪裡看 | 程式位置 | 說明 |
 | --- | --- | --- | --- | --- |
-| Parametric Instancing 1 | 參數化的島、燈塔、棕櫚樹和岩石 | AN ISLAND FROM NUMBERS | `src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp` | 16 |
+| Parametric Instancing 1 | 參數化的島、燈塔、棕櫚樹和岩石：場景有 5 座島、2 座燈塔、8 種樹和 6 種岩石 | ONE RULE, MANY SHAPES；AN ISLAND FROM NUMBERS | `src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp` | 16 |
 | Parametric Instancing 2 | 依照軌道和地形排列的鯨骨拱門 | SWEPT ALONG THE CURVE；載入 `three_tunnels.txt`，比較六個洞口 | `src/core/ModelsTunnel.cpp`、`src/world/Earthworks.cpp` | 8 |
 | Sweep Objects | 鐵軌、枕木、隧道、肋骨和觸手 | SWEPT ALONG THE CURVE；拖曳控制點，看網格重建 | `src/core/Sweep.cpp`、`src/world/TrackMesh.cpp`、`src/core/ModelsTunnel.cpp`、`src/game/Tentacle.cpp` | 8 |
 | Subdivision | Loop subdivision，0 到 3 級 | SUBDIVISION STEP BY STEP；`Compare levels 0 to 3`、`Wireframe` | `src/core/Subdivision.cpp` | 16 |
@@ -107,6 +111,7 @@
 | Something cool 5 | 自動播放的導覽，每一站會自己切換開關 | 在標題畫面按 T | `src/app/Tour.cpp`、`src/app/TourStops.cpp` | 21 |
 | Something cool 6 | 程式合成的音樂和音效，有混音和限制器 | 進行遊戲 | `src/core/Synth*.cpp`、`src/app/Mixer.cpp` | 22 |
 | Something cool 7 | 不會翻轉的座標框架，一鍵插入垂直迴圈 | 載入 `sea_loop.txt`；`Insert loop` | `Track::rebuildUps`、`Track::insertLoop` | 3、5 |
+| Something cool 8 | 用滑鼠替火車貼貼紙，也可以用自己的圖片 | 按 C；把 PNG 或 JPG 檔案拖進視窗 | `src/ui/StickerTool.cpp`、`src/render/StickerBook.cpp` | 13 |
 | Artistic points 1 | 統一的色盤，三種天氣 | GUIDED TOUR、FROM DUSK TO STORM | `style.glsl`、`sky.glsl` | 12 |
 | Artistic points 2 | 漫畫的線條、網點和速度線 | DRAWN LIKE A COMIC | `post_outline.frag`、`style.glsl` | 12 |
 | Artistic points 3 | 自製的火車、海龍、海怪、飛魚和船 | GUIDED TOUR；`Showcase` | `src/core/Models*.cpp` | 16 |
@@ -599,7 +604,7 @@ $$
 
 ![由左到右：關閉折射、開啟折射、再開啟焦散](images/caustics.jpg)
 
-## 12. 漫畫風格
+## 12. 漫畫風格和其他畫風
 
 ![左上：關閉所有效果。右上：加上色階。左下：再加上網點。右下：再加上描邊](images/comic.jpg)
 
@@ -656,6 +661,32 @@ FXAA 處理完成後的畫面。Shader 比較中心和四個角落的亮度，�
 
 ![衝刺時的速度線](images/speed-lines.jpg)
 
+### 四種畫風
+
+程式位置：`src/render/ArtStyle.h`、`assets/shaders/realistic.glsl`、`assets/shaders/drawn.glsl`。
+
+![左上：漫畫。右上：寫實。左下：色鉛筆。右下：浮世繪](images/styles.jpg)
+
+面板的 `Style` 和設定頁的 `STYLE` 可以隨時切換。所有 shader 共用 `uStyle`，所以場景、海面、天空、粒子和光束會一起改變。導覽固定使用漫畫風。
+
+**寫實。** 表面使用 Cook-Torrance 模型：
+
+$$
+f_r=\frac{D(h)\,F(v,h)\,G(l,v)}{4\,(n\cdot l)(n\cdot v)}
+$$
+
+$D$ 是 GGX 分布，$G$ 是 Smith-Schlick 遮蔽項，$F$ 是 Schlick 近似。每種材質有自己的粗糙度，火車和鐵軌的金屬部分反射自己的顏色。環境光取自同一個天空函式。
+
+海水先依照 Beer-Lambert 定律吸收光線：穿過 $s$ 單位的水之後，紅、綠、藍剩下 $e^{-0.34s}$、$e^{-0.11s}$、$e^{-0.085s}$，所以深的地方偏藍綠色。水面再用菲涅耳項混合天空和場景的倒影，用 GGX 計算太陽的反光。小到看不見的波浪改用較大的粗糙度代替。面向太陽的浪峰會透光。
+
+天空是三段漸層，加上 Henyey-Greenstein 函式算出的太陽光暈，以及兩層 fbm 雜訊的雲。最後用 ACES 曲線的近似式壓縮亮度。
+
+**色鉛筆。** 場景先用連續的光影畫出來，最後一個 pass 再換成筆觸。越暗的地方疊越多層平行線，最多三層，每層的方向不同，第一層的方向隨表面的法線改變。線的寬度由雜訊控制，像是不平均的下筆力道。輪廓用和描邊相同的深度、法線判斷，但查詢的位置用雜訊偏移，而且畫兩次，所以像手繪線。
+
+**浮世繪。** 海、天空和光線都換成另一組顏色，海是普魯士藍。最後一個 pass 把亮度分成 7 階，像是只有幾塊色版；再加上扭曲的正弦波形成的木紋，以及紙張的纖維。輪廓沿用描邊，顏色改成深藍。
+
+紙紋和筆觸固定在螢幕上，鏡頭移動時不會在物件表面爬動。
+
 ### 準星周圍的網點開口
 
 程式位置：`style.glsl` 的 `aimOpening`。
@@ -697,6 +728,29 @@ $h_1$ 和 $h_2$ 是由像素位置得到的兩個亂數，相加後是三角形�
 高度貼圖的 mipmap 層級由位移前的座標計算。位移後的座標在石塊邊緣不連續，如果直接用它的微分，每塊石頭的邊緣都會出現雜點。視差在距離 45 到 80 單位之間逐漸消失，遠處只剩下法線貼圖。
 
 ![由左到右：平面的牆、加上法線貼圖、再加上視差](images/parallax.jpg)
+
+### 火車上的貼紙
+
+程式位置：`src/world/Stickers.cpp`、`src/core/StickerArt.cpp`、`src/render/StickerBook.cpp`、`src/ui/StickerTool.cpp`。
+
+一張貼紙有車廂、中心點、法線、上方向和邊長。這些數值都使用車廂自己的座標，所以貼紙會跟著火車移動。
+
+1. **找位置。** 滑鼠的射線和車身的三角形求交（Möller-Trumbore）。程式在交點周圍再射出 8 條射線，把法線平均，所以貼紙不會因為窗框或飾條而突然傾斜。
+2. **裁切。** 貼紙沿著法線投影，範圍是一個方盒。程式取出方盒裡的車身三角形，用方盒的六個平面裁切，留下來的多邊形就是貼紙的網格。因此貼紙會沿著鍋爐彎曲，也會貼在窗框上。和投影方向幾乎平行的面會略過，不然圖片會被拉成長條。
+3. **貼圖座標。** 頂點在方盒裡的位置就是貼圖座標，公式在下面。
+4. **繪製。** 貼紙和車身的表面重疊，所以用 polygon offset 往鏡頭移近一點。後貼的移近得比較多，會蓋住先貼的。Alpha 小於 0.5 的像素直接丟棄，其餘的像素和車身使用同一套上色，所以貼紙也有網點和陰影。
+
+$$
+u = \frac{(p - c)\cdot r}{s} + \frac12, \qquad v = \frac{(p - c)\cdot t}{s} + \frac12
+$$
+
+$p$ 是頂點，$c$ 是貼紙的中心點，$r$ 和 $t$ 是貼紙的右方向和上方向，$s$ 是邊長。
+
+拖曳時，只有正在移動的那一張需要重新裁切。
+
+內建的 8 張貼紙沒有圖檔。程式用有號距離函數（signed distance function）組合圖形，畫成 256×256 的貼圖，最外面是一圈白邊。使用者的圖片會縮小到邊長最多 1024，並在外圍加上透明的邊，避免邊緣的顏色被拉長。
+
+![貼紙沿著鍋爐彎曲，也蓋過車身的飾條](images/stickers.jpg)
 
 ## 14. 天氣、燈塔和船
 
@@ -780,9 +834,9 @@ $a$ 從 0 增加到 1。$m<0$ 的立方體整塊消失，即將消失的立方�
 
 程式位置：`src/core`。
 
-- **L-system 棕櫚樹。** 第一組規則 $T\to F{+}T$ 展開 7 次，長出樹幹。接著 $T$ 變成樹冠，每片葉子再由 $L\to S\,v\,L$ 展開 6 次。Turtle 解讀符號：`F` 是樹幹、`+` 是彎曲、`S` 是葉片、`v` 是下垂、`[` 和 `]` 儲存並恢復狀態。場景使用 4 種不同參數的樹。
+- **L-system 棕櫚樹。** 第一組規則 $T\to F{+}T$ 展開 7 次，長出樹幹。接著 $T$ 變成樹冠，每片葉子再由 $L\to S\,v\,L$ 展開 6 次。Turtle 解讀符號：`F` 是樹幹、`+` 是彎曲、`S` 是葉片、`v` 是下垂、`[` 和 `]` 儲存並恢復狀態。場景使用 8 種不同參數的樹。
 - **Loop subdivision。** 海怪、海龍的頭骨和下巴由低面數的控制網格產生，可以細分 0 到 3 次。新的邊點是 $\tfrac38(a+b)+\tfrac18(c+d)$。舊頂點移到 $(1-n\beta)v+\beta\sum v_j$，其中 $\beta=\tfrac1n\left(\tfrac58-\left(\tfrac38+\tfrac14\cos\tfrac{2\pi}{n}\right)^2\right)$。邊界保持固定。顏色記錄在面的角落，所以不同顏色的分界線在細分後仍然清楚。
-- **參數化模型。** 燈塔、棕櫚樹、岩石和島嶼都由一組參數產生。例如燈塔的參數是高度、半徑和條紋數，岩石的參數是大小、粗糙度和亂數種子。相同的參數一定得到相同的模型。
+- **參數化模型。** 燈塔、棕櫚樹、岩石和島嶼都由一組參數產生。例如燈塔的參數是高度、半徑、條紋數和油漆的顏色，岩石的參數是大小、粗糙度和亂數種子。相同的參數一定得到相同的模型。
 - **旋轉體。** 燈塔、浮標和許多火車零件使用 `lathe()`，把輪廓繞 Y 軸旋轉。
 - **島嶼。** 島嶼使用沿海岸線排列的極座標網格。高度由三座山峰、分形雜訊和階梯狀的地形組成。草地、沙地和岩石的分界會切開三角形，所以邊界是平順的線條。
 - **岩石。** 岩石是擾動後的橢球面點集的凸包。
@@ -814,6 +868,27 @@ $a$ 從 0 增加到 1。$m<0$ 的立方體整塊消失，即將消失的立方�
 | 3 | 23,156 | 38,772 |
 
 ![Showcase 並排顯示海龍的四個等級](images/dragon-levels.jpg)
+
+### Parametric instancing
+
+程式位置：`src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp`、`src/render/WorldRenderer.cpp`。
+
+Parametric instancing 是一種建模方法：同一類物件只寫一個產生函式，每個成員只差幾個參數。
+
+| 函式 | 參數 | 預設場景裡的成員 |
+| --- | --- | --- |
+| `models::island` | 半徑、高度、水下深度、平台大小、網格密度、種子 | 5 座島 |
+| `models::lighthouse` | 高度、半徑、條紋數、顏色 | 2 座：高 34、紅白相間 7 段；高 24、藍白相間 3 段 |
+| `models::palm` | 高度、傾斜、葉數、種子、精細度、L-system 的步數 | 8 種樹，共 83 棵 |
+| `models::rock` | 大小、粗糙度、種子 | 6 種岩石，共 60 顆 |
+
+`kPalmKinds` 和 `kRockKinds` 是樹和岩石的參數表，每一列產生一個網格。之後每一棵樹再得到自己的位置、方向、大小（0.8 到 1.25 倍）和明暗。擺放時會避開陡坡、燈塔和軌道。
+
+這和 GPU instancing 不同。GPU instancing 是效能技巧：同一個網格用一次 draw call 畫出很多份，見第 24 節。這裡先用參數產生不同的網格，再用 GPU instancing 重複畫出每一種。
+
+導覽的 ONE RULE, MANY SHAPES 把六座燈塔、六棵樹和六顆岩石排成三列，每個成員上方是它的參數。
+
+![同一個函式產生的六棵棕櫚樹，上方是各自的參數](images/families.jpg)
 
 ### 參數化的島
 
@@ -1066,7 +1141,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 | --- | --- | --- |
 | Instancing | 同一種樹、岩石、枕木、車輪和海鷗只用一次 draw call。 | `Instancing` |
 | 視錐剔除 | 用包圍球測試 6 個平面。反射和折射 pass 另外測試 clip plane。 | `Frustum culling` |
-| 細節層次（LOD） | 棕櫚樹有 984 和 276 個三角形的兩種模型，距離鏡頭約 130 單位時切換。變近和變遠的界線相差 16 單位，所以樹不會在邊界上閃爍。 | `Level of detail` |
+| 細節層次（LOD） | 每種棕櫚樹都有精細和簡單兩種模型（720 到 1,248 和 204 到 348 個三角形），距離鏡頭約 130 單位時切換。變近和變遠的界線相差 16 單位，所以樹不會在邊界上閃爍。 | `Level of detail` |
 | 自適應取樣 | 見第 8 節。 | `Adaptive rails` |
 | 靜態陰影快取 | 連續 20 個 frame 沒有改變的物件，只畫進另一張深度貼圖一次。之後每個 frame 複製這張貼圖，再加上移動中的物件。遠處和近處的陰影貼圖各有一張快取。 | `Cached static shadows` |
 | 略過深水 | 水面不透明，所以鏡頭高於水面 8 單位時，主畫面不畫水面下 8 單位以下的部分。折射 pass 仍然會畫。 | `Skip deep water` |
@@ -1119,16 +1194,16 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 
 | 設定 | Draw call | 三角形 |
 | --- | ---: | ---: |
-| 全部開啟 | 186 | 1,284,232 |
-| 關閉 `Instancing` | 1,045 | 960,983 |
-| 關閉 `Frustum culling` | 211 | 1,475,568 |
-| 關閉 `Level of detail` | 160 | 1,402,165 |
-| 關閉 `Adaptive rails` | 186 | 1,386,700 |
-| 關閉 `Cached static shadows` | 195 | 1,383,402 |
-| 關閉 `Water tile culling` | 186 | 1,414,002 |
-| 全部關閉 | 2,946 | 2,075,477 |
+| 全部開啟 | 236 | 1,292,701 |
+| 關閉 `Instancing` | 1,043 | 963,786 |
+| 關閉 `Frustum culling` | 260 | 1,483,840 |
+| 關閉 `Level of detail` | 190 | 1,415,985 |
+| 關閉 `Adaptive rails` | 236 | 1,395,489 |
+| 關閉 `Cached static shadows` | 248 | 1,391,788 |
+| 關閉 `Water tile culling` | 236 | 1,422,887 |
+| 全部關閉 | 2,946 | 2,091,047 |
 
-- 第二次「全部開啟」是 182 次 draw call 和 1,267,644 個三角形，和第一次相差大約 1 % 到 2 %。比這更小的差距沒有意義。
+- 第二次「全部開啟」是 231 次 draw call 和 1,275,988 個三角形，和第一次相差大約 1 % 到 2 %。比這更小的差距沒有意義。
 - `Instancing` 減少的是 CPU 呼叫 OpenGL 的次數。關閉時三角形反而比較少，因為每棵樹分開繪製，也分開剔除；使用 instancing 時，整群樹一起畫。
 - `Skip deep water`、`Half-size reflection` 和 `Caustics at 30 Hz` 減少的是像素和更新的次數，不會出現在這張表，只能從 GPU 時間看出來。
 
@@ -1137,7 +1212,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。
 
-一共有 40 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
+一共有 41 個測試，執行時都不會出現視窗。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
 
 | 範圍 | 測試 | 檢查的內容 |
 | --- | --- | --- |
@@ -1148,7 +1223,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 | 動畫 | `test_ik`、`test_flock`、`test_fish`、`test_boss_face`、`test_boats` | 觸手的長度和角度上限、海鷗不穿過地形、飛魚的路徑、海龍的眼睛大多張開，以及船不碰到軌道和島嶼。 |
 | 水面和天氣 | `test_water`、`test_focus`、`test_weather`、`test_beam`、`test_whirlpool` | 浪高、焦散的範圍、閃電的間隔、光束和漩渦的位置。 |
 | 鏡頭 | `test_camera`、`test_chase_camera` | 鏡頭不低於地面，追蹤鏡頭能通過隧道。 |
-| 編輯器 | `test_picking`、`test_editor` | 選取、復原和重做、量測報表。 |
+| 編輯器 | `test_picking`、`test_editor`、`test_stickers` | 選取、復原和重做、量測報表，以及貼紙的裁切、拖曳和存檔。 |
 | 遊戲 | `test_game`、`test_boss`、`test_boss_view`、`test_round`、`test_ink_bombs`、`test_bonus`、`test_rank`、`test_hints`、`test_pointer` | 規則、海龍的位置和攻擊、道具、評等、提示、滑鼠瞄準，以及用電腦玩家玩完整局。 |
 | 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_keys`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、Windows 不攔截遊戲的按鍵、導覽的每一站，以及錄影的時間和分工。 |
 | 聲音 | `test_synth` | 合成的聲音不會破音，音量在限制之內。 |
@@ -1162,6 +1237,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 波動方程式沒有考慮島嶼，漣漪會穿過陸地。漂浮的物件只跟著正弦波起伏，不會跟著漣漪移動。
 - 焦散只出現在鏡頭附近，最遠是 128 單位。所有深度共用深度 7 的聚焦結果，所以很淺或很深的地方，亮紋的銳利程度只是近似。
 - 遠處的陰影範圍依啟動時的場景設定。軌道拉到五座島之外時，那裡可能沒有陰影。海鷗沒有陰影。
+- 寫實風格只改變光照和材質，模型仍然是卡通造型。
 - 視差只改變岩壁裡面的樣子，岩壁的輪廓仍然是平滑的拱形。
 - 軌道低於 10 單位時，大浪的浪峰會穿過火車。
 
@@ -1172,6 +1248,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 程式不會檢查使用者用控制點編輯的軌道是否和自己相交。插入的迴圈也不會避開地形。
 - 軌道彼此太近時，可能有一段找不到放支架的位置。
 - `Interpolating` 使用均勻的參數。控制點的間距差異很大時，曲線會往外甩。
+- 貼紙只能貼在車身上，不能貼在車輪、連桿和乘客身上。半透明的像素會變成完全透明或完全不透明。
 - 棕櫚樹和岩石的群組不會逐一剔除，岩石也沒有依距離降低細節（LOD）。
 
 ### 遊戲

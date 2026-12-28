@@ -60,6 +60,10 @@ void main()
     vec3 ink = vec3(0.095, 0.065, 0.13);
     vec3 drawn = mix(paper, mix(paper, ink, 0.62), shade > 0.03 ? dots : 0.0);
     drawn = mix(ink, drawn, smoothstep(0.10, 0.17, light));
+    if (uStyle == STYLE_REALISTIC) { // no lines there that could show the shapes: an old photograph
+        float grey = dot(color, vec3(0.30, 0.55, 0.15));
+        drawn = 0.92 * pow(clamp(1.25 * grey, 0.0, 1.0), 0.72) * vec3(1.0, 0.90, 0.74) + vec3(0.012, 0.009, 0.008);
+    }
 
     float missing = max(uPaper * (1.0 - colored), uPage);
     color = mix(color, drawn, missing);

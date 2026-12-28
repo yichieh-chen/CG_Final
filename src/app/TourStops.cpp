@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <utility>
 
 namespace tour {
@@ -494,15 +495,155 @@ Stop sweep()
     return stop;
 }
 
+const glm::vec3 kBuildingSite{8.0f, 0.0f, 150.0f};
+
+std::string numbered(const char* name, float value)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%s %.0f", name, static_cast<double>(value));
+    return text;
+}
+
+std::shared_ptr<const MeshData> shared(MeshData mesh)
+{
+    return std::make_shared<const MeshData>(std::move(mesh));
+}
+
+BuiltModel builtPalm(const models::PalmParams& params, const glm::mat4& place)
+{
+    models::Palm palm = models::palm(params);
+    return {shared(std::move(palm.mesh)), place, BuiltModel::Surface::Palm, palm.crown};
+}
+
+// Three families on stands in the sea, a row for each: all members of a row come from one function, and
+// their numbers stand over them.
+struct Family {
+    struct Member {
+        BuiltModel model;
+        std::string numbers;
+        float top = 0.0f; // where they stand, above its origin
+    };
+    float from = 0.0f; // seconds
+    std::vector<Check> letters; // what the numbers mean
+    std::vector<Member> members;
+};
+constexpr int kMembers = 6;
+constexpr float kStandTop = 1.8f;
+constexpr float kPalmRow = 2.9f; // seconds
+constexpr float kRockRow = 5.6f;
+
+std::vector<Family> makeFamilies()
+{
+    constexpr float kBetween = 14.4f;
+    const auto place = [](int member, float row) {
+        const float x = kBetween * (static_cast<float>(member) - 0.5f * static_cast<float>(kMembers - 1));
+        return glm::translate(glm::mat4(1.0f), kBuildingSite + glm::vec3(x, kStandTop, row));
+    };
+    const auto text = [](const char* format, auto... values) {
+        char line[48];
+        std::snprintf(line, sizeof(line), format, values...);
+        return std::string(line);
+    };
+    const auto real = [](float value) { return static_cast<double>(value); };
+
+    const models::LighthouseParams towers[kMembers] = {
+        {13.0f, 2.0f, 2}, {17.0f, 3.4f, 3, 0x2E6FA8}, {21.0f, 2.4f, 9}, {25.0f, 3.9f, 4, 0x2E6FA8}, {30.0f, 2.8f, 6}, {34.0f, 4.4f, 7, 0x2E6FA8}};
+    const models::PalmParams palms[kMembers] = {
+        {6.0f, 0.0f, 5, 11}, {8.0f, 0.5f, 7, 12}, {10.0f, 0.1f, 12, 13}, {12.0f, 0.6f, 6, 14}, {14.0f, 0.2f, 9, 15}, {16.0f, 0.4f, 14, 16}};
+    const models::RockParams rocks[kMembers] = {{1.8f, 0.0f, 3}, {2.3f, 0.6f, 4}, {2.8f, 0.2f, 5}, {3.3f, 0.7f, 6}, {3.8f, 0.4f, 7}, {4.3f, 0.1f, 8}};
+
+    std::vector<Family> families = {
+        {0.3f, {{"H = HEIGHT", true}, {"R = RADIUS", true}, {"S = STRIPES", true}}, {}},
+        {kPalmRow, {{"H = HEIGHT", true}, {"L = LEAN", true}, {"F = FRONDS", true}}, {}},
+        {kRockRow, {{"S = SIZE", true}, {"R = ROUGHNESS", true}}, {}},
+    };
+    for (int i = 0; i < kMembers; ++i) {
+        const models::LighthouseParams& tower = towers[i];
+        families[0].members.push_back({{shared(models::lighthouse(tower)), place(i, -17.0f)},
+                                       text("H%.0f R%.1f S%d", real(tower.height), real(tower.radius), tower.stripes), tower.height});
+        const models::PalmParams& palm = palms[i];
+        families[1].members.push_back({builtPalm(palm, place(i, -1.0f)), text("H%.0f L%.1f F%d", real(palm.height), real(palm.lean), palm.fronds),
+                                       1.1f * palm.height + (i % 2 == 0 ? 0.0f : 5.5f)}); // or the plates would overlap
+        const models::RockParams& rock = rocks[i];
+        const glm::mat4 lifted = glm::translate(place(i, 14.0f), glm::vec3(0.0f, 0.5f * rock.size, 0.0f));
+        families[2].members.push_back({{shared(models::rock(rock)), lifted, BuiltModel::Surface::Rock}, text("S%.1f R%.1f", real(rock.size), real(rock.roughness)), rock.size});
+    }
+    return families;
+}
+
+// How far a member has grown.
+float grown(const Family& family, size_t member, float seconds)
+{
+    const float from = family.from + 0.12f * static_cast<float>(member);
+    return smooth(from, from + 0.4f, seconds);
+}
+
+Stop families()
+{
+    Stop stop{"ONE RULE, MANY SHAPES", "One function makes all shapes of a row. Only its numbers differ.", kParametric, 8.4f, 2.2f};
+    stop.track = "three_tunnels.txt";
+    stop.boats = false;
+    stop.trainAt = 330.0f;
+    stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(0.0f, 15.0f, -17.0f), 0.0f, 9.0f, 86.0f},
+                                       {2.4f, kBuildingSite + glm::vec3(0.0f, 15.0f, -17.0f), 0.0f, 9.0f, 82.0f},
+                                       {3.4f, kBuildingSite + glm::vec3(0.0f, 7.0f, -1.0f), 0.0f, 13.0f, 74.0f},
+                                       {5.1f, kBuildingSite + glm::vec3(0.0f, 7.0f, -1.0f), 0.0f, 13.0f, 72.0f},
+                                       {6.4f, kBuildingSite + glm::vec3(0.0f, 4.0f, 12.0f), 0.0f, 19.0f, 62.0f},
+                                       {7.1f, kBuildingSite + glm::vec3(0.0f, 4.0f, 12.0f), 0.0f, 19.0f, 63.0f},
+                                       {8.4f, kBuildingSite + glm::vec3(0.0f, 9.0f, 0.0f), 0.0f, 18.0f, 88.0f}}}};
+    stop.cues = {
+        {0.0f, "6 LIGHTHOUSES", Tone::Plain},
+        {kPalmRow, "6 PALMS", Tone::Plain},
+        {kRockRow, "6 ROCKS", Tone::Plain},
+    };
+    const auto rows = std::make_shared<std::vector<Family>>(); // made when they are first seen
+    const auto stand = std::make_shared<std::shared_ptr<const MeshData>>();
+    stop.animate = [rows, stand](Targets& t, float seconds) {
+        if (rows->empty()) {
+            *rows = makeFamilies();
+            *stand = shared(models::lathe({{8.0f, kSeaFloorY - 3.0f}, {6.2f, -1.4f}, {6.6f, -1.2f}, {6.6f, -0.3f}, {6.2f, 0.0f}}, 24, {0.52f, 0.47f, 0.42f}));
+        }
+        t.world.built.clear();
+        for (const Family& family : *rows)
+            for (size_t i = 0; i < family.members.size(); ++i) {
+                const float size = grown(family, i, seconds);
+                if (size <= 0.0f)
+                    continue;
+                BuiltModel model = family.members[i].model;
+                glm::vec3 foot(model.transform[3]);
+                foot.y = kStandTop;
+                t.world.built.push_back({*stand, glm::translate(glm::mat4(1.0f), foot), BuiltModel::Surface::Rock});
+                model.transform = glm::scale(model.transform, glm::vec3(size));
+                t.world.built.push_back(std::move(model));
+            }
+    };
+    stop.marks = [rows](const Targets&, float seconds) {
+        Marks marks;
+        const Family* shown = nullptr;
+        for (const Family& family : *rows)
+            if (seconds >= family.from)
+                shown = &family;
+        if (!shown)
+            return marks;
+        marks.checks = shown->letters;
+        for (size_t i = 0; i < shown->members.size(); ++i) {
+            const Family::Member& member = shown->members[i];
+            if (grown(*shown, i, seconds) >= 1.0f)
+                marks.labels.push_back({glm::vec3(member.model.transform[3]) + glm::vec3(0.0f, member.top, 0.0f), member.numbers});
+        }
+        return marks;
+    };
+    return stop;
+}
+
 // An island that comes up from the sea, a lighthouse that gets its height and stripes, and palms
 // that grow step by step: all of it from numbers and rules.
-const glm::vec3 kBuildingSite{8.0f, 0.0f, 150.0f};
-constexpr float kTowerFrom = 2.4f;
-constexpr float kPalmsFrom = 4.6f;
-constexpr float kPalmStep = 0.22f; // seconds for a step of the L-system
+constexpr float kTowerFrom = 1.9f;
+constexpr float kPalmsFrom = 3.6f;
+constexpr float kPalmStep = 0.2f; // seconds for a step of the L-system
 
-float islandShare(float seconds) { return smooth(0.3f, 2.0f, seconds); }
-float towerShare(float seconds) { return smooth(kTowerFrom, kTowerFrom + 1.6f, seconds); }
+float islandShare(float seconds) { return smooth(0.2f, 1.7f, seconds); }
+float towerShare(float seconds) { return smooth(kTowerFrom, kTowerFrom + 1.4f, seconds); }
 
 models::IslandParams builtIsland(float seconds)
 {
@@ -530,46 +671,66 @@ int palmSteps(float seconds)
     return std::clamp(static_cast<int>((seconds - kPalmsFrom) / kPalmStep) + 1, 0, models::kPalmSteps);
 }
 
-std::string numbered(const char* name, float value)
-{
-    char text[32];
-    std::snprintf(text, sizeof(text), "%s %.0f", name, static_cast<double>(value));
-    return text;
-}
+// The models of the island, and the numbers that they were made from: what has its size is not made again.
+struct Workshop {
+    float islandShare = -1.0f;
+    float towerShare = -1.0f;
+    int palmSteps = -1;
+    models::Island island;
+    BuiltModel ground;
+    BuiltModel tower;
+    std::vector<BuiltModel> palms;
 
-void build(World& world, float seconds)
-{
-    const models::Island island = models::island(builtIsland(seconds));
-    const glm::mat4 site = glm::translate(glm::mat4(1.0f), kBuildingSite);
-    MeshData mesh;
-    mesh.append(island.mesh, site);
-    if (seconds >= kTowerFrom)
-        mesh.append(models::lighthouse(builtTower(seconds)), glm::translate(site, glm::vec3(-5.0f, island.height(-5.0f, -4.0f) - 0.4f, -4.0f)));
-    const int steps = palmSteps(seconds);
-    constexpr glm::vec2 kPalms[] = {{6.0f, 8.0f}, {13.0f, 2.0f}, {-12.0f, 9.0f}};
-    for (size_t i = 0; steps > 0 && i < std::size(kPalms); ++i) {
-        models::PalmParams params;
-        params.height = 15.0f;
-        params.seed = 11 + static_cast<unsigned>(i);
-        params.steps = steps;
-        mesh.append(models::palm(params).mesh, glm::translate(site, glm::vec3(kPalms[i].x, island.height(kPalms[i].x, kPalms[i].y) - 0.2f, kPalms[i].y)));
+    void build(World& world, float seconds)
+    {
+        const auto place = [this](float x, float z, float sink) {
+            return glm::translate(glm::mat4(1.0f), kBuildingSite + glm::vec3(x, island.height(x, z) - sink, z));
+        };
+        if (const float share = tour::islandShare(seconds); share != islandShare) {
+            islandShare = share;
+            island = models::island(builtIsland(seconds));
+            ground = {shared(island.mesh), glm::translate(glm::mat4(1.0f), kBuildingSite), BuiltModel::Surface::Ground};
+            towerShare = -1.0f; // it stands on the ground
+            palmSteps = -1;
+        }
+        world.built.assign(1, ground);
+        if (seconds >= kTowerFrom) {
+            if (const float share = tour::towerShare(seconds); share != towerShare) {
+                towerShare = share;
+                tower = {shared(models::lighthouse(builtTower(seconds))), place(-5.0f, -4.0f, 0.4f)};
+            }
+            world.built.push_back(tower);
+        }
+        if (const int steps = tour::palmSteps(seconds); steps != palmSteps) {
+            palmSteps = steps;
+            palms.clear();
+            constexpr glm::vec2 kPalms[] = {{6.0f, 8.0f}, {13.0f, 2.0f}, {-12.0f, 9.0f}};
+            for (size_t i = 0; steps > 0 && i < std::size(kPalms); ++i) {
+                models::PalmParams params;
+                params.height = 15.0f;
+                params.seed = 11 + static_cast<unsigned>(i);
+                params.steps = steps;
+                palms.push_back(builtPalm(params, place(kPalms[i].x, kPalms[i].y, 0.2f)));
+            }
+        }
+        world.built.insert(world.built.end(), palms.begin(), palms.end());
     }
-    world.dynamicMeshes.assign(1, std::move(mesh));
-}
+};
 
 Stop fromRules()
 {
-    Stop stop{"AN ISLAND FROM NUMBERS", "Numbers shape the island. A rule lets the palms grow.", kParametric, 9.0f, 8.4f};
+    Stop stop{"AN ISLAND FROM NUMBERS", "Numbers shape the island. A rule lets the palms grow.", kParametric, 7.2f, 6.8f};
     stop.track = "three_tunnels.txt";
     stop.boats = false;
     stop.trainAt = 380.0f;
-    stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(-4.0f, 5.0f, 0.0f), -10.0f, 12.0f, 66.0f}, {9.0f, kBuildingSite + glm::vec3(-4.0f, 10.0f, 0.0f), -40.0f, 9.0f, 72.0f}}}};
+    stop.shots = {{0.0f, View::World, {{0.0f, kBuildingSite + glm::vec3(-4.0f, 5.0f, 0.0f), -10.0f, 12.0f, 66.0f}, {7.2f, kBuildingSite + glm::vec3(-4.0f, 10.0f, 0.0f), -40.0f, 9.0f, 72.0f}}}};
     stop.cues = {
         {0.0f, "ISLAND", Tone::Plain},
         {kTowerFrom, "LIGHTHOUSE", Tone::Plain},
         {kPalmsFrom, "L-SYSTEM", Tone::Plain, nullptr, kModeling},
     };
-    stop.animate = [](Targets& t, float seconds) { build(t.world, seconds); };
+    const auto workshop = std::make_shared<Workshop>();
+    stop.animate = [workshop](Targets& t, float seconds) { workshop->build(t.world, seconds); };
     stop.marks = [](const Targets&, float seconds) {
         const models::IslandParams island = builtIsland(seconds);
         Marks marks;
@@ -813,7 +974,8 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
             brief(pixels(), 5.4f),
             brief(lessWork(tricks), 8.2f, 1.15f),
             brief(sweep(), 7.2f, 1.18f),
-            brief(fromRules(), 7.6f, 1.18f),
+            brief(families(), 7.4f, 1.13f),
+            brief(fromRules(), 6.2f, 1.15f),
             brief(subdivision(), 6.4f, 1.15f),
             brief(animation(), 7.2f, 1.18f),
             brief(weather(), 8.0f),
@@ -825,7 +987,7 @@ std::vector<Stop> stops(const std::vector<PerformanceTrick>& tricks, Cut cut)
         };
     }
     return {opening(), curves(), arcLength(), gravity(), drawnTrack(), waves(), mirror(), whirlpool(), comic(), rock(), shaders(),
-            lessWork(tricks), sweep(), fromRules(), subdivision(), animation(), weather(), fight(), arms(), brokenTrack(), ending()};
+            lessWork(tricks), sweep(), families(), fromRules(), subdivision(), animation(), weather(), fight(), arms(), brokenTrack(), ending()};
 }
 
 CameraPose poseAt(const Shot& shot, float seconds, const Targets& targets)

@@ -480,6 +480,7 @@ void Water::draw(const FrameContext& frame)
     shader.set("uMood", frame.mood());
     shader.set("uRain", frame.rain);
     shader.set("uBolt", frame.bolt);
+    shader.set("uStyle", static_cast<int>(frame.style));
     shader.set("uComic", frame.comic);
     shader.set("uPixelScale", frame.pixelScale());
     LightBeam::setUniforms(shader, frame);

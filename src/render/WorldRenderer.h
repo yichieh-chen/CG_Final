@@ -8,6 +8,7 @@
 #include "world/World.h"
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -90,6 +91,7 @@ private:
     void addGroup(const InstanceGroup& group, bool instancing);
     // Puts the instances in place and adds the group; the buffer stays as it is when nothing moved.
     void addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing);
+    void addBuilt(const World& world);
     void addTrain(const World& world, const WorldViewSettings& settings);
     void addStickers(const World& world, const WorldViewSettings& settings);
     void addFlock(const World& world, bool instancing);
@@ -144,6 +146,7 @@ private:
     };
     std::unordered_map<const MeshData*, PropMesh> m_propMeshes;
     std::vector<Mesh> m_dynamic;
+    std::map<std::shared_ptr<const MeshData>, Mesh> m_built;
     MarchingCubes m_inkSurface;
     Mesh m_ink;
 

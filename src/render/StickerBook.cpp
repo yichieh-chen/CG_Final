@@ -42,6 +42,7 @@ std::optional<stickerart::Image> readPicture(const fs::path& path)
         return std::nullopt;
     stbi_set_flip_vertically_on_load_thread(1);
     unsigned char* pixels = stbi_load_from_memory(data.data(), length, &width, &height, &channels, 4);
+    stbi_set_flip_vertically_on_load_thread(0); // this thread also loads some of the height maps
     if (!pixels)
         return std::nullopt;
     stickerart::Image image = stickerart::fit(pixels, width, height, kMostPixels);

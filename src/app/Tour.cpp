@@ -199,6 +199,7 @@ void Tour::clearStage()
     t.sketch.cancel();
     t.world.props.clear();
     t.world.dynamicMeshes.clear();
+    t.world.built.clear();
     t.world.ink.clear();
     t.world.gapBegin = t.world.gapEnd = 0.0f;
 }

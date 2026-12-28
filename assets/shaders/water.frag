@@ -193,9 +193,9 @@ vec3 wallFront(vec3 color, Wall wall, float sunBehind)
 
     // Dots lead from the sea ahead of the wave to its dark foot, and from there to the next band.
     vec3 foot = WATER_DEEP * vec3(0.55, 0.45, 0.72);
-    color = mix(color, foot, front * halftone(gl_FragCoord.xy, 7.0, 0.8 * (1.0 - smoothstep(1.2, 2.3, wall.ahead))));
+    color = mix(color, foot, front * comicDots(gl_FragCoord.xy, 7.0, 0.8 * (1.0 - smoothstep(1.2, 2.3, wall.ahead))));
     vec3 face = mix(foot, mix(WATER_DEEP, WATER_SHALLOW, 0.20), flatStep(0.34, level));
-    face = mix(face, foot, halftone(gl_FragCoord.xy, 7.0, 0.9 * (1.0 - smoothstep(0.22, 0.62, level))));
+    face = mix(face, foot, comicDots(gl_FragCoord.xy, 7.0, 0.9 * (1.0 - smoothstep(0.22, 0.62, level))));
     face = mix(face, mix(WATER_DEEP, WATER_SHALLOW, 0.55), flatStep(0.60, level));
     face = mix(face, mix(1.1 * WATER_SHALLOW, vec3(1.10, 0.42, 0.15), sunBehind), flatStep(0.78, level));
     float strokes = valueNoise(p * vec2(2.6, 0.08) + 9.0) - 1.1 * abs(wall.level - 0.4);
@@ -221,6 +221,29 @@ float wallFoam(Wall wall)
 }
 
 vec3 skyAt(vec3 direction) { return skyFlash(texture(uSky, direction)); }
+
+// The surface in the realistic style: sky in the waves by Schlick's Fresnel term, the sun on a rough surface, and
+// light that shines through the crests. mirrored = the picture of the scene in the calmer surface, seen along reflected.
+vec3 realWater(vec3 transmitted, vec3 mirrored, vec3 reflected, vec3 ray, vec3 n, float height, float lost, float pixelAlong)
+{
+    vec3 r = reflect(ray, n);
+    r.y = abs(r.y) + 0.01;
+    vec3 sky = min(skyAt(r), vec3(3.0));
+    float solid = smoothstep(0.02, 0.10, length(mirrored - skyAt(reflected))); // something else than sky is mirrored
+    sky = mix(sky, mirrored, uSceneReflection == 1 ? 0.85 * solid * (1.0 - lost) : 0.0);
+
+    float slope = clamp(0.5 + 0.5 * height / max(uSwellHeight, 0.4), 0.0, 1.0);
+    float against = max(dot(ray, normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0);
+    vec3 body = transmitted + WATER_SHALLOW * (0.35 * slope * slope + 0.6 * against * against * against * smoothstep(0.55, 1.0, slope)) * sunlight();
+
+    float facing = max(-dot(ray, n), 0.03 + 0.20 * lost);
+    vec3 color = mix(body, sky, 0.02 + 0.98 * pow(1.0 - min(facing, 1.0), 5.0));
+    vec3 sun = sunInSky(uSunDir);
+    sun = normalize(vec3(sun.x, max(sun.y, 0.02), sun.z));
+    float roughness = mix(0.16, 0.42, smoothstep(0.05, 8.0, pixelAlong)); // waves too small to be seen
+    color += min(0.05 * microfacets(n, -ray, sun, roughness), 6.0) * vec3(11.0, 5.9, 2.6) * sunIsOut();
+    return color + vec3(0.8, 0.9, 1.1) * uMood.z * boltGlint(vWorld, reflected);
+}
 
 void main()
 {
@@ -295,7 +318,13 @@ void main()
             float path = depth / steepness;
             vec3 body = mix(WATER_SHALLOW, WATER_DEEP, smoothstep(0.0, 16.0, depth));
             murk = max(1.0 - exp(-0.035 * path - 0.003 * depth * depth), lost);
-            transmitted = mix(transmitted, body, murk);
+            if (uStyle == STYLE_REALISTIC) {
+                // Water swallows red light first. What it scatters back has its own colour.
+                vec3 left = exp(-vec3(0.34, 0.11, 0.085) * path) * (1.0 - lost);
+                transmitted = transmitted * left + (1.3 * WATER_DEEP + 0.25 * exp(-0.12 * depth) * WATER_SHALLOW) * (1.0 - left);
+            } else {
+                transmitted = mix(transmitted, body, murk);
+            }
             float lap = 0.9 + 0.5 * sin(uTime * 1.3 + 6.0 * valueNoise(vFlat * 0.15));
             // The distance term keeps foam off wave faces with nothing close behind them.
             float gap = max(vWorld.y - straight.y, 0.2 * distance(straight, vWorld));
@@ -310,41 +339,60 @@ void main()
 
     // Over a clear bottom the reflection holds back, so that the light on it can be seen from low cameras too.
     float share = (0.12 + 0.75 * mirror) * mix(0.55, 1.0, smoothstep(0.1, 0.6, murk));
+    if (uStyle == STYLE_WOODBLOCK && uUnderwater == 0) { // the sea is printed in shades of one blue
+        float bright = dot(reflection, vec3(0.3, 0.6, 0.1));
+        reflection = byMood(1.0, 0.75, 0.6) * mix(vec3(0.03, 0.12, 0.27), vec3(0.42, 0.62, 0.62), smoothstep(0.15, 1.3, bright));
+        share *= 0.75;
+    }
     vec3 color = mix(transmitted, reflection, uUnderwater == 1 ? mirror : share);
 
     if (uUnderwater == 0) {
-        // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
-        // sunset and one for the backs of the waves, a pale band on the crests.
         float height = swell.x + ripples.x + detail.x;
-        float dots = 0.55 * (1.0 - smoothstep(0.3, 1.6, pixel.along)); // far away, troughs are smaller than the dots
-        dots *= smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height));
-        color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * dots));
         float lean = dot(broad.yz + 0.7 * detail.yz, normalize(uSunDir.xz)); // uphill towards the sun = turned away from it
-        float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
-        color = mix(color, color * vec3(0.66, 0.60, 0.78), tone * flatStep(0.10, lean));
-        color = mix(color, color * 1.15 + sunlight() * vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
-        color = mix(color, color * 1.2 + sunlight() * vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
-        // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
-        vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
-        vec3 flatSun = normalize(sunInSky(uSunDir) * vec3(1.0, 0.45, 1.0));
-        float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
-        color = mix(color, mix(vec3(1.25, 0.72, 0.26), vec3(1.25, 0.42, 0.12), uMood.x), 0.92 * glint * sunIsOut() * (1.0 - lost));
-        color = mix(color, vec3(1.6, 1.4, 1.8), 0.9 * uMood.z * boltGlint(vWorld, reflected));
-        // Broken foam on tall crests, more of it the taller they are, and a faint line along every ring.
-        float patches = valueNoise(vFlat * 0.9 + uTime * 0.5);
         float tall = ripples.x - uWallHeight.y * wall.level; // the big wave has foam of its own
-        float crest = smoothstep(0.35, 0.9, tall) * smoothstep(0.0, 0.1, patches - 0.5 + 0.15 * smoothstep(1.2, 3.0, tall));
-        float ridge = 1.0 - flatStep(0.03, length(ripples.yz));
-        // Relative to the surroundings: a passing wave leaves the water raised for a while.
-        float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vFlat), 4.0).x;
-        crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
-        crest = max(crest, swellCrest(swell, travel, pixel));
+        float crest;
+        float lace = 1.0; // holes in the foam
+        if (uStyle == STYLE_REALISTIC) {
+            float fine = 1.0 - smoothstep(0.05, 1.2, pixel.along);
+            vec2 micro = texture(uHeightMap, 5.3 * detailUvA(vFlat) + 0.03 * uTime).yz + texture(uHeightMap, 3.1 * detailUvB(vFlat) - 0.02 * uTime).yz;
+            vec3 glittering = wallNormal(broad.yz + 1.25 * detail.yz + 0.03 * fine * uHeightMapStrength * micro, upright);
+            color = realWater(transmitted, reflection, reflected, ray, glittering, height, lost, pixel.along);
+            float holes = 0.55 * valueNoise(vFlat * 1.3 + 0.2 * uTime) + 0.30 * valueNoise(vFlat * 3.7) + 0.15 * valueNoise(vFlat * 11.0);
+            lace = smoothstep(0.25, 0.60, holes);
+            crest = smoothstep(0.35, 1.0, tall) * smoothstep(0.40, 0.70, holes);
+            crest = max(crest, 0.8 * smoothstep(0.60, 1.05, height / max(uSwellHeight, 0.4)) * smoothstep(0.45, 0.75, holes));
+        } else {
+            // Flat bands that follow the relief: dots in the troughs, one tone for slopes that face the
+            // sunset and one for the backs of the waves, a pale band on the crests.
+            float dots = 0.55 * (1.0 - smoothstep(0.3, 1.6, pixel.along)); // far away, troughs are smaller than the dots
+            dots *= smoothstep(0.2, 0.7, murk) * (1.0 - smoothstep(-1.1, 0.4, height));
+            color = mix(color, SHADE_INK, 0.45 * halftone(gl_FragCoord.xy, 7.0, uComic.y * dots));
+            float tone = mix(0.25, 1.0, murk); // leaves the web of light on a shallow bottom readable
+            color = mix(color, color * (uStyle == STYLE_WOODBLOCK ? vec3(0.50, 0.60, 0.74) : vec3(0.66, 0.60, 0.78)), tone * flatStep(0.10, lean));
+            color = mix(color, color * 1.15 + sunlight() * vec3(0.09, 0.027, 0.022), tone * flatStep(0.10, -lean));
+            color = mix(color, color * 1.2 + sunlight() * vec3(0.07, 0.020, 0.03), tone * flatStep(0.55, height));
+            // Paper-cut glitter: the reflected ray only has to come near the sun's direction, more loosely in height.
+            vec3 flatRay = normalize(reflected * vec3(1.0, 0.45, 1.0));
+            vec3 flatSun = normalize(sunInSky(uSunDir) * vec3(1.0, 0.45, 1.0));
+            float glint = smoothstep(0.9915, 0.9925, dot(flatRay, flatSun));
+            color = mix(color, mix(vec3(1.25, 0.72, 0.26), vec3(1.25, 0.42, 0.12), uMood.x), 0.92 * glint * sunIsOut() * (1.0 - lost));
+            color = mix(color, vec3(1.6, 1.4, 1.8), 0.9 * uMood.z * boltGlint(vWorld, reflected));
+            // Broken foam on tall crests, more of it the taller they are, and a faint line along every ring.
+            float patches = valueNoise(vFlat * 0.9 + uTime * 0.5);
+            crest = smoothstep(0.35, 0.9, tall) * smoothstep(0.0, 0.1, patches - 0.5 + 0.15 * smoothstep(1.2, 3.0, tall));
+            float ridge = 1.0 - flatStep(0.03, length(ripples.yz));
+            // Relative to the surroundings: a passing wave leaves the water raised for a while.
+            float local = ripples.x - uRippleStrength * textureLod(uRipples, rippleUv(vFlat), 4.0).x;
+            crest = max(crest, 0.5 * ridge * flatStep(0.08, local));
+            crest = max(crest, swellCrest(swell, travel, pixel));
+        }
         // The foam of the big wave replaces the patches around it until it has almost dissolved.
         crest *= 1.0 - smoothstep(0.0, 0.25, uWallShare.y) * smoothstep(0.0, 0.05, wall.level);
-        float foam = 0.85 * max(max(shore, crest), wakeFoam(vFlat, pixel.away, pixel.along, pixel.across));
+        float foam = 0.85 * max(max(lace * shore, crest), lace * wakeFoam(vFlat, pixel.away, pixel.along, pixel.across));
         if (uWallShare.y > 0.0 && abs(wall.ahead) < 4.0) {
             float sunBehind = smoothstep(0.0, 0.8, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
-            color = wallFront(color, wall, sunBehind);
+            if (uStyle != STYLE_REALISTIC)
+                color = wallFront(color, wall, sunBehind);
             foam = max(foam, wallFoam(wall));
         }
         color += beamLight(vWorld, vec3(0.0, 1.0, 0.0)) * (color + vec3(0.30, 0.12, 0.02));
@@ -359,7 +407,7 @@ void main()
         color = mix(color, FOAM_COLOR, foam);
         color = whirlpoolColor(color, vFlat, perPixel, lean);
 
-        if (lost > 0.0) {
+        if (lost > 0.0 && uStyle != STYLE_REALISTIC) {
             // Where the waves are too small to be drawn, a few long strokes stand for them.
             float underSun = smoothstep(0.970, 0.998, dot(pixel.away, normalize(uSunDir.xz))) * (1.0 - uMood.y);
             vec2 place = vFlat - 0.8 * uTime * travel;

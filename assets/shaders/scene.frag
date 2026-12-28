@@ -349,6 +349,9 @@ vec3 applyCaustics(vec3 color, vec3 albedo, vec3 n, float shadow)
     reach *= 1.0 - smoothstep(0.80, 0.97, max(abs(offset.x), abs(offset.y)));
     reach *= smoothstep(0.05, 0.30, dot(n, -ray)) * mix(0.12, 1.0, shadow);
 
+    if (uStyle == STYLE_REALISTIC)
+        return color * mix(1.0, clamp(0.55 + 0.75 * light, 0.0, 3.0), reach);
+
     float aa = clamp(fwidth(light), 0.05, 1.0);
     float glow = smoothstep(1.15 - 0.5 * aa, 1.15 + 0.5 * aa, light);
     // Only where rays really meet: the broad bright patches of a long swell stay in the glow.
@@ -366,6 +369,29 @@ vec3 eveningGlow(vec3 color, vec3 albedo)
 {
     float lit = vUv.x < -500.0 ? smoothstep(0.3, 0.8, uMood.x) * vColor.a : 0.0;
     return mix(color, vUv.x < -1500.0 ? 2.4 * albedo : vec3(1.45, 0.85, 0.30), lit);
+}
+
+// Bombs and pools of ink shine by themselves in the dark, or nobody would see them fly.
+vec3 realInk(vec3 n, vec3 v)
+{
+    float dark = max(0.5 * uMood.x, uMood.y);
+    return dark * vec3(0.75, 0.14, 0.95) * (0.10 + smoothstep(0.02, 0.5, rimOf(n, v)));
+}
+
+// What the realistic style knows about each material. Noise breaks up the even colours of the models.
+vec3 realSurface(vec3 albedo, vec3 n, vec3 v, float shadow, vec3 local)
+{
+    bool metal = uMaterial == MATERIAL_METAL || uMaterial == MATERIAL_RAIL;
+    float grey = dot(albedo, vec3(0.3, 0.6, 0.1));
+    if (uMaterial == MATERIAL_TERRAIN || uMaterial == MATERIAL_ROCK) {
+        vec3 weights = triplanarWeights(local);
+        float grain = 0.6 * triplanarNoise(2.3 * vLocalPosition, weights) + 0.4 * triplanarNoise(9.0 * vLocalPosition, weights);
+        return realShade(mix(vec3(grey), albedo, 0.72) * mix(0.55, 1.25, grain), n, v, uSunDirection, shadow, 0.92, 0.0);
+    }
+    float grain = valueNoise(6.0 * vLocalPosition.xz + 4.0 * vLocalPosition.y);
+    float roughness = metal ? 0.32 : uMaterial == MATERIAL_INK ? 0.12 : uMaterial == MATERIAL_CAVE ? 0.92 : uCreature ? 0.30 : 0.55;
+    roughness = clamp(roughness + 0.18 * (grain - 0.5), 0.08, 1.0);
+    return realShade(mix(vec3(grey), albedo, 0.85) * mix(0.88, 1.05, grain), n, v, uSunDirection, shadow, roughness, metal ? 0.85 : 0.0);
 }
 
 void main()
@@ -415,8 +441,9 @@ void main()
             shadow *= relief.sun;
             headlightReach = relief.headlight;
         }
-        color = styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
-        if (uCreature) {
+        bool real = uStyle == STYLE_REALISTIC;
+        color = real ? realSurface(albedo, n, v, shadow, local) : styleShade(albedo, n, v, uSunDirection, shadow, gl_FragCoord.xy);
+        if (uCreature && !real) {
             // Many of them are as violet as the sea after sunset: light along their edges sets them apart from it.
             // Not on flat tops, which a low camera sees at the same angle as an edge, and never wider than a
             // few pixels: an arm that points at the camera is seen at this angle on half of its skin.
@@ -426,13 +453,15 @@ void main()
             edge *= smoothstep(-0.45, -0.25, n.y) * (1.0 - smoothstep(0.45, 0.65, n.y));
             color += edge * (1.0 - uMood.z) * byMood(vec3(0.0), vec3(0.46, 0.22, 0.40), vec3(0.32, 0.20, 0.52));
         }
-        if (uMaterial == MATERIAL_METAL || uMaterial == MATERIAL_RAIL)
+        if (!real && (uMaterial == MATERIAL_METAL || uMaterial == MATERIAL_RAIL))
             color += metalHighlight(n, v, shadow) * mix(vec3(1.0), albedo, 0.4) * sunlight();
+        if (uCreature && real) // the same help for the eye as a soft shimmer
+            color += smoothstep(0.02, 0.5, rimOf(n, v)) * byMood(vec3(0.0), vec3(0.30, 0.17, 0.32), vec3(0.07, 0.08, 0.11));
         // Far away the ink lines on both sides of a rail almost meet. What they leave open would be a row of sparks.
-        if (uMaterial == MATERIAL_RAIL && !uOrtho)
+        if (!real && uMaterial == MATERIAL_RAIL && !uOrtho)
             color = mix(color, SHADE_INK, 0.85 * smoothstep(90.0, 180.0, distance(uEye, vWorldPosition) / uPixelScale));
         if (uMaterial == MATERIAL_INK)
-            color += inkGloss(n, v, shadow);
+            color += real ? realInk(n, v) : inkGloss(n, v, shadow);
         if (uUseCaustics && vWorldPosition.y < 0.0)
             color = applyCaustics(color, albedo, n, shadow);
         float sunlight = shadow * smoothstep(0.0, 0.3, dot(n, uSunDirection)) * (1.0 - max(uMood.x, uMood.y));

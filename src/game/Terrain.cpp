@@ -20,7 +20,7 @@ Terrain::Terrain(const std::vector<IslandSite>& sites)
         island.lighthouse = site.lighthouseHeight;
         if (site.lighthouseHeight > 0.0f) {
             island.towerTop = site.position.y + island.height(0.0f, 0.0f) + site.lighthouseHeight;
-            island.towerRadius = 0.13f * site.lighthouseHeight;
+            island.towerRadius = site.lighthouseRadius;
         }
         m_islands.push_back(island);
     }

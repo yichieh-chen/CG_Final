@@ -40,7 +40,7 @@ void main()
     if (uGiveWay)
         amount *= givingWay(thickness, behind);
     amount *= 1.0 - aimOpening(uAim, ray); // the player sees what he shoots at
-    float dots = halftone(gl_FragCoord.xy, 11.0, amount);
+    float dots = comicDots(gl_FragCoord.xy, 11.0, amount);
     if (dots <= 0.0)
         discard;
     oColor = vec4(BEAM_COLOR, 1.0) * dots;

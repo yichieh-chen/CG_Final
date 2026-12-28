@@ -26,7 +26,7 @@ Settings read(const std::string& text)
 
 bool same(const Settings& a, const Settings& b)
 {
-    return a.quality == b.quality && a.dynamicResolution == b.dynamicResolution && a.masterVolume == b.masterVolume && a.musicVolume == b.musicVolume
+    return a.quality == b.quality && a.style == b.style && a.dynamicResolution == b.dynamicResolution && a.masterVolume == b.masterVolume && a.musicVolume == b.musicVolume
         && a.effectsVolume == b.effectsVolume && a.mouseSpeed == b.mouseSpeed && a.lightning == b.lightning && a.fullscreen == b.fullscreen && a.hints == b.hints;
 }
 
@@ -36,6 +36,7 @@ void testRoundTrip()
     CHECK(same(loadSettings(path), Settings{})); // the file does not exist yet
     Settings changed; // nothing has its default
     changed.quality = Quality::Low;
+    changed.style = ArtStyle::Woodblock;
     changed.dynamicResolution = !changed.dynamicResolution;
     changed.masterVolume = 0.35f;
     changed.musicVolume = 0.0f;
@@ -78,6 +79,9 @@ void testLines()
     const Settings s = read("  mouse_speed\t0.5  \r\nquality Medium\r\n\r\nvolume 0.25\nhints off\nvolume 0.75\nlightning off");
     CHECK(s.mouseSpeed == 0.5f && s.quality == Quality::Medium && s.masterVolume == 0.75f && !s.hints && !s.lightning);
     CHECK(s.musicVolume == Settings{}.musicVolume && s.fullscreen == Settings{}.fullscreen);
+
+    CHECK(s.style == ArtStyle::Comic && read("style Realistic").style == ArtStyle::Realistic && read("style Pencil").style == ArtStyle::Pencil);
+    CHECK(read("style Oil").style == ArtStyle::Comic && read("style 2").style == ArtStyle::Comic);
 
     // Out of range: the nearest value that is allowed.
     const Settings wide = read("volume 7\nmusic -3\neffects 1.0001\nmouse_speed 1000\n");

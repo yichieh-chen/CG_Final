@@ -68,6 +68,10 @@ float speedLines(vec2 fromCenter)
 // Keeps colours below the knee as authored and rolls brighter ones off towards white.
 vec3 tonemap(vec3 c)
 {
+    if (uStyle == STYLE_REALISTIC) { // like film (Narkowicz's fit of the ACES curve): deep shadows, soft highlights
+        c *= 0.72;
+        return clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+    }
     const float knee = 0.75;
     vec3 over = max(c - knee, 0.0);
     return min(c, vec3(knee)) + (1.0 - knee) * (1.0 - exp(-over / (1.0 - knee)));
@@ -78,9 +82,25 @@ vec3 linearToSrgb(vec3 c)
     return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
+// What the comic style shows at a place, before any effect of the dash.
+vec3 displayed(vec2 uv)
+{
+    vec3 color = uExposure * (texture(uScene, uv).rgb + uBloomStrength * texture(uBloom, uv).rgb);
+    return linearToSrgb(clamp(uTonemap ? tonemap(color) : color, 0.0, 1.0));
+}
+
+#include "drawn.glsl"
+
 void main()
 {
     vec2 fromCenter = vUv - 0.5;
+    if (uStyle == STYLE_PENCIL || uStyle == STYLE_WOODBLOCK) {
+        vec3 drawing = uStyle == STYLE_PENCIL ? pencilDrawing(vUv) : woodblockPrint(vUv);
+        if (uDash > 0.0)
+            drawing = mix(drawing, vec3(0.965, 0.945, 0.895), 0.9 * speedLines(fromCenter));
+        oColor = vec4(dither(drawing), 1.0);
+        return;
+    }
     vec3 color;
     if (uDash > 0.0 && uDashStyle == DASH_RADIAL_BLUR)
         color = radialBlur(fromCenter);

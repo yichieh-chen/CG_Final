@@ -1490,7 +1490,13 @@ FrameContext App::frameContext() const
         for (const Boat& boat : world.boats.boats())
             frame.wakes.emplace_back(boat.position - 0.45f * models::kBoatLength * glm::vec2(std::sin(boat.heading), std::cos(boat.heading)), boat.velocity);
     frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle();
-    frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
+    frame.style = m_tour->running() ? ArtStyle::Comic : m_settings.style; // the tour explains the comic look
+    switch (frame.style) {
+    case ArtStyle::Comic: frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f}; break;
+    case ArtStyle::Woodblock: frame.comic = {1.0f, 0.0f}; break;
+    case ArtStyle::Realistic:
+    case ArtStyle::Pencil: frame.comic = {0.0f, 0.0f}; break;
+    }
     return frame;
 }
 

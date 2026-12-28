@@ -3,6 +3,13 @@ const float PI = 3.14159265358979;
 // The weather: dusk, storm, lightning, wind. All 0 in the golden evening light; see FrameContext.
 uniform vec4 uMood;
 
+// How the picture is drawn: one of STYLE_*, see render/ArtStyle.h.
+uniform int uStyle = 0;
+const int STYLE_COMIC = 0;
+const int STYLE_REALISTIC = 1;
+const int STYLE_PENCIL = 2;
+const int STYLE_WOODBLOCK = 3;
+
 float hash12(vec2 p)
 {
     vec3 q = fract(vec3(p.xyx) * 0.1031);

@@ -2,6 +2,7 @@
 
 #include "gfx/Mesh.h"
 #include "gfx/Texture.h"
+#include "render/ArtStyle.h"
 
 #include <functional>
 #include <vector>
@@ -82,6 +83,7 @@ struct FrameContext {
     float rain = 0.0f;     // 0..1, how much of it falls
     std::vector<Beam> beams; // of all lighthouses; they shine when it gets dark
     std::vector<glm::vec4> wakes; // of the boats, at most 4: x and z of the stern, and the velocity
+    ArtStyle style = ArtStyle::Comic; // uStyle in common.glsl
     glm::vec2 comic{1.0f}; // flat bands and halftone dots, 1 = on; uComic in style.glsl
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};

@@ -88,6 +88,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 | `Sky`、`LightBeam`、`Storm` | 天空、燈塔的光束、雨和閃電。 |
 | `ParticleSystem` | 煙、水花、火花和碎片。 |
 | `PostProcess` | 描邊、光暈、衝刺效果、FXAA、放大和 dithering。 |
+| `ArtStyle` | 四種畫風。數值對應 shader 的 `uStyle`。 |
 | `Quality` | 三種畫質、動態解析度，以及第一次啟動時的量測。 |
 | `PerformanceTricks`、`GpuTimer` | 9 個技巧的開關，以及每個 pass 的計時。 |
 | `Showcase`、`SampleMarks` | 編輯模式的展示台，以及鐵軌的取樣點。 |
@@ -133,7 +134,7 @@ core/             不含 OpenGL 的演算法、模型和聲音合成
 
 | 資料夾 | 內容 |
 | --- | --- |
-| `assets/shaders` | 48 個 shader 檔案。`.vert` 和 `.frag` 是完整的 shader，`.glsl` 是共用的函式，例如 `style.glsl`（漫畫上色）、`sky.glsl`（天空）、`water_surface.glsl`（波浪）、`water_wall.glsl`（大浪）、`whirlpool.glsl`（漩渦）、`beam.glsl`（光束）和 `wind.glsl`（風）。 |
+| `assets/shaders` | 50 個 shader 檔案。`.vert` 和 `.frag` 是完整的 shader，`.glsl` 是共用的函式，例如 `style.glsl`（上色）、`realistic.glsl`（寫實的光照）、`drawn.glsl`（色鉛筆和浮世繪的筆觸）、`sky.glsl`（天空）、`water_surface.glsl`（波浪）、`water_wall.glsl`（大浪）、`whirlpool.glsl`（漩渦）、`beam.glsl`（光束）和 `wind.glsl`（風）。 |
 | `assets/textures/waves` | 課程提供的 200 張水波高度圖。 |
 | `assets/tracks` | 軌道檔。 |
 

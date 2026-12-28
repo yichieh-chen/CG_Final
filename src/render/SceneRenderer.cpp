@@ -513,6 +513,7 @@ void SceneRenderer::draw(const RenderList& items, const PassView& view, const Fr
     s.set("uSunDirection", frame.sunDirection);
     s.set("uTime", frame.time);
     s.set("uMood", frame.mood());
+    s.set("uStyle", static_cast<int>(frame.style));
     s.set("uComic", frame.comic);
     s.set("uPixelScale", frame.pixelScale() * view.resolution);
     LightBeam::setUniforms(s, frame);

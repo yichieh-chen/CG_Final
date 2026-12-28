@@ -62,6 +62,7 @@ void LightBeam::draw(const FrameContext& frame, const Texture& sceneDepth)
         setUniforms(shader, frame);
         shader.set("uEye", view.eye);
         shader.set("uDepthToView", depthToViewConstants(view.projection));
+        shader.set("uStyle", static_cast<int>(frame.style));
         shader.set("uPixelScale", frame.pixelScale());
         shader.set("uSceneDepth", 0);
     };

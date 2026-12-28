@@ -101,6 +101,7 @@ cmake --build --preset release
 | 項目 | 作用 |
 | --- | --- |
 | `QUALITY` | 畫質：`LOW`、`MEDIUM`、`HIGH`。 |
+| `STYLE` | 畫風：`COMIC`（漫畫，預設）、`REAL`（寫實）、`PENCIL`（色鉛筆）、`PRINT`（浮世繪版畫）。只改變畫面，不影響玩法。 |
 | `DYNAMIC RESOLUTION` | 開啟時，顯示卡來不及每秒畫 60 張，程式就會暫時降低解析度。文字和選單維持清晰。 |
 | `FULL SCREEN (F11)` | 切換全螢幕。 |
 | `VOLUME`、`MUSIC`、`EFFECTS` | 調整總音量、音樂和音效。 |
@@ -407,18 +408,19 @@ cmake --build --preset release
 
 | 項目 | 作用 |
 | --- | --- |
+| `Style` | 畫風：`Comic`（漫畫）、`Realistic`（寫實）、`Coloured pencil`（色鉛筆）、`Woodblock print`（浮世繪版畫）。和設定頁的 `STYLE` 相同，會儲存。 |
 | `Quality` | 畫質：`Low`、`Medium`、`High`。見[第 10 節](#10-畫質和效能)。 |
 | `Dynamic resolution` | 顯示卡來不及時降低解析度。旁邊顯示目前實際畫的大小。 |
-| `Flat bands` | 開啟時，光影是兩階的平塗顏色。關閉時是連續的光影。 |
-| `Halftone dots` | 開關陰影裡的漫畫網點。 |
-| `Ink outline`、`Line width` | 開關漫畫描邊，並調整線條寬度（1 到 5）。數值是視窗高度 720 時的像素數，其他高度會等比例縮放。 |
+| `Flat bands` | 開啟時，光影是兩階的平塗顏色。關閉時是連續的光影。只用在漫畫風。 |
+| `Halftone dots` | 開關陰影裡的漫畫網點。只用在漫畫風。 |
+| `Ink outline`、`Line width` | 開關漫畫描邊，並調整線條寬度（1 到 5）。數值是視窗高度 720 時的像素數，其他高度會等比例縮放。只用在漫畫和浮世繪。 |
 | `Anti-aliasing` | 開關 FXAA 反鋸齒。 |
 | `Dithering` | 加入看不見的雜訊，避免天空出現一條一條的色帶。 |
 | `Bloom` | 開關亮部的光暈。 |
 | `Shadows` | 開關太陽和車頭燈的陰影。 |
 | `Parallax rock` | 開關隧道岩壁的視差效果。 |
 | `Rock normal map` | 開關岩石和隧道岩壁的法線貼圖。 |
-| `Dash effect` | 選擇衝刺效果：`Speed lines`（速度線，預設）、`Radial blur`（放射模糊）、`Chromatic warp`（色散扭曲）。 |
+| `Dash effect` | 選擇衝刺效果：`Speed lines`（速度線，預設）、`Radial blur`（放射模糊）、`Chromatic warp`（色散扭曲）。寫實風格用放射模糊代替速度線；色鉛筆和浮世繪一律用速度線。 |
 
 ### Sound and controls（聲音和控制）
 
@@ -557,6 +559,15 @@ cmake --build --preset release
 1. 展開 `Rendering`，依序切換 `Flat bands`、`Halftone dots` 和 `Ink outline`，並調整 `Line width`。
 2. 按 3，再按住左 Shift 衝刺。畫面四周會出現速度線。用 `Dash effect` 比較另外兩種效果。
 3. 看火車頭的煙囪。蒸汽是輪廓清楚的卡通煙團，會變大、上升並消失。
+
+### 四種畫風
+
+1. 展開 `Rendering`，依序選擇 `Style` 的四個選項。海水、天空、火車和陸地都會一起改變。
+2. 按 Tab 開始遊戲，在設定頁用 `STYLE` 切換，海龍和暴風雨也有各自的畫法。
+
+導覽一律使用漫畫風，結束後會回到你選的畫風。
+
+![左上：漫畫。右上：寫實。左下：色鉛筆。右下：浮世繪](images/styles.jpg)
 
 ### 細分曲面和像素碎裂
 

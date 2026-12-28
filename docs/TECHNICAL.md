@@ -51,6 +51,7 @@
 | Really cool shaders 4 | 會改變天氣的天空和流動的雲 | PIXELS, INK AND GLOW、FROM DUSK TO STORM；`Sunset`、`Dusk`、`Storm` | `sky.glsl` | 12 |
 | Really cool shaders 5 | 燈塔的體積光束 | FROM DUSK TO STORM；`Dusk`、`Lighthouse beams` | `beam.glsl`、`beam.frag` | 14 |
 | Really cool shaders 6 | 準星周圍的網點開口 | 在遊戲中把準星移到自己的車廂上 | `style.glsl`、`scene.frag` | 12 |
+| Really cool shaders 7 | 寫實的海、天空和材質（PBR） | `Style` 選 `Realistic` | `realistic.glsl`、`water.frag` | 12 |
 | Hack rendering and performance tricks 1 | Instancing | SAME PICTURE, LESS WORK；`Instancing` | `src/gfx/Mesh.cpp` | 24 |
 | Hack rendering 2 | 視錐剔除 | 同上；`Frustum culling` | `src/core/Frustum.cpp`、`SceneRenderer::draw` | 24 |
 | Hack rendering 3 | 靜態陰影快取 | 同上；`Cached static shadows` | `src/render/SceneRenderer.cpp` | 24 |
@@ -60,6 +61,8 @@
 | Non-photorealistic rendering 1 | 分階上色和邊光 | DRAWN LIKE A COMIC；`Flat bands` | `style.glsl` | 12 |
 | Non-photorealistic rendering 2 | 陰影網點 | DRAWN LIKE A COMIC；`Halftone dots` | `style.glsl` | 12 |
 | Non-photorealistic rendering 3 | 螢幕空間描邊 | DRAWN LIKE A COMIC；`Ink outline`、`Line width` | `post_outline.frag` | 12 |
+| Non-photorealistic rendering 4 | 色鉛筆畫風：分層的筆觸和抖動的輪廓 | `Style` 選 `Coloured pencil` | `drawn.glsl` | 12 |
+| Non-photorealistic rendering 5 | 浮世繪畫風：普魯士藍、少量色版、木紋和紙紋 | `Style` 選 `Woodblock print` | `drawn.glsl`、`style.glsl`、`sky.glsl` | 12 |
 | Very Advanced Texturing 1 | 隧道岩壁的視差遮蔽貼圖和石縫的陰影 | ROCK WITH DEPTH；`Parallax rock` | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 2 | 程式產生的 normal map，用 triplanar mapping 貼在岩石上 | ROCK WITH DEPTH；`Rock normal map`；靠近海邊的岩石 | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
 | Very Advanced Texturing 3 | 投影貼圖車頭燈 | ROCK WITH DEPTH；`Headlight` | `scene.frag`、`src/render/SceneRenderer.cpp` | 13 |
@@ -601,7 +604,7 @@ $$
 
 ![由左到右：關閉折射、開啟折射、再開啟焦散](images/caustics.jpg)
 
-## 12. 漫畫風格
+## 12. 漫畫風格和其他畫風
 
 ![左上：關閉所有效果。右上：加上色階。左下：再加上網點。右下：再加上描邊](images/comic.jpg)
 
@@ -657,6 +660,32 @@ FXAA 處理完成後的畫面。Shader 比較中心和四個角落的亮度，�
 - **色散扭曲。** 畫面向內彎曲，紅、綠、藍使用不同的彎曲量。
 
 ![衝刺時的速度線](images/speed-lines.jpg)
+
+### 四種畫風
+
+程式位置：`src/render/ArtStyle.h`、`assets/shaders/realistic.glsl`、`assets/shaders/drawn.glsl`。
+
+![左上：漫畫。右上：寫實。左下：色鉛筆。右下：浮世繪](images/styles.jpg)
+
+面板的 `Style` 和設定頁的 `STYLE` 可以隨時切換。所有 shader 共用 `uStyle`，所以場景、海面、天空、粒子和光束會一起改變。導覽固定使用漫畫風。
+
+**寫實。** 表面使用 Cook-Torrance 模型：
+
+$$
+f_r=\frac{D(h)\,F(v,h)\,G(l,v)}{4\,(n\cdot l)(n\cdot v)}
+$$
+
+$D$ 是 GGX 分布，$G$ 是 Smith-Schlick 遮蔽項，$F$ 是 Schlick 近似。每種材質有自己的粗糙度，火車和鐵軌的金屬部分反射自己的顏色。環境光取自同一個天空函式。
+
+海水先依照 Beer-Lambert 定律吸收光線：穿過 $s$ 單位的水之後，紅、綠、藍剩下 $e^{-0.34s}$、$e^{-0.11s}$、$e^{-0.085s}$，所以深的地方偏藍綠色。水面再用菲涅耳項混合天空和場景的倒影，用 GGX 計算太陽的反光。小到看不見的波浪改用較大的粗糙度代替。面向太陽的浪峰會透光。
+
+天空是三段漸層，加上 Henyey-Greenstein 函式算出的太陽光暈，以及兩層 fbm 雜訊的雲。最後用 ACES 曲線的近似式壓縮亮度。
+
+**色鉛筆。** 場景先用連續的光影畫出來，最後一個 pass 再換成筆觸。越暗的地方疊越多層平行線，最多三層，每層的方向不同，第一層的方向隨表面的法線改變。線的寬度由雜訊控制，像是不平均的下筆力道。輪廓用和描邊相同的深度、法線判斷，但查詢的位置用雜訊偏移，而且畫兩次，所以像手繪線。
+
+**浮世繪。** 海、天空和光線都換成另一組顏色，海是普魯士藍。最後一個 pass 把亮度分成 7 階，像是只有幾塊色版；再加上扭曲的正弦波形成的木紋，以及紙張的纖維。輪廓沿用描邊，顏色改成深藍。
+
+紙紋和筆觸固定在螢幕上，鏡頭移動時不會在物件表面爬動。
 
 ### 準星周圍的網點開口
 
@@ -1187,6 +1216,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 波動方程式沒有考慮島嶼，漣漪會穿過陸地。漂浮的物件只跟著正弦波起伏，不會跟著漣漪移動。
 - 焦散只出現在鏡頭附近，最遠是 128 單位。所有深度共用深度 7 的聚焦結果，所以很淺或很深的地方，亮紋的銳利程度只是近似。
 - 遠處的陰影範圍依啟動時的場景設定。軌道拉到五座島之外時，那裡可能沒有陰影。海鷗沒有陰影。
+- 寫實風格只改變光照和材質，模型仍然是卡通造型。
 - 視差只改變岩壁裡面的樣子，岩壁的輪廓仍然是平滑的拱形。
 - 軌道低於 10 單位時，大浪的浪峰會穿過火車。
 

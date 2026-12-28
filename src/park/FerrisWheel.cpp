@@ -754,6 +754,8 @@ constexpr float kTideSpeed = 17.0f;
 constexpr float kFallOver = 1.05f;   // radians of tilt: the end of the axle is in the water
 constexpr float kUnsteady = 0.5f;    // from here on it topples
 constexpr float kWindTime = 6.4f;
+constexpr float kWindLesson = 2.6f;  // before the first gust: the view goes round and the keys are shown
+constexpr float kRecover = 1.3f;     // after a fall it rights itself for so long
 constexpr float kRampEnd = 17.0f;    // in front of the middle of the pier
 constexpr float kRampBest = 9.0f;
 constexpr float kJumpEarly = 24.0f;  // so far before the end of the ramp one can jump
@@ -769,7 +771,7 @@ public:
     {
         return {{{"RAINING PASSENGERS", "[DRAG] catch them, flick them into a gondola"},
                  {"WRONG COLOUR!", "[A] [D] turn the wheel: right gondola to each guest"},
-                 {"RUNAWAY WHEEL", "[DRAG] circles = speed   [SPACE] hop   [S] brake"}}};
+                 {"RUNAWAY WHEEL", "Whirl the mouse round and round = speed   [SPACE] hop"}}};
     }
 
     void begin(Stage& stage, int round) override
@@ -2564,6 +2566,8 @@ private:
             }
             if (m_nextThing == static_cast<int>(kSeaWay.size()) && std::all_of(m_things.begin(), m_things.end(), [](const Floating& t) { return t.judged; }) && m_hop <= 0.0f) {
                 enter(kWind);
+                m_recover = 0.0f;
+                m_windWarned = false;
                 m_tiltSpeed = 0.0f;
             }
             break;
@@ -2752,9 +2756,19 @@ private:
     // Gusts from both sides; each one is shown before it comes.
     float gustAt(float t) const
     {
+        t -= kWindLesson;
+        if (t < 0.0f || m_recover > 0.0f)
+            return 0.0f;
         const float k = std::floor(t / 1.6f), part = t / 1.6f - k;
         const float side = static_cast<int>(k) % 2 ? -1.0f : 1.0f;
         return part > 0.32f ? m_windy * side * (0.85f + 0.22f * k) : 0.0f;
+    }
+
+    // The side to which the wheel falls or is about to; 0 while it stands well.
+    float windSide() const
+    {
+        const float ahead = m_tilt + 0.4f * m_tiltSpeed;
+        return std::abs(ahead) > 0.12f ? glm::sign(ahead) : 0.0f;
     }
 
     void updateWind(Stage& stage, const Input& input, float dt)
@@ -2764,29 +2778,38 @@ private:
         m_windy = stage.pick(0.75f, 1.6f, 1.75f);
         const float lean = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
         const float gust = gustAt(m_segAge);
+        m_recover = std::max(m_recover - dt, 0.0f);
+        if (m_segAge < kWindLesson || m_recover > 0.0f) // the player may try the keys, but nothing can go wrong
+            m_tiltSpeed += (-9.0f * m_tilt - 3.0f * m_tiltSpeed) * dt;
+        const float side = windSide(); // to which it falls
+        if (side != 0.0f && std::abs(m_tilt) > 0.36f && lean != -side && stage.difficulty != Difficulty::Hard)
+            slow(stage, 0.4f, 0.1f); // time to find the key
         m_tiltSpeed += (1.1f * m_tilt + 5.0f * glm::sign(m_tilt) * std::max(std::abs(m_tilt) - kUnsteady, 0.0f) + gust + 3.1f * lean - 1.1f * m_tiltSpeed) * dt;
         m_tilt += m_tiltSpeed * dt;
         if (gust != 0.0f && stage.rng.uniform() < 34.0f * dt) {
-            const float side = glm::sign(gust);
-            const glm::vec3 from(stage.rng.range(-12.0f, 26.0f), stage.rng.range(6.0f, 42.0f), kRollZ - side * 26.0f);
-            fx.streak(out(stage, from), out(stage, from + glm::vec3(-6.0f, 0.0f, side * 44.0f)), 0.45f);
+            const float blows = glm::sign(gust);
+            const glm::vec3 from(stage.rng.range(-12.0f, 26.0f), stage.rng.range(6.0f, 42.0f), kRollZ - blows * 26.0f);
+            fx.streak(out(stage, from), out(stage, from + glm::vec3(-6.0f, 0.0f, blows * 44.0f)), 0.45f);
         }
         if (std::abs(m_tilt) < 0.3f)
             m_upright += 0.15f * dt / kWindTime;
         if (std::abs(m_tilt) > kFallOver) {
-            const float side = glm::sign(m_tilt);
             const glm::vec3 p = out(stage, {0.0f, 0.0f, kRollZ + side * (kRollY * std::sin(kFallOver) + kFaceZ * std::cos(kFallOver))});
             m_tilt = kFallOver * side;
-            m_tiltSpeed = -4.2f * side; // it bounces off the water
+            m_tiltSpeed = -1.5f * side; // the water gives it a push, then it rights itself
+            m_recover = kRecover;
             m_squash = 0.1f;
             fx.hitStop(0.08f);
             fx.shake(0.6f);
             fx.miss();
             fx.splash(p, 5.0f);
-            fx.word("SLAP!", p + glm::vec3(0.0f, 5.0f, 0.0f), hud::kRed, 1.2f);
-            hurt(stage, p);
+            const bool warning = !m_windWarned && stage.difficulty != Difficulty::Hard; // the first one is free
+            m_windWarned = true;
+            fx.word(warning ? "WHOA!" : "SLAP!", p + glm::vec3(0.0f, 5.0f, 0.0f), warning ? hud::kOrange : hud::kRed, 1.2f);
+            if (!warning)
+                hurt(stage, p);
         }
-        if (m_segAge > kWindTime && std::abs(m_tilt) < 0.6f) {
+        if (m_segAge > kWindLesson + kWindTime && std::abs(m_tilt) < 0.6f) {
             if (std::abs(m_tilt) < 0.4f)
                 fx.score(200, out(stage, m_hub));
             enter(kFerry);
@@ -3058,7 +3081,10 @@ private:
             const float a = 6.0f * m_age;
             curl(c, hub.position, 150.0f * u, a, a + 4.4f, 13.0f, hud::kGold);
             if (m_seg == kSpinUp)
-                headline(c, m_segAge, 9.0f, hud::kGold, "DRAW CIRCLES!");
+                {
+                headline(c, m_segAge, 9.0f, hud::kGold, "WHIRL THE MOUSE!");
+                centredKeys(c, 612.0f, 27.0f, hud::kPaper, "round and round, no button needed", m_segAge);
+            }
         }
         if (rolling) {
             c.text(0.5f * c.width - 226.0f * u, 660.0f * u, 27.0f * u, hud::kPaper, "SPEED", Canvas::Align::Right);
@@ -3066,7 +3092,7 @@ private:
             if (m_gap < 31.0f) {
                 const float beat = 1.0f + 0.12f * std::sin(18.0f * m_age);
                 c.text(170.0f * u, 330.0f * u, 36.0f * beat * u, hud::kViolet, "THE INK!", Canvas::Align::Center);
-                c.text(170.0f * u, 368.0f * u, 24.0f * u, hud::kPaper, "faster: draw circles", Canvas::Align::Center);
+                c.text(170.0f * u, 368.0f * u, 24.0f * u, hud::kPaper, "faster: whirl the mouse", Canvas::Align::Center);
             }
         }
         if (m_seg == kHops) {
@@ -3080,7 +3106,8 @@ private:
             }
             centredKeys(c, 626.0f, 27.0f, hud::kPaper, "[SPACE] hop when the rings meet", m_segAge);
         } else if (m_seg == kWind) {
-            headline(c, m_segAge, 1.8f, hud::kTeal, "SIDE WIND! KEEP IT UP!");
+            const bool lesson = m_segAge < kWindLesson;
+            headline(c, m_segAge, 99.0f, hud::kTeal, lesson ? "SIDE WIND IS COMING!" : "KEEP THE WHEEL UPRIGHT!");
             const ImVec2 p(0.5f * c.width, 560.0f * u);
             const float reach = 170.0f * u;
             const auto at = [&](float tilt) { return ImVec2(p.x + reach * std::sin(1.5f * tilt), p.y + 120.0f * u - reach * std::cos(1.5f * tilt)); };
@@ -3104,15 +3131,29 @@ private:
                 const float side = glm::sign(next), push = std::fmod(2.0f * m_age, 1.0f);
                 for (int i = 0; i < 3; ++i)
                     c.arrow(ImVec2(0.5f * c.width - side * (430.0f - 60.0f * (static_cast<float>(i) + push)) * u, 400.0f * u), {side, 0.0f}, 30.0f * u, hud::kTeal);
-                const char* key = side > 0.0f ? "[A]" : "[D]";
-                c.keyLine(0.5f * c.width - side * 250.0f * u - 0.5f * c.keyLineWidth(key, 44.0f * u), 560.0f * u, 44.0f * u, hud::kPaper, key, m_age);
             }
+            // Both keys stand at the ends of the dial. The one that helps now is big and says so.
+            const float falls = lesson ? (std::fmod(m_segAge, 1.3f) < 0.65f ? 1.0f : -1.0f) : windSide();
+            for (const float end : {-1.0f, 1.0f}) {
+                const bool now = falls == -end;
+                const float size = (now ? 74.0f + 6.0f * std::sin(14.0f * m_age) : 40.0f) * u;
+                const char* key = end < 0.0f ? "[A]" : "[D]";
+                const float x = 0.5f * c.width + end * 270.0f * u;
+                c.keyLine(x - 0.5f * c.keyLineWidth(key, size), 575.0f * u - 0.5f * size, size, hud::kPaper, key, now ? m_age : 0.0f);
+                if (now) {
+                    for (int i = 0; i < 2; ++i)
+                        c.arrow(ImVec2(x + end * (100.0f + 38.0f * static_cast<float>(i)) * u, 575.0f * u), {end, 0.0f}, 26.0f * u, hud::kGold);
+                    c.text(x, 625.0f * u, 27.0f * u, hud::kGold, end < 0.0f ? "PUSH LEFT" : "PUSH RIGHT", Canvas::Align::Center);
+                }
+            }
+            if (lesson)
+                centredKeys(c, 192.0f, 30.0f, hud::kPaper, "Hold the big key to push the wheel back up", m_age);
         } else if (m_seg == kFerry) {
             if (!m_ferry.gone) {
                 headline(c, m_segAge, 6.0f, hud::kRed, "FERRY! BRAKE!");
                 centredKeys(c, 612.0f, 40.0f, hud::kPaper, "hold [S]", m_segAge);
             } else {
-                headline(c, 1.0f, 6.0f, hud::kGreen, "GO! CIRCLES!");
+                headline(c, 1.0f, 6.0f, hud::kGreen, "GO! WHIRL THE MOUSE!");
             }
         } else if (m_seg == kRun) {
             headline(c, m_segAge, 2.2f, hud::kPink, "HOME! JUMP ONTO THE STAND!");
@@ -3206,7 +3247,8 @@ private:
     std::array<bool, 3> m_lit{};
     FerryBoat m_ferry;
     bool m_goodJump = false, m_fell = false;
-    float m_gapPush = 0.0f, m_safe = 0.0f, m_drop = 0.0f, m_fromY = kRollY, m_hopPull = 69.0f, m_hopFar = 36.0f, m_windy = 1.0f;
+    float m_gapPush = 0.0f, m_safe = 0.0f, m_drop = 0.0f, m_fromY = kRollY, m_hopPull = 69.0f, m_hopFar = 36.0f, m_windy = 1.0f, m_recover = 0.0f;
+    bool m_windWarned = false;
 };
 
 } // namespace

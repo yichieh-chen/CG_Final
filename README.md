@@ -89,7 +89,7 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 
 | 目的 | 參數 |
 | --- | --- |
-| 短版導覽，2 分 40 秒 | `--tour --cut short` |
+| 短版導覽，2 分 46 秒 | `--tour --cut short` |
 | 完整導覽，大約 3 分鐘 | `--tour` |
 | 電腦玩遊戲 2 分鐘 | `--play --seconds 120` |
 | 比較小的影片，每秒 30 張 | `--size 1280 720 --fps 30` |

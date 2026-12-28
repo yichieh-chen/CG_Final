@@ -66,7 +66,7 @@ cmake --build --preset release
 | `--edit` | 直接進入編輯模式。 |
 | `--play` | 跳過標題畫面，以 Normal 難度開始遊戲。 |
 | `--tour [站]` | 從導覽的指定站開始。沒有指定時從第 1 站開始。 |
-| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 是 160 秒的短版，適合錄影；`full` 是全部（預設）。 |
+| `--cut short`、`--cut full` | 選擇導覽的長度。`short` 是 166 秒的短版，適合錄影；`full` 是全部（預設）。 |
 | `--size 寬 高` | 設定視窗大小，兩個數字都至少是 64。預設是 1280×720。 |
 | `--view world`、`--view top`、`--view train` | 設定編輯模式的視角。 |
 | `--track 檔案` | 載入 `assets/tracks` 裡的軌道檔。 |
@@ -129,7 +129,7 @@ cmake --build --preset release
 
 ![導覽的第 2 站：同樣的控制點，四種曲線](images/tour.jpg)
 
-完整的導覽有 21 站，大約 178 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
+完整的導覽有 22 站，大約 185 秒。下表依照播放的順序列出每一站，第一列是第 1 站。
 
 | 畫面上的標題 | 評分項目 | 內容 | 自動切換的開關 |
 | --- | --- | --- | --- |
@@ -146,6 +146,7 @@ cmake --build --preset release
 | PIXELS, INK AND GLOW | Really cool shaders | 融合的墨汁、碎成方塊的海怪、天空和光暈。 | `Shatter`、`Bloom` |
 | SAME PICTURE, LESS WORK | Hack Rendering and Performance Tricks | 逐一開啟九種效能技巧，觀察 draw call 和三角形的數量。 | `Performance` 的 9 個開關 |
 | SWEPT ALONG THE CURVE | Other modeling methods、Sweep objects | 比較鐵軌的等距取樣和自適應取樣，再看隧道和鯨骨。 | `Adaptive rails`、`Show rail samples` |
+| ONE RULE, MANY SHAPES | Parametric Instancing | 六座燈塔、六棵棕櫚樹和六顆岩石。同一列由同一個函式產生，上方是各自的參數。 | |
 | AN ISLAND FROM NUMBERS | Parametric Instancing、Other modeling methods | 一組參數產生一座島，L-system 長出棕櫚樹。 | |
 | SUBDIVISION STEP BY STEP | Subdivision | 並排比較四個細分等級，再加上網格線。 | `Compare levels 0 to 3`、`Wireframe` |
 | FLOCK AND PARTICLES | Animation Techniques | 36 隻海鷗成群飛行；蒸汽、水花和火焰是粒子。 | |
@@ -155,7 +156,7 @@ cmake --build --preset release
 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來。 | |
 | THANK YOU FOR RIDING | Artistic Points | 結尾。 | |
 
-短版（`--cut short`）有 22 站，大約 160 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。短版另外有一站 YOUR SCORE AND YOUR RANK，展示海龍被打倒之後的結算畫面和等級。
+短版（`--cut short`）有 23 站，大約 166 秒，適合錄影。它包含同樣的 14 個評分項目，但是每一站比較短，順序也不同。短版另外有一站 YOUR SCORE AND YOUR RANK，展示海龍被打倒之後的結算畫面和等級。
 
 ## 4. 編輯模式
 

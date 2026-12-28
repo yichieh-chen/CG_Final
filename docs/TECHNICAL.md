@@ -73,7 +73,7 @@
 
 | 評分項目 | 我們做了什麼 | 在哪裡看 | 程式位置 | 說明 |
 | --- | --- | --- | --- | --- |
-| Parametric Instancing 1 | 參數化的島、燈塔、棕櫚樹和岩石 | AN ISLAND FROM NUMBERS | `src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp` | 16 |
+| Parametric Instancing 1 | 參數化的島、燈塔、棕櫚樹和岩石：場景有 5 座島、2 座燈塔、8 種樹和 6 種岩石 | ONE RULE, MANY SHAPES；AN ISLAND FROM NUMBERS | `src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp` | 16 |
 | Parametric Instancing 2 | 依照軌道和地形排列的鯨骨拱門 | SWEPT ALONG THE CURVE；載入 `three_tunnels.txt`，比較六個洞口 | `src/core/ModelsTunnel.cpp`、`src/world/Earthworks.cpp` | 8 |
 | Sweep Objects | 鐵軌、枕木、隧道、肋骨和觸手 | SWEPT ALONG THE CURVE；拖曳控制點，看網格重建 | `src/core/Sweep.cpp`、`src/world/TrackMesh.cpp`、`src/core/ModelsTunnel.cpp`、`src/game/Tentacle.cpp` | 8 |
 | Subdivision | Loop subdivision，0 到 3 級 | SUBDIVISION STEP BY STEP；`Compare levels 0 to 3`、`Wireframe` | `src/core/Subdivision.cpp` | 16 |
@@ -834,9 +834,9 @@ $a$ 從 0 增加到 1。$m<0$ 的立方體整塊消失，即將消失的立方�
 
 程式位置：`src/core`。
 
-- **L-system 棕櫚樹。** 第一組規則 $T\to F{+}T$ 展開 7 次，長出樹幹。接著 $T$ 變成樹冠，每片葉子再由 $L\to S\,v\,L$ 展開 6 次。Turtle 解讀符號：`F` 是樹幹、`+` 是彎曲、`S` 是葉片、`v` 是下垂、`[` 和 `]` 儲存並恢復狀態。場景使用 4 種不同參數的樹。
+- **L-system 棕櫚樹。** 第一組規則 $T\to F{+}T$ 展開 7 次，長出樹幹。接著 $T$ 變成樹冠，每片葉子再由 $L\to S\,v\,L$ 展開 6 次。Turtle 解讀符號：`F` 是樹幹、`+` 是彎曲、`S` 是葉片、`v` 是下垂、`[` 和 `]` 儲存並恢復狀態。場景使用 8 種不同參數的樹。
 - **Loop subdivision。** 海怪、海龍的頭骨和下巴由低面數的控制網格產生，可以細分 0 到 3 次。新的邊點是 $\tfrac38(a+b)+\tfrac18(c+d)$。舊頂點移到 $(1-n\beta)v+\beta\sum v_j$，其中 $\beta=\tfrac1n\left(\tfrac58-\left(\tfrac38+\tfrac14\cos\tfrac{2\pi}{n}\right)^2\right)$。邊界保持固定。顏色記錄在面的角落，所以不同顏色的分界線在細分後仍然清楚。
-- **參數化模型。** 燈塔、棕櫚樹、岩石和島嶼都由一組參數產生。例如燈塔的參數是高度、半徑和條紋數，岩石的參數是大小、粗糙度和亂數種子。相同的參數一定得到相同的模型。
+- **參數化模型。** 燈塔、棕櫚樹、岩石和島嶼都由一組參數產生。例如燈塔的參數是高度、半徑、條紋數和油漆的顏色，岩石的參數是大小、粗糙度和亂數種子。相同的參數一定得到相同的模型。
 - **旋轉體。** 燈塔、浮標和許多火車零件使用 `lathe()`，把輪廓繞 Y 軸旋轉。
 - **島嶼。** 島嶼使用沿海岸線排列的極座標網格。高度由三座山峰、分形雜訊和階梯狀的地形組成。草地、沙地和岩石的分界會切開三角形，所以邊界是平順的線條。
 - **岩石。** 岩石是擾動後的橢球面點集的凸包。
@@ -868,6 +868,27 @@ $a$ 從 0 增加到 1。$m<0$ 的立方體整塊消失，即將消失的立方�
 | 3 | 23,156 | 38,772 |
 
 ![Showcase 並排顯示海龍的四個等級](images/dragon-levels.jpg)
+
+### Parametric instancing
+
+程式位置：`src/core/ModelsNature.cpp`、`src/core/ModelsIsland.cpp`、`src/render/WorldRenderer.cpp`。
+
+Parametric instancing 是一種建模方法：同一類物件只寫一個產生函式，每個成員只差幾個參數。
+
+| 函式 | 參數 | 預設場景裡的成員 |
+| --- | --- | --- |
+| `models::island` | 半徑、高度、水下深度、平台大小、網格密度、種子 | 5 座島 |
+| `models::lighthouse` | 高度、半徑、條紋數、顏色 | 2 座：高 34、紅白相間 7 段；高 24、藍白相間 3 段 |
+| `models::palm` | 高度、傾斜、葉數、種子、精細度、L-system 的步數 | 8 種樹，共 83 棵 |
+| `models::rock` | 大小、粗糙度、種子 | 6 種岩石，共 60 顆 |
+
+`kPalmKinds` 和 `kRockKinds` 是樹和岩石的參數表，每一列產生一個網格。之後每一棵樹再得到自己的位置、方向、大小（0.8 到 1.25 倍）和明暗。擺放時會避開陡坡、燈塔和軌道。
+
+這和 GPU instancing 不同。GPU instancing 是效能技巧：同一個網格用一次 draw call 畫出很多份，見第 24 節。這裡先用參數產生不同的網格，再用 GPU instancing 重複畫出每一種。
+
+導覽的 ONE RULE, MANY SHAPES 把六座燈塔、六棵樹和六顆岩石排成三列，每個成員上方是它的參數。
+
+![同一個函式產生的六棵棕櫚樹，上方是各自的參數](images/families.jpg)
 
 ### 參數化的島
 
@@ -1120,7 +1141,7 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 | --- | --- | --- |
 | Instancing | 同一種樹、岩石、枕木、車輪和海鷗只用一次 draw call。 | `Instancing` |
 | 視錐剔除 | 用包圍球測試 6 個平面。反射和折射 pass 另外測試 clip plane。 | `Frustum culling` |
-| 細節層次（LOD） | 棕櫚樹有 984 和 276 個三角形的兩種模型，距離鏡頭約 130 單位時切換。變近和變遠的界線相差 16 單位，所以樹不會在邊界上閃爍。 | `Level of detail` |
+| 細節層次（LOD） | 每種棕櫚樹都有精細和簡單兩種模型（720 到 1,248 和 204 到 348 個三角形），距離鏡頭約 130 單位時切換。變近和變遠的界線相差 16 單位，所以樹不會在邊界上閃爍。 | `Level of detail` |
 | 自適應取樣 | 見第 8 節。 | `Adaptive rails` |
 | 靜態陰影快取 | 連續 20 個 frame 沒有改變的物件，只畫進另一張深度貼圖一次。之後每個 frame 複製這張貼圖，再加上移動中的物件。遠處和近處的陰影貼圖各有一張快取。 | `Cached static shadows` |
 | 略過深水 | 水面不透明，所以鏡頭高於水面 8 單位時，主畫面不畫水面下 8 單位以下的部分。折射 pass 仍然會畫。 | `Skip deep water` |
@@ -1173,16 +1194,16 @@ Core profile 沒有 `GL_SELECT`。程式把滑鼠位置轉回世界座標的射�
 
 | 設定 | Draw call | 三角形 |
 | --- | ---: | ---: |
-| 全部開啟 | 186 | 1,284,232 |
-| 關閉 `Instancing` | 1,045 | 960,983 |
-| 關閉 `Frustum culling` | 211 | 1,475,568 |
-| 關閉 `Level of detail` | 160 | 1,402,165 |
-| 關閉 `Adaptive rails` | 186 | 1,386,700 |
-| 關閉 `Cached static shadows` | 195 | 1,383,402 |
-| 關閉 `Water tile culling` | 186 | 1,414,002 |
-| 全部關閉 | 2,946 | 2,075,477 |
+| 全部開啟 | 236 | 1,292,701 |
+| 關閉 `Instancing` | 1,043 | 963,786 |
+| 關閉 `Frustum culling` | 260 | 1,483,840 |
+| 關閉 `Level of detail` | 190 | 1,415,985 |
+| 關閉 `Adaptive rails` | 236 | 1,395,489 |
+| 關閉 `Cached static shadows` | 248 | 1,391,788 |
+| 關閉 `Water tile culling` | 236 | 1,422,887 |
+| 全部關閉 | 2,946 | 2,091,047 |
 
-- 第二次「全部開啟」是 182 次 draw call 和 1,267,644 個三角形，和第一次相差大約 1 % 到 2 %。比這更小的差距沒有意義。
+- 第二次「全部開啟」是 231 次 draw call 和 1,275,988 個三角形，和第一次相差大約 1 % 到 2 %。比這更小的差距沒有意義。
 - `Instancing` 減少的是 CPU 呼叫 OpenGL 的次數。關閉時三角形反而比較少，因為每棵樹分開繪製，也分開剔除；使用 instancing 時，整群樹一起畫。
 - `Skip deep water`、`Half-size reflection` 和 `Caustics at 30 Hz` 減少的是像素和更新的次數，不會出現在這張表，只能從 GPU 時間看出來。
 

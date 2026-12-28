@@ -113,7 +113,7 @@ struct Palm {
     glm::vec3 crown{0.0f}; // where the fronds begin
 };
 Palm palm(const PalmParams& params);               // L-system
-struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; };
+struct LighthouseParams { float height = 30.0f; float radius = 4.0f; int stripes = 5; std::uint32_t paint = 0xDE3F33; }; // sRGB
 glm::vec3 lighthouseLamp(const LighthouseParams& params); // centre of the lamp
 MeshData lighthouse(const LighthouseParams& params);
 // A pennant 1 unit long that points along +Z, on a pole from y = -1.1. The wind moves the cloth.

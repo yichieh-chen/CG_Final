@@ -200,7 +200,7 @@ glm::vec3 lighthouseLamp(const LighthouseParams& params)
 
 MeshData lighthouse(const LighthouseParams& params)
 {
-    const glm::vec3 white = srgb(0xFFF6E6), red = srgb(0xDE3F33), stone = srgb(0xA79A92), stoneDark = srgb(0x7F7472);
+    const glm::vec3 white = srgb(0xFFF6E6), paint = srgb(params.paint), stone = srgb(0xA79A92), stoneDark = srgb(0x7F7472);
     const glm::vec3 iron = srgb(0x3A4250), glass = srgb(0x9FDCEB), wood = srgb(0x7B4A2E), pane = srgb(0x5C8FA6);
     const float h = params.height;
     const float r = params.radius;
@@ -219,7 +219,7 @@ MeshData lighthouse(const LighthouseParams& params)
         const float t0 = static_cast<float>(i) / static_cast<float>(stripes), t1 = static_cast<float>(i + 1) / static_cast<float>(stripes);
         const float tm = 0.5f * (t0 + t1);
         const auto y = [&](float t) { return glm::mix(foot, deck, t); };
-        mesh.append(lathe({{wall(t0), y(t0)}, {wall(tm), y(tm)}, {wall(t1), y(t1)}}, 28, i % 2 == 0 ? red : white));
+        mesh.append(lathe({{wall(t0), y(t0)}, {wall(tm), y(tm)}, {wall(t1), y(t1)}}, 28, i % 2 == 0 ? paint : white));
     }
 
     // Gallery with railing.
@@ -238,13 +238,13 @@ MeshData lighthouse(const LighthouseParams& params)
     // Lamp room, bars and roof.
     const float room = topRadius * 0.82f, roomTop = 0.885f * h;
     mesh.append(glowing(cylinder(room, room, roomTop - deck, 12, glass), Glow::Window), place({0.0f, deck, 0.0f}));
-    mesh.append(cylinder(room * 1.12f, room * 1.12f, 0.035f * h, 12, red), place({0.0f, deck, 0.0f}));
+    mesh.append(cylinder(room * 1.12f, room * 1.12f, 0.035f * h, 12, paint), place({0.0f, deck, 0.0f}));
     for (int i = 0; i < 6; ++i) {
         const float a = static_cast<float>(i) / 6.0f * glm::two_pi<float>();
         mesh.append(cylinder(0.07f * r, 0.07f * r, roomTop - deck, 6, iron), place({std::sin(a) * room, deck, std::cos(a) * room}));
     }
     mesh.append(lathe({{1.1f * room, roomTop - 0.01f * h}, {1.35f * room, roomTop}, {1.0f * room, roomTop + 0.045f * h},
-                       {0.4f * room, roomTop + 0.08f * h}, {0.0f, roomTop + 0.085f * h}}, 20, red));
+                       {0.4f * room, roomTop + 0.08f * h}, {0.0f, roomTop + 0.085f * h}}, 20, paint));
     mesh.append(ellipsoid(glm::vec3(0.018f * h), 10, iron), place({0.0f, h - 0.02f * h, 0.0f}));
 
     // The door is on the front, the windows go up around the tower like the stairs inside.

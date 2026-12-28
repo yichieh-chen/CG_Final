@@ -63,7 +63,7 @@ void EditorPanel::draw(Targets& t)
         t.camera.mode = static_cast<CameraMode>(mode);
         if (goldButton("Guided tour"))
             t.startTour = true;
-        tip("Shows every technique by itself, in less than three minutes. Esc ends it.");
+        tip("Shows every technique by itself, in about three minutes. Esc ends it.");
 
         if (ImGui::CollapsingHeader("Train", ImGuiTreeNodeFlags_DefaultOpen))
             drawTrain(t);

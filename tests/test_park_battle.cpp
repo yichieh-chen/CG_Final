@@ -346,7 +346,7 @@ float shareWon(const char* who, Difficulty difficulty, float late, float shaky, 
 
 void tune(int games, int only)
 {
-    for (const Difficulty d : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard}) {
+    for (const Difficulty d : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Hell}) {
         if (only >= 0 && d != static_cast<Difficulty>(only))
             continue;
         shareWon("skilled", d, 0.12f, 14.0f, 0.03f, games);

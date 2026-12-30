@@ -1117,25 +1117,25 @@ public:
         }
         m_playing = true;
         m_round = round;
-        m_tune.window = stage.pick(0.32f, 0.24f, 0.23f);
-        m_tune.tempo = stage.pick(0.86f, 0.96f, 1.05f);
-        m_tune.lazy = stage.pick(6, 3, 3);
-        m_tune.roll = stage.pick(2.0f, 1.35f, 1.15f);
-        m_tune.boom = stage.pick(2.1f, 1.25f, 1.05f);
-        m_tune.shot = stage.pick(2.4f, 1.6f, 1.4f);
-        m_tune.ballSpeed = stage.pick(8.0f, 10.0f, 10.5f);
+        m_tune.window = stage.pick(0.32f, 0.24f, 0.23f, 0.145f);
+        m_tune.tempo = stage.pick(0.86f, 0.96f, 1.05f, 1.12f);
+        m_tune.lazy = stage.pick(6, 3, 3, 2);
+        m_tune.roll = stage.pick(2.0f, 1.35f, 1.15f, 1.08f);
+        m_tune.boom = stage.pick(2.1f, 1.25f, 1.05f, 0.93f);
+        m_tune.shot = stage.pick(2.4f, 1.6f, 1.4f, 1.05f);
+        m_tune.ballSpeed = stage.pick(8.0f, 10.0f, 10.5f, 18.0f);
         m_tune.newHat = stage.pick(true, false, false);
         m_tune.hatAfter = stage.pick(1, 8, 14);
-        m_tune.rallies = stage.pick(3, 5, 5);
-        m_tune.gap = stage.pick(1.15f, 0.6f, 0.5f);
-        m_tune.mixed = stage.pick(3, 10, 18);
-        m_tune.rally = stage.pick(2.0f, 1.5f, 1.5f);
-        m_tune.kegs = stage.pick(8.0f, 5.5f, 4.2f);
-        m_tune.flight = stage.pick(0.3f, 0.42f, 0.5f);
-        m_tune.saw = stage.pick(2.8f, 1.9f, 1.6f);
-        m_tune.green = stage.pick(6.0f, 3.2f, 2.3f);
-        m_tune.aside = stage.pick(3.5f, 5.5f, 6.5f);
-        m_tune.slap = stage.pick(1.42f, 1.33f, 1.31f);
+        m_tune.rallies = stage.pick(3, 5, 5, 7);
+        m_tune.gap = stage.pick(1.15f, 0.6f, 0.5f, 0.45f);
+        m_tune.mixed = stage.pick(3, 10, 18, 22);
+        m_tune.rally = stage.pick(2.0f, 1.5f, 1.5f, 1.35f);
+        m_tune.kegs = stage.pick(8.0f, 5.5f, 4.2f, 2.8f);
+        m_tune.flight = stage.pick(0.3f, 0.42f, 0.5f, 0.6f);
+        m_tune.saw = stage.pick(2.8f, 1.9f, 1.6f, 1.35f);
+        m_tune.green = stage.pick(6.0f, 3.2f, 2.3f, 1.8f);
+        m_tune.aside = stage.pick(3.5f, 5.5f, 6.5f, 7.2f);
+        m_tune.slap = stage.pick(1.42f, 1.33f, 1.31f, 1.24f);
         m_tune.slapHurts = stage.pick(false, true, true);
         m_tune.read = stage.pick(4.3f, 4.3f, 4.0f);
         m_note = m_nextNote = {};
@@ -1247,7 +1247,7 @@ private:
     bool reading() const { return m_nextNote.what.head || (m_note.what.head && m_note.lesson && m_note.age < m_tune.read); }
     bool forgiven(const Stage& stage, Rule rule, const char* line) // the first mistake with a rule
     {
-        if (stage.difficulty == Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
+        if (stage.difficulty >= Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
             return false;
         m_note = {{"PHEW! NO HEART LOST", line}, 0.0f, false};
         return true;

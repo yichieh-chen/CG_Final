@@ -1070,7 +1070,7 @@ $m$ 是嘴巴的位置，$n$ 是第幾顆，所以 6 顆依序落下。車廂的
 
 ### 難度、最高分和提示
 
-三種難度的數值都放在 `src/game/Difficulty.h` 的表格裡，規則和畫面讀取同一個表格。最高分和設定存在執行檔旁邊的文字檔，讀取時會略過損壞的行。
+三種難度和隱藏的 HELL（按住 `HARD` 按鈕）的數值都放在 `src/game/Difficulty.h` 的表格裡，規則和畫面讀取同一個表格。最高分和設定存在執行檔旁邊的文字檔，讀取時會略過損壞的行。
 
 提示由 `src/game/Hints.cpp` 決定。每個提示有一個出現的條件，例如「附近有飛行中的墨汁」，也有一個完成的條件，例如「射掉一團墨汁」。同時符合多個條件時，只顯示最緊急的一個。
 
@@ -1231,7 +1231,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 執行 `ctest --test-dir build/release --output-on-failure`。Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。
 
-一共有 53 個測試，執行時都不會出現視窗。`test_park_opening` 和 `test_park_battle` 需要 OpenGL，所以會建立一個隱藏的視窗；電腦沒有螢幕或 OpenGL 時，會略過需要它的部分。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
+一共有 54 個測試，執行時都不會出現視窗。`test_park_opening` 和 `test_park_battle` 需要 OpenGL，所以會建立一個隱藏的視窗；電腦沒有螢幕或 OpenGL 時，會略過需要它的部分。GitHub Actions 會在 Windows 上用 Visual Studio 2022 建置 Debug 和 Release，執行全部測試，再實際啟動程式並儲存幾張圖片。
 
 | 範圍 | 測試 | 檢查的內容 |
 | --- | --- | --- |
@@ -1244,7 +1244,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 | 鏡頭 | `test_camera`、`test_chase_camera` | 鏡頭不低於地面，追蹤鏡頭能通過隧道。 |
 | 編輯器 | `test_picking`、`test_editor`、`test_stickers` | 選取、復原和重做、量測報表，以及貼紙的裁切、拖曳和存檔。 |
 | 遊戲 | `test_game`、`test_boss`、`test_boss_view`、`test_round`、`test_ink_bombs`、`test_bonus`、`test_rank`、`test_hints`、`test_pointer` | 規則、海龍的位置和攻擊、道具、評等、提示、滑鼠瞄準，以及用電腦玩家玩完整局。 |
-| 樂園的設施 | `test_park_Rockets`、`test_park_PirateShip`、`test_park_FerrisWheel`、`test_park_Coaster`、`test_park_GhostHouse`、`test_park_InkCircle`、`test_park_Dragon` | 電腦玩家能完成三個回合、不操作會失去愛心或分數很低、扣愛心時真的有東西碰到玩家，以及模型不互相穿過。 |
+| 樂園的設施 | `test_park_Rockets`、`test_park_PirateShip`、`test_park_FerrisWheel`、`test_park_Coaster`、`test_park_GhostHouse`、`test_park_InkCircle`、`test_park_Dragon`、`test_park_hell` | 電腦玩家能完成三個回合、不操作會失去愛心或分數很低、扣愛心時真的有東西碰到玩家，以及模型不互相穿過。 |
 | 樂園的其他部分 | `test_park_route`、`test_park_journey`、`test_park_solid`、`test_park_opening`、`test_park_battle` | 每一種設施組合的鐵路、路程的時間和墨水、碰撞方塊、開場動畫，以及最後一戰。 |
 | 程式 | `test_settings`、`test_quality`、`test_pacer`、`test_keys`、`test_tour`、`test_recorder` | 設定檔、動態解析度、58 到 240 Hz 的螢幕上每張畫面前進的時間、Windows 不攔截遊戲的按鍵、導覽的每一站，以及錄影的時間和分工。 |
 | 聲音 | `test_synth` | 合成的聲音不會破音，音量在限制之內。 |
@@ -1317,7 +1317,7 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 - 設施透過 `Stage` 取得場景、亂數、難度和自己的位置。`Stage::pad` 是設施的座標系，所以設施的程式都用自己的座標，放在哪裡都可以。
 - 規則不直接播放特效，而是呼叫 `Fx`，例如 `slowMotion`、`shake`、`hurt` 和 `sound`。`Fx` 的函式預設是空的，所以測試不需要畫面和聲音。
 
-難度只改變數值。設施用 `stage.pick(easy, normal, hard)` 選出三個數值之一，例如反應的時間、同時出現的敵人數量。一般設施有 3 顆愛心，海龍的城堡有 5 顆；Easy 多一顆，連續輸兩次以後也多一顆。
+難度只改變數值。設施用 `stage.pick(easy, normal, hard, hell)` 選出其中一個數值（省略最後一個時，HELL 使用 Hard 的數值），例如反應的時間、同時出現的敵人數量。一般設施有 3 顆愛心，海龍的城堡有 5 顆；Easy 多一顆，連續輸兩次以後也多一顆。
 
 ### 規劃鐵路
 

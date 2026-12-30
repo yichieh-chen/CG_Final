@@ -92,7 +92,9 @@ struct Stage {
 
     // Everything that a difficulty changes in a ride goes through this one.
     template <typename T>
-    T pick(T easy, T normal, T hard) const { return difficulty == Difficulty::Easy ? easy : difficulty == Difficulty::Hard ? hard : normal; }
+    T pick(T easy, T normal, T hard) const { return difficulty == Difficulty::Easy ? easy : difficulty >= Difficulty::Hard ? hard : normal; }
+    template <typename T>
+    T pick(T easy, T normal, T hard, T hell) const { return difficulty == Difficulty::Hell ? hell : pick(easy, normal, hard); }
     glm::vec3 at(const glm::vec3& local) const { return glm::vec3(pad * glm::vec4(local, 1.0f)); }
     glm::vec3 along(const glm::vec3& local) const { return glm::mat3(pad) * local; }
 };

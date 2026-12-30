@@ -201,13 +201,9 @@ void ParkMode::drawMap(const Canvas& c)
                        ready ? hud::kOrange : IM_COL32(150, 128, 160, 255)) ||
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false))
         m_go = ready;
-    constexpr const char* kLevels[] = {"EASY", "NORMAL", "HARD"};
-    c.text(c.width - 211.0f * u, c.height - 104.0f * u, 18.0f * u, hud::kPaper, "DIFFICULTY", Canvas::Align::Center);
-    for (int i = 0; i < 3; ++i) {
-        const bool chosen = m_difficulty == static_cast<Difficulty>(i);
-        if (hud::hudButton(kLevels[i], ImVec2(c.width - (388.0f - 120.0f * static_cast<float>(i)) * u, c.height - 76.0f * u), ImVec2(112.0f * u, 42.0f * u), 19.0f * u, chosen ? hud::kGold : IM_COL32(150, 128, 160, 255)))
-            m_difficulty = static_cast<Difficulty>(i);
-    }
+    c.text(c.width - 211.0f * u, c.height - 104.0f * u, 18.0f * u, m_difficulty == Difficulty::Hell ? hud::kRed : hud::kPaper,
+           m_difficulty == Difficulty::Hell ? "NO MERCY" : m_difficulty == Difficulty::Hard ? "HOLD HARD FOR HELL" : "DIFFICULTY", Canvas::Align::Center);
+    hud::difficultyButtons(m_difficulty, ImVec2(c.width - 388.0f * u, c.height - 76.0f * u), ImVec2(112.0f * u, 42.0f * u), 8.0f * u, 19.0f * u);
     if (hud::hudButton("TITLE (Esc)", ImVec2(34.0f * u, c.height - 76.0f * u), ImVec2(170.0f * u, 46.0f * u), 22.0f * u, hud::kTeal))
         m_wantsTitle = true;
     if (hud::hudButton("STORY", ImVec2(226.0f * u, c.height - 76.0f * u), ImVec2(104.0f * u, 46.0f * u), 22.0f * u, hud::kPink))
@@ -350,10 +346,10 @@ void ParkMode::drawLost(const Canvas& c)
         m_onwards = true;
     if (m_difficulty == Difficulty::Easy)
         return;
-    const bool hard = m_difficulty == Difficulty::Hard;
-    if (hud::hudButton(hard ? "TRY ON NORMAL (E)" : "TRY ON EASY (E)", ImVec2(0.5f * c.width - 150.0f * u, 0.58f * c.height + 142.0f * u), ImVec2(300.0f * u, 46.0f * u), 22.0f * u, hud::kPink)
+    const bool hard = m_difficulty == Difficulty::Hard, hell = m_difficulty == Difficulty::Hell;
+    if (hud::hudButton(hell ? "TRY ON HARD (E)" : hard ? "TRY ON NORMAL (E)" : "TRY ON EASY (E)", ImVec2(0.5f * c.width - 150.0f * u, 0.58f * c.height + 142.0f * u), ImVec2(300.0f * u, 46.0f * u), 22.0f * u, hud::kPink)
         || ImGui::IsKeyPressed(ImGuiKey_E, false)) {
-        m_difficulty = hard ? Difficulty::Normal : Difficulty::Easy;
+        m_difficulty = hell ? Difficulty::Hard : hard ? Difficulty::Normal : Difficulty::Easy;
         m_again = true;
     }
 }

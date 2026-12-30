@@ -1042,7 +1042,7 @@ void Dragon::hurt(Stage& stage, const char* word, const vec3& where)
 {
     m_struck = true;
     const unsigned rule = mistake() < 0 ? 0u : 1u << mistake();
-    const bool safe = m_safe > 0.0f, free = !safe && stage.difficulty != Difficulty::Hard && !(m_forgiven & rule);
+    const bool safe = m_safe > 0.0f, free = !safe && stage.difficulty < Difficulty::Hard && !(m_forgiven & rule);
     if (free) { // the first mistake with every rule
         m_forgiven |= rule;
         m_notice = 3.2f;
@@ -1050,7 +1050,7 @@ void Dragon::hurt(Stage& stage, const char* word, const vec3& where)
         stage.fx.hurt(where);
         m_notice = 0.0f;
     }
-    m_safe = stage.pick(1.8f, 1.4f, 1.1f);
+    m_safe = stage.pick(1.8f, 1.4f, 1.1f, 0.9f);
     stage.fx.hitStop(0.07f);
     stage.fx.shake(0.5f);
     stage.fx.word(free ? "FREE HIT!" : word, where + vec3(0.0f, 4.5f, 0.0f), free ? hud::kPink : hud::kRed, 0.9f);
@@ -1365,8 +1365,8 @@ void Dragon::begin(Stage& stage, int round)
     if (round == 0) {
         // One new key after the other, each with a lesson first.
         m_script = {{Act::Nap, 0, 1.0f}, {Act::Roar}, {Act::Learn, kRow}, {Act::Slam, 1, 0.7f}, {Act::Slam, 5, 0.7f}, {Act::Stuck, 0, 1.2f}, {Act::Learn, kBat}, {Act::Balls, 0, 2.0f},
-                    {Act::Rockets, stage.pick(3, 3, 4), 1.5f}, {Act::Learn, kJump}, {Act::Sweep, 2, 1.2f}, {Act::Slam, 2, 0.7f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
-        if (stage.difficulty == Difficulty::Hard) // once more, faster
+                    {Act::Rockets, stage.pick(3, 3, 4, 5), 1.5f}, {Act::Learn, kJump}, {Act::Sweep, 2, 1.2f}, {Act::Slam, 2, 0.7f}, {Act::Bite, 0, 2.0f}, {Act::Dive}};
+        if (stage.difficulty >= Difficulty::Hard) // once more, faster
             m_script.insert(m_script.end() - 3, {Act::Balls, 1, 1.0f});
     } else if (round == 1) {
         m_goal = kHome;
@@ -1382,7 +1382,7 @@ void Dragon::begin(Stage& stage, int round)
                     rides.push_back(r);
             }
         }
-        const bool easy = stage.difficulty == Difficulty::Easy, hard = stage.difficulty == Difficulty::Hard;
+        const bool easy = stage.difficulty == Difficulty::Easy, hard = stage.difficulty >= Difficulty::Hard;
         for (size_t i = 0; i < rides.size(); ++i) {
             const int kind = static_cast<int>(rides[i]);
             m_script.push_back({Act::Call, kind, 1.0f});
@@ -1440,16 +1440,16 @@ void Dragon::enter(Stage& stage)
     m_balls.clear();
     m_sharks.clear();
     // The finale is a little faster than the first round, except on Easy.
-    m_warn = m_round == 2 ? stage.pick(2.2f, 1.1f, 0.8f) : stage.pick(2.2f, 1.3f, 0.88f);
-    m_sweep = stage.pick(1.15f, 0.9f, 0.76f);
-    m_jumpTime = stage.pick(1.4f, 0.78f, 0.67f);
-    m_batWindow = stage.pick(0.6f, 0.27f, 0.22f);
-    m_late = m_round == 2 ? stage.pick(0.6f, 0.21f, 0.15f) : stage.pick(0.6f, 0.23f, 0.155f); // before the ball hits
-    m_perfect = stage.pick(0.18f, 0.12f, 0.085f);
-    m_beatWindow = stage.pick(0.45f, 0.23f, 0.18f);
-    m_circleTime = stage.pick(2.6f, 2.1f, 1.8f);
-    m_steam = stage.pick(2.6f, 1.8f, 1.45f);
-    m_patience = m_round == 0 ? stage.pick(2.2f, 1.1f, 0.8f) : stage.pick(2.2f, 1.15f, 0.88f);
+    m_warn = m_round == 2 ? stage.pick(2.2f, 1.1f, 0.8f, 0.7f) : stage.pick(2.2f, 1.3f, 0.88f, 0.82f);
+    m_sweep = stage.pick(1.15f, 0.9f, 0.76f, 0.73f);
+    m_jumpTime = stage.pick(1.4f, 0.78f, 0.67f, 0.64f);
+    m_batWindow = stage.pick(0.6f, 0.27f, 0.22f, 0.18f);
+    m_late = m_round == 2 ? stage.pick(0.6f, 0.21f, 0.15f, 0.14f) : stage.pick(0.6f, 0.23f, 0.155f, 0.145f); // before the ball hits
+    m_perfect = stage.pick(0.18f, 0.12f, 0.085f, 0.07f);
+    m_beatWindow = stage.pick(0.45f, 0.23f, 0.18f, 0.145f);
+    m_circleTime = stage.pick(2.6f, 2.1f, 1.8f, 1.6f);
+    m_steam = stage.pick(2.6f, 1.8f, 1.45f, 1.1f);
+    m_patience = m_round == 0 ? stage.pick(2.2f, 1.1f, 0.8f, 0.7f) : stage.pick(2.2f, 1.15f, 0.88f, 0.78f);
     const float patience = m_patience;
     const bool met = topic() < 0 || (m_met & (1u << topic()));
     m_grace = met ? 0.0f : 3.0f;
@@ -1477,8 +1477,8 @@ void Dragon::enter(Stage& stage)
         limit(3.4f * patience);
         break;
     case Act::Balls: {
-        const float gap = stage.pick(1.7f, 0.9f, 0.6f);
-        const std::vector<float> starts = kind != 0 && stage.difficulty == Difficulty::Hard ? std::vector<float>{0.5f, 0.5f + gap, 0.5f + 2.0f * gap}
+        const float gap = stage.pick(1.7f, 0.9f, 0.6f, 0.48f);
+        const std::vector<float> starts = kind != 0 && stage.difficulty >= Difficulty::Hard ? std::vector<float>{0.5f, 0.5f + gap, 0.5f + 2.0f * gap}
                                         : kind != 0 ? std::vector<float>{0.5f, 0.5f + gap}
                                         : stage.difficulty != Difficulty::Easy ? std::vector<float>{0.5f, 2.2f, 2.2f + gap, 4.2f + gap}
                                                                                : std::vector<float>{0.5f, 1.2f + gap, 2.0f + 2.0f * gap};
@@ -1486,7 +1486,7 @@ void Dragon::enter(Stage& stage)
             Ball ball;
             ball.age = -starts[i];
             ball.big = kind == 0 && i + 1 == starts.size();
-            ball.flight = (ball.big ? 1.6f : 1.3f) * stage.pick(1.35f, 1.05f, 0.9f);
+            ball.flight = (ball.big ? 1.6f : 1.3f) * stage.pick(1.35f, 1.05f, 0.9f, 0.82f);
             ball.slip = rng.range(-0.11f, 0.11f);
             m_balls.push_back(ball);
         }
@@ -1549,7 +1549,7 @@ void Dragon::enter(Stage& stage)
         const char* keys = kind == 0 ? "    " : kind == 1 ? "ADADA" : " AD AD";
         float time = met ? 1.5f : 3.2f; // the first time there is something to read
         for (size_t i = 0; i < steps.size(); ++i) {
-            time += steps[i] * stage.pick(1.2f, 1.0f, 0.88f);
+            time += steps[i] * stage.pick(1.2f, 1.0f, 0.88f, 0.84f);
             m_beats.push_back({time, keys[i], 0, rng.range(-0.11f, 0.11f)});
         }
         break;

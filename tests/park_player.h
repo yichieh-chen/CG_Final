@@ -32,6 +32,7 @@ struct Result {
     bool finished = false;
     float seconds[3] = {}; // of the player, per round
     int hurts = 0;
+    int hurtsOf[3] = {}; // per round
     int points = 0;
     float quality = 0.0f;
 };
@@ -73,6 +74,8 @@ inline Result playRide(park::Attraction& ride, std::uint32_t seed, float mostSec
                 CHECK(std::isfinite(prop.transform[3].x + prop.transform[3].y + prop.transform[3].z + prop.transform[0].x));
             seconds += kDt;
         }
+        result.hurtsOf[round] = fx.hurts - result.hurts;
+        result.hurts = fx.hurts;
     }
     park::Stage last = stage();
     ride.end(last);
@@ -131,6 +134,7 @@ inline std::function<park::Input(const park::Stage&, const PassView&)> personPla
 
 // The mean over many games of what such a person gets. For tuning: every ride should feel about equally hard.
 struct Standing {
+    float rounds[3] = {}; // hurts in each
     float hurts = 0.0f, quality = 0.0f, lost = 0.0f; // lost: share of the games that use up all hearts
 };
 inline Standing standing(const std::function<std::unique_ptr<park::Attraction>()>& make, const Person& person, Difficulty difficulty, int hearts, int games = 12)
@@ -141,11 +145,13 @@ inline Standing standing(const std::function<std::unique_ptr<park::Attraction>()
         const Result r = playRide(*ride, static_cast<std::uint32_t>(100 + i), 200.0f, personPlaying(*ride, person, static_cast<std::uint32_t>(i)), difficulty);
         CHECK(r.finished);
         sum.hurts += static_cast<float>(r.hurts) / static_cast<float>(games);
+        for (int k = 0; k < 3; ++k)
+            sum.rounds[k] += static_cast<float>(r.hurtsOf[k]) / static_cast<float>(games);
         sum.quality += r.quality / static_cast<float>(games);
         sum.lost += (r.hurts >= hearts ? 1.0f : 0.0f) / static_cast<float>(games);
     }
-    std::printf("== difficulty %d, late %.2f: %.1f hearts, quality %.2f, lost %.0f %%\n", static_cast<int>(difficulty), static_cast<double>(person.late),
-                static_cast<double>(sum.hurts), static_cast<double>(sum.quality), static_cast<double>(100.0f * sum.lost));
+    std::printf("== difficulty %d, late %.2f: %.1f hearts (%.1f, %.1f, %.1f), quality %.2f, lost %.0f %%\n", static_cast<int>(difficulty), static_cast<double>(person.late),
+                static_cast<double>(sum.hurts), static_cast<double>(sum.rounds[0]), static_cast<double>(sum.rounds[1]), static_cast<double>(sum.rounds[2]), static_cast<double>(sum.quality), static_cast<double>(100.0f * sum.lost));
     return sum;
 }
 

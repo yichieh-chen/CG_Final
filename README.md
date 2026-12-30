@@ -73,7 +73,7 @@ cmake --build --preset release
 ctest --test-dir build/release --output-on-failure
 ```
 
-Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 53 個測試，執行時都不會出現視窗。
+Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 54 個測試，執行時都不會出現視窗。
 
 ## 製作影片
 

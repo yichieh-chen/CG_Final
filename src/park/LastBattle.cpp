@@ -33,7 +33,7 @@ struct Tuning {
     int bomb;     // bullets for one of them
     float mend;   // how fast the world runs while the rails are broken
 };
-constexpr std::array<Tuning, 3> kTuning{{{30.0f, 260.0f, 1.6f, 20.0f, 1, 0.6f}, {47.0f, 220.0f, 0.78f, 24.0f, 3, 0.77f}, {60.0f, 197.0f, 0.62f, 30.0f, 4, 0.87f}}};
+constexpr std::array<Tuning, 4> kTuning{{{30.0f, 260.0f, 1.6f, 20.0f, 1, 0.6f}, {47.0f, 220.0f, 0.78f, 24.0f, 3, 0.77f}, {60.0f, 197.0f, 0.62f, 30.0f, 4, 0.87f}, {74.0f, 165.0f, 0.5f, 34.0f, 6, 1.0f}}};
 
 const Tuning& tuningOf(Difficulty difficulty) { return kTuning[static_cast<size_t>(difficulty)]; }
 
@@ -165,7 +165,7 @@ void LastBattle::updateBoss(GameContext& context, Fx& fx, const GameInput& input
     if (result.trainFell) {
         const float before = m_rules.health();
         m_rules.trainFell(engine);
-        const bool free = ++m_falls == 1 && m_setup.difficulty != Difficulty::Hard;
+        const bool free = ++m_falls == 1 && m_setup.difficulty < Difficulty::Hard;
         if (free) // the first time costs nothing
             m_rules.mend(before - m_rules.health());
         m_rules.updateCars(context.world);
@@ -183,7 +183,7 @@ void LastBattle::updateBoss(GameContext& context, Fx& fx, const GameInput& input
     for (const glm::vec3& p : result.bombHits) {
         const float before = m_rules.health();
         m_rules.bombHit(p);
-        if (++m_bombHits == 1 && m_setup.difficulty != Difficulty::Hard) {
+        if (++m_bombHits == 1 && m_setup.difficulty < Difficulty::Hard) {
             m_rules.mend(before - m_rules.health());
             m_callout = {"INK BOMB!", "This one was free. Next time press SHIFT and dash away.", false, 0.0f};
         }

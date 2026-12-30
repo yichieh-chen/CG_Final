@@ -579,26 +579,21 @@ SeaTrainHud::Action SeaTrainHud::drawTitle(const Canvas& c, const State& state, 
     c.text(left - 6.0f * u, 34.0f * u + bob, 132.0f * u, kGold, "SEA TRAIN");
     c.text(left + 4.0f * u, 172.0f * u, 25.0f * u, kPaper, "Chests, monsters and one angry sea dragon");
 
-    // Difficulty: three buttons, each with its best score.
-    const int count = static_cast<int>(kDifficulties.size());
-    int chosen = static_cast<int>(difficulty);
+    // Difficulty: three buttons, each with its best score. The keys do not reach Hell, but they leave it.
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
-        chosen = std::max(chosen - 1, 0);
-    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow))
-        chosen = std::min(chosen + 1, count - 1);
+        difficulty = static_cast<Difficulty>(std::max(static_cast<int>(difficulty) - 1, 0));
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && difficulty < Difficulty::Hard)
+        difficulty = static_cast<Difficulty>(static_cast<int>(difficulty) + 1);
     const ImVec2 size(152.0f * u, 50.0f * u);
-    const float top = 232.0f * u;
+    const float top = 232.0f * u, gap = 14.0f * u;
     char buffer[96];
-    for (int i = 0; i < count; ++i) {
-        const float x = left + static_cast<float>(i) * (size.x + 14.0f * u);
-        const bool active = i == chosen;
-        if (hudButton(kDifficulties[static_cast<size_t>(i)].name, ImVec2(x, top), size, 25.0f * u, active ? kGold : IM_COL32(150, 128, 160, 255)))
-            chosen = i;
-        const int best = state.best ? state.best->of(static_cast<Difficulty>(i)) : 0;
-        const std::string label = best > 0 ? "BEST " + std::to_string(best) : "NO SCORE YET";
-        c.text(x + 0.5f * size.x, top + size.y + 7.0f * u, 19.0f * u, active ? kGold : kPaper, label.c_str(), Canvas::Align::Center);
+    difficultyButtons(difficulty, ImVec2(left, top), size, gap, 25.0f * u);
+    for (int i = 0; i < 3; ++i) {
+        const Difficulty own = i == 2 && difficulty == Difficulty::Hell ? Difficulty::Hell : static_cast<Difficulty>(i);
+        const int best = state.best ? state.best->of(own) : 0;
+        const std::string label = best > 0 ? "BEST " + std::to_string(best) : own == Difficulty::Hard && own == difficulty ? "HOLD FOR HELL" : "NO SCORE YET";
+        c.text(left + static_cast<float>(i) * (size.x + gap) + 0.5f * size.x, top + size.y + 7.0f * u, 19.0f * u, own == difficulty ? kGold : kPaper, label.c_str(), Canvas::Align::Center);
     }
-    difficulty = static_cast<Difficulty>(chosen);
     const DifficultySettings& settings = settingsOf(difficulty);
     std::snprintf(buffer, sizeof(buffer), "%d bullets per monster, ink %.0f %%, armour %.0f %%", settings.monsterHealth,
                   static_cast<double>(100.0f * settings.inkSpeed), static_cast<double>(100.0f * settings.trainHealth));

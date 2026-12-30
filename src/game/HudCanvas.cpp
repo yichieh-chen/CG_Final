@@ -315,7 +315,7 @@ void Canvas::transform(int firstVertex, const ImVec2& from, const ImVec2& to, fl
     }
 }
 
-bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color)
+bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color, float* heldFor)
 {
     ImGui::SetNextWindowPos(position);
     ImGui::SetNextWindowSize(size);
@@ -324,6 +324,8 @@ bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, fl
     const bool pressed = ImGui::InvisibleButton(label, size);
     const bool held = ImGui::IsItemActive();
     const bool hovered = ImGui::IsItemHovered();
+    if (heldFor)
+        *heldFor = held && hovered ? ImGui::GetIO().MouseDownDuration[0] : 0.0f;
     ImGui::End();
     ImGui::PopStyleVar();
 
@@ -339,6 +341,29 @@ bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, fl
     c.slab(x + 0.37f * kSlant * size.y, y + 0.09f * size.y, size.x, 0.1f * size.y, IM_COL32(255, 255, 255, 90));
     c.text(x + 0.5f * size.x, y + 0.5f * (size.y - textSize), textSize, kInk, label, Canvas::Align::Center);
     return pressed;
+}
+
+void difficultyButtons(Difficulty& difficulty, const ImVec2& position, const ImVec2& size, float gap, float textSize)
+{
+    constexpr float kHold = 0.8f; // seconds
+    const ImGuiIO& io = ImGui::GetIO();
+    const Canvas c({}, io.DisplaySize.x, io.DisplaySize.y);
+    const bool hell = difficulty == Difficulty::Hell;
+    for (int i = 0; i < 3; ++i) {
+        const bool last = i == 2;
+        const Difficulty own = last && hell ? Difficulty::Hell : static_cast<Difficulty>(i);
+        const ImVec2 p(position.x + static_cast<float>(i) * (size.x + gap), position.y);
+        const ImU32 color = own != difficulty ? IM_COL32(150, 128, 160, 255) : hell ? kRed : kGold;
+        float heldFor = 0.0f;
+        if (hudButton(settingsOf(own).name, p, size, textSize, color, &heldFor))
+            difficulty = static_cast<Difficulty>(i);
+        if (!last || hell || heldFor < 0.15f) // a click shows no bar
+            continue;
+        const float share = std::min(heldFor / kHold, 1.0f);
+        c.bar(p.x + 5.0f * c.u, p.y + size.y - 6.0f * c.u, size.x - 10.0f * c.u, 5.0f * c.u, share, kRed, 0);
+        if (share >= 1.0f)
+            difficulty = Difficulty::Hell;
+    }
 }
 
 } // namespace hud

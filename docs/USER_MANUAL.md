@@ -95,6 +95,7 @@ cmake --build --preset release
 | 操作 | 作用 |
 | --- | --- |
 | 左、右方向鍵，或點選 `EASY`、`NORMAL`、`HARD` | 選擇難度。按鈕下方顯示這個難度的最高分。 |
+| 按住 `HARD` 不放（約 1 秒） | 進入隱藏的地獄難度，按鈕變成紅色的 `HELL`。再點一次就回到 `HARD`。地圖上的按鈕也可以這樣用。 |
 | Enter、空白鍵，或點選 `START (Enter)` | 開始遊戲。遊戲會使用你目前編輯的軌道。 |
 | P，或點選 `THE LOST PARK (P)` | 開始戰役，見[第 13 節](#13-戰役the-lost-park)。 |
 | T，或點選 `TOUR (T)` | 播放導覽。 |
@@ -793,6 +794,8 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 
 從標題畫面進入時，使用標題畫面選擇的難度。在地圖右下角可以改變，回到標題畫面後也會保留。輸了的時候，也可以在畫面上直接降低一級。難度會改變反應的時間、敵人的速度和需要的次數。遊戲進行中不能改變。
 
+按住 `HARD` 會變成 `HELL`：反應的時間最短，敵人最快，數量也更多。只有鬼屋的第二回合 DON'T BLINK 維持在比 `HARD` 難一點的程度。
+
 ### 輸了以後
 
 心用完時會出現 `OUT OF INK!`。這項設施維持灰色，但已經修好的設施不受影響。
@@ -824,7 +827,7 @@ SeaTrain --play --seconds 90 --record round --mp4 round.mp4
 | RUNAWAY COASTER | 10 秒內衝刺不消耗能量，斷掉的軌道會自動修復。 |
 | GHOST HOUSE、INK CIRCLE | 讓海龍停住 5.5 秒，嘴巴張開。 |
 
-這一戰的時間在 `EASY`、`NORMAL`、`HARD` 分別是 260、220 和 197 秒。剩下 40 秒時會開始倒數。在 `EASY` 和 `NORMAL`，第一次掉進缺口和第一次被炸彈打中都不扣血。
+這一戰的時間在 `EASY`、`NORMAL`、`HARD` 分別是 260、220 和 197 秒，`HELL` 是 165 秒。剩下 40 秒時會開始倒數。在 `EASY` 和 `NORMAL`，第一次掉進缺口和第一次被炸彈打中都不扣血。
 
 火車的血量歸零時顯示 `TRAIN LOST!`，時間到了顯示 `IT GOT AWAY!`。兩種情況都可以立刻重試，不需要重玩 THE DRAGON 的三回合。選擇 `LEAVE IT` 會回到地圖，之後點選 `THE LAST TRAIN` 就能繼續這一戰。連續輸兩次以後，火車能承受的傷害會增加三分之一。
 

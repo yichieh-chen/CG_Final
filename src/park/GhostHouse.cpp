@@ -990,7 +990,7 @@ bool GhostHouse::harm(Stage& stage, const glm::vec3& where, Rule rule)
                                               "Look away from pink ones, then hold [MOUSE] on them", "Keep your light on the blue doll until it breaks", "Turn your light AWAY from the red doll",
                                               "Follow his mirror with your eyes   [MOUSE] click it", "Hold your light on the gold number, then the next", "Hold [A] or [D] until the light is in the red ring"};
     const size_t i = static_cast<size_t>(rule);
-    const bool free = stage.difficulty != Difficulty::Hard && !(m_known >> i & 1u);
+    const bool free = stage.difficulty < Difficulty::Hard && !(m_known >> i & 1u);
     m_known |= 1u << i;
     m_breath = stage.pick(2.5f, 2.0f, 1.5f);
     if (free) {
@@ -1177,7 +1177,7 @@ void GhostHouse::spawnWave(Stage& stage, int wave)
     m_wave = wave;
     m_waveTime = 0.0f;
     m_ghosts.erase(std::remove_if(m_ghosts.begin(), m_ghosts.end(), [](const Ghost& g) { return g.mood == Mood::Gone; }), m_ghosts.end());
-    const float haste = stage.pick(1.25f, 0.95f, 0.75f);
+    const float haste = stage.pick(1.25f, 0.95f, 0.75f, 0.45f);
     const auto add = [&](Kind kind, bool high, float delay) { addGhost(kind, freeSpot(stage, -1, high), delay * haste); };
     switch (wave) {
     case 0:
@@ -1294,9 +1294,9 @@ void GhostHouse::update1(Stage& stage, const Input& input, float dt)
     m_empty -= m_real;
     m_beam = input.held && m_battery > 0.0f && m_empty <= 0.0f && m_finish < 0.0f;
     if (m_paradeTime < 0.0f)
-        m_battery = glm::clamp(m_battery + (m_beam ? -stage.pick(0.2f, 0.3f, 0.36f) : stage.pick(0.35f, 0.24f, 0.18f)) * m_real, 0.0f, 1.0f);
+        m_battery = glm::clamp(m_battery + (m_beam ? -stage.pick(0.2f, 0.3f, 0.36f, 0.42f) : stage.pick(0.35f, 0.24f, 0.18f, 0.16f)) * m_real, 0.0f, 1.0f);
     if (m_battery <= 0.0f && m_empty <= 0.0f) {
-        m_empty = stage.pick(0.8f, 1.15f, 1.4f);
+        m_empty = stage.pick(0.8f, 1.15f, 1.4f, 1.6f);
         stage.fx.miss();
         hint("The beam is empty! Let go of [MOUSE] for a moment", 3.2f);
     }
@@ -1336,8 +1336,8 @@ void GhostHouse::update1(Stage& stage, const Input& input, float dt)
             g.grow = std::min(g.grow + 3.0f * dt, 1.0f);
         g.lit = g.seen() && g.grow > 0.35f && m_finish < 0.0f && away < m_radius + 10.0f;
         if (g.lit) {
-            const float health = g.kind == Kind::Splitter ? 1.5f : g.kind == Kind::Parade ? stage.pick(0.35f, 0.4f, 0.5f) : g.kind == Kind::Small ? 0.6f : 1.0f;
-            g.burn += m_real / health * (m_beam ? 1.0f / stage.pick(0.32f, 0.44f, 0.5f) : 1.0f / stage.pick(0.8f, 1.2f, 1.4f));
+            const float health = g.kind == Kind::Splitter ? 1.5f : g.kind == Kind::Parade ? stage.pick(0.35f, 0.4f, 0.5f, 0.6f) : g.kind == Kind::Small ? 0.6f : 1.0f;
+            g.burn += m_real / health * (m_beam ? 1.0f / stage.pick(0.32f, 0.44f, 0.5f, 0.54f) : 1.0f / stage.pick(0.8f, 1.2f, 1.4f, 1.5f));
             if (stage.rng.uniform() < 12.0f * m_real)
                 stage.fx.sparks(stage.at(g.p + glm::vec3(0.0f, 0.0f, g.size)), stage.along(kY), 2);
             if (g.burn >= 1.0f) {
@@ -1386,16 +1386,16 @@ void GhostHouse::update1(Stage& stage, const Input& input, float dt)
                 stage.fx.soundAt(Sound::FishLeap, stage.at(g.p), 0.6f);
                 break;
             }
-            if (g.kind == Kind::Shy && !m_beam && away < stage.pick(115.0f, 140.0f, 155.0f) && g.flights < 2 && g.t > 0.4f) { // after that it has had enough of hiding
+            if (g.kind == Kind::Shy && !m_beam && away < stage.pick(115.0f, 140.0f, 155.0f, 165.0f) && g.flights < 2 && g.t > 0.4f) { // after that it has had enough of hiding
                 ++g.flights;
                 g.mood = Mood::Hiding;
                 g.t = 0.0f;
                 break;
             }
-            const float patience = (g.kind == Kind::Splitter ? 3.4f : g.kind == Kind::Shy ? 3.6f : 2.4f) * stage.pick(2.2f, 0.54f, 0.5f);
+            const float patience = (g.kind == Kind::Splitter ? 3.4f : g.kind == Kind::Shy ? 3.6f : 2.4f) * stage.pick(2.2f, 0.54f, 0.5f, 0.47f);
             if (safe())
                 g.calm += dt;
-            if (g.t - g.calm > patience && !(g.lit && m_beam) && coming() < stage.pick(1, 4, 4)) {
+            if (g.t - g.calm > patience && !(g.lit && m_beam) && coming() < stage.pick(1, 4, 4, 5)) {
                 g.mood = Mood::Lunging;
                 g.from = g.p;
                 g.t = 0.0f;
@@ -1442,7 +1442,7 @@ void GhostHouse::update1(Stage& stage, const Input& input, float dt)
             const glm::vec3 was = g.p;
             if (g.lit || safe())
                 g.t -= (safe() ? 0.8f : 0.6f) * dt; // the light holds it back
-            const float s = std::max(g.t - 0.45f, 0.0f) / ((g.kind == Kind::Small ? 2.3f : 1.8f) * stage.pick(1.8f, 0.78f, 0.7f));
+            const float s = std::max(g.t - 0.45f, 0.0f) / ((g.kind == Kind::Small ? 2.3f : 1.8f) * stage.pick(1.8f, 0.78f, 0.7f, 0.66f));
             // Rears up, over the stone if it is behind one, and comes for the face of the visitor.
             const glm::vec3 reared = g.from + glm::vec3(0.0f, g.kind != Kind::Small && g.spot > 6 ? 4.0f : 0.7f, 0.0f);
             const glm::vec3 end = eye1() - glm::vec3(0.0f, 0.3f, g.size + 1.4f);
@@ -1500,7 +1500,7 @@ void GhostHouse::update1(Stage& stage, const Input& input, float dt)
             ++k;
         }
         const bool all = std::all_of(m_ghosts.begin(), m_ghosts.end(), [](const Ghost& g) { return g.dead(); });
-        if ((all && m_paradeTime > 1.0f) || m_paradeTime > stage.pick(16.0f, 14.0f, 13.0f)) {
+        if ((all && m_paradeTime > 1.0f) || m_paradeTime > stage.pick(16.0f, 14.0f, 13.0f, 11.0f)) {
             m_finish = 0.0f;
             m_hintFor = 0.0f;
             m_chain = 0;
@@ -1609,7 +1609,7 @@ void GhostHouse::setDolls(Stage& stage)
         const int route = freeRoute(stage);
         const glm::vec3 start = routePlace(route, 99.0f);
         const bool taken = std::any_of(m_dolls.begin(), m_dolls.end(), [&](const Doll& d) { return d.alive && glm::distance(dollPlace(d), start) < kDollRoom + 0.2f; });
-        addDoll(stage, route, kReach + routeLength(route), 0.8f + stage.pick(2.5f, 1.8f, 1.4f) * static_cast<float>(i - have), false);
+        addDoll(stage, route, kReach + routeLength(route), 0.8f + stage.pick(2.5f, 1.8f, 1.4f, 1.3f) * static_cast<float>(i - have), false);
         if (taken) { // comes later
             m_dolls.back().alive = false;
             m_dolls.back().gone = 1.5f;
@@ -1734,7 +1734,7 @@ void GhostHouse::updateBat(Stage& stage, const Input& input, float dt)
     m_batGap = gap;
     if (m_batTime > kBatDives && m_batTime < kBatGone && !m_batHit && passed < batReach()) {
         m_batHit = true;
-        m_flame -= stage.pick(0.2f, 0.38f, 0.52f);
+        m_flame -= stage.pick(0.2f, 0.38f, 0.52f, 0.56f);
         m_catch = 0.0f;
         stage.fx.miss();
         stage.fx.shake(0.3f);
@@ -1813,7 +1813,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
     }
     if (!m_carrying && !finishing && (m_lit > 0 || ((m_dollBroken || m_realAge > 9.0f) && m_lessonFor <= 0.0f) || m_ember >= 1.0f)) { // first she, then the fire
         const float before = m_ember;
-        m_ember = std::min(m_ember + dt / (m_lit == 0 ? 0.8f : stage.pick(2.2f, 3.0f, 3.6f)), 1.0f);
+        m_ember = std::min(m_ember + dt / (m_lit == 0 ? 0.8f : stage.pick(2.2f, 3.0f, 3.6f, 3.8f)), 1.0f);
         if (m_ember >= 1.0f && before < 1.0f) {
             stage.fx.sound(Sound::PowerUp, 0.5f);
             stage.fx.sparks(stage.at(source), stage.along(kY), 24);
@@ -1835,7 +1835,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
     if (m_carrying) {
         // A mouse reports in bursts, so one step alone says little.
         m_carrySpeed = approach(m_carrySpeed, glm::distance(input.pointer, m_lastPointer) / std::max(m_real, 0.004f), 14.0f, m_real);
-        const float speed = m_carrySpeed, calm = stage.pick(3600.0f, 2600.0f, 2000.0f);
+        const float speed = m_carrySpeed, calm = stage.pick(3600.0f, 2600.0f, 2000.0f, 1850.0f);
         m_flame = std::min(m_flame + (speed > calm ? -std::min((speed - calm) / 420.0f, 5.0f) : 1.3f) * m_real, 1.0f);
         if (!input.held) {
             m_carrying = false;
@@ -1853,7 +1853,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
             if (m_lanterns[static_cast<size_t>(i)].lit || spotDistance(stage, input, lanternHead(m_lanterns[static_cast<size_t>(i)])) > stage.pick(40.0f, 36.0f, 30.0f) + focal() / m_lanterns[static_cast<size_t>(i)].d)
                 continue;
             there = true;
-            m_catch = m_batLamp == i && m_lessonFor > 0.0f ? 0.0f : m_catch + m_real / stage.pick(0.45f, 0.57f, 0.7f);
+            m_catch = m_batLamp == i && m_lessonFor > 0.0f ? 0.0f : m_catch + m_real / stage.pick(0.45f, 0.57f, 0.7f, 0.74f);
             if (stage.rng.uniform() < 25.0f * m_real)
                 stage.fx.sparks(stage.at(lanternHead(m_lanterns[static_cast<size_t>(i)])), stage.along(kY), 3);
             if (m_catch >= 1.0f)
@@ -1873,7 +1873,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         l.glow = approach(l.glow, l.lit ? 1.0f : 0.0f, 5.0f, dt);
 
     // The dolls
-    const float pace = safe() ? 0.0f : stage.pick(0.45f, 0.98f, 1.25f) * (1.35f + 0.19f * static_cast<float>(m_lit) + 0.006f * m_age) * (m_failed ? stage.pick(0.0f, 0.2f, 0.3f) : m_carrying ? 0.7f : 1.0f); // they respect the fire
+    const float pace = safe() ? 0.0f : stage.pick(0.45f, 0.98f, 1.25f, 1.35f) * (1.35f + 0.19f * static_cast<float>(m_lit) + 0.006f * m_age) * (m_failed ? stage.pick(0.0f, 0.2f, 0.3f) : m_carrying ? 0.7f : 1.0f); // they respect the fire
     for (Doll& d : m_dolls) {
         if (!d.alive) {
             if (d.gone > 0.0f)
@@ -1915,7 +1915,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
             d.gone = 0.001f;
             m_carrying = false;
             for (Doll& other : m_dolls) // a moment to breathe
-                driveBack(other, stage.pick(14.0f, 12.0f, 10.0f));
+                driveBack(other, stage.pick(14.0f, 12.0f, 10.0f, 9.0f));
             continue;
         }
         if (std::any_of(m_dolls.begin(), m_dolls.end(), [](const Doll& other) { return other.alive && other.leap >= 0.0f; }))
@@ -1923,7 +1923,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         const bool walks = d.wait <= 0.0f && d.lit == d.jester;
         if (walks) {
             const float before = d.step;
-            const float way = (d.jester ? (safe() ? 0.0f : stage.pick(0.7f, 1.2f, 1.5f)) : pace) * dt * 2.0f * std::pow(std::abs(std::sin(kPi * d.step)), 2.0f); // in jerks
+            const float way = (d.jester ? (safe() ? 0.0f : stage.pick(0.7f, 1.2f, 1.5f, 1.62f)) : pace) * dt * 2.0f * std::pow(std::abs(std::sin(kPi * d.step)), 2.0f); // in jerks
             d.step += dt * 2.3f;
             if (dollFits(d, routePlace(d.route, std::max(d.d - way - kReach, 0.0f))))
                 d.d -= way;
@@ -1933,7 +1933,7 @@ void GhostHouse::update2(Stage& stage, const Input& input, float dt)
         if (d.jester && !d.lit && d.d < d.home && dollFits(d, routePlace(d.route, d.d + 0.7f * dt - kReach)))
             d.d += 0.7f * dt; // sneaks back when nobody looks
         if (d.lit && !d.jester && !m_carrying) {
-            d.crack += m_real / stage.pick(0.55f, 0.8f, 1.0f);
+            d.crack += m_real / stage.pick(0.55f, 0.8f, 1.0f, 1.06f);
             if (stage.rng.uniform() < 9.0f * m_real)
                 stage.fx.sparks(stage.at(dollChest(d)), stage.along(kY), 2);
             if (d.crack >= 1.0f) {
@@ -2031,7 +2031,7 @@ void GhostHouse::startSwap(Stage& stage)
         add(first, (first + 1 + pick(n - 1)) % n);
     }
     m_swapTime = 0.0f;
-    m_swapSpan = ((m_cycle == 0 ? 0.92f : m_swaps.size() > 1 ? 1.0f : 0.8f) - 0.04f * std::min(m_actTime, 4.0f)) * stage.pick(1.6f, 1.2f, 1.0f);
+    m_swapSpan = ((m_cycle == 0 ? 0.92f : m_swaps.size() > 1 ? 1.0f : 0.8f) - 0.04f * std::min(m_actTime, 4.0f)) * stage.pick(1.6f, 1.2f, 1.0f, 0.8f);
     if (m_swapsLeft == 1) { // the one that counts
         slow(stage, 0.45f, 1.0f);
         stage.fx.sound(Sound::Whirlpool, 0.6f);
@@ -2142,10 +2142,10 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
     m_actTime += dt;
     m_actReal += m_real;
     const float t = m_actTime;
-    m_chooseSpan = stage.pick(10.0f, 6.0f, 3.7f);
-    m_faceSpan = (m_cycle == 0 ? 6.0f : 7.2f) * stage.pick(1.7f, 0.62f, 0.5f);
-    m_faceHold = stage.pick(0.2f, 0.3f, 0.38f);
-    m_raySpan = stage.pick(24.0f, 8.0f, 5.5f) * (m_rayTries > 0 ? stage.pick(0.7f, 1.1f, 1.4f) : 1.0f);
+    m_chooseSpan = stage.pick(10.0f, 6.0f, 3.7f, 3.1f);
+    m_faceSpan = (m_cycle == 0 ? 6.0f : 7.2f) * stage.pick(1.7f, 0.62f, 0.5f, 0.43f);
+    m_faceHold = stage.pick(0.2f, 0.3f, 0.38f, 0.42f);
+    m_raySpan = stage.pick(24.0f, 8.0f, 5.5f, 5.2f) * (m_rayTries > 0 ? stage.pick(0.7f, 1.1f, 1.4f, 1.3f) : 1.0f);
     float night = 0.95f, radius = 110.0f;
     glm::vec3 hostGoal = m_host;
     float sizeGoal = m_hostSize, hostSpeed = 4.0f;
@@ -2195,7 +2195,7 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
         if (t > 1.8f && m_lessonFor <= 0.5f) {
             stage.fx.shatter(stage.at(m_mirrors[static_cast<size_t>(m_hostMirror)].p + glm::vec3(0.0f, 4.0f, 1.0f)), 1.2f, 18, {0.8f, 0.5f, 1.0f});
             stage.fx.sound(Sound::Pickup, 0.7f);
-            m_swapsLeft = m_cycle == 0 ? stage.pick(2, 4, 6) : stage.pick(3, 5, 7);
+            m_swapsLeft = m_cycle == 0 ? stage.pick(2, 4, 6, 7) : stage.pick(3, 5, 7, 8);
             go(Act::Shuffle);
             startSwap(stage);
         }
@@ -2263,7 +2263,7 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
             stage.fx.word(m_wrong > 1 ? "HA HA!" : "NOPE!", stage.at(m.p + glm::vec3(0.0f, 5.0f, 1.5f)), hud::kRed, 1.0f);
             m_prank = 0.0f; // somebody else has been in there
             m_prankFrom = m.p + glm::vec3(0.0f, 4.0f, 1.5f);
-            m_prankHurts = m_wrong > stage.pick(3, 2, 1);
+            m_prankHurts = m_wrong > stage.pick(3, 2, 1, 0);
         } else if (chosen == m_hostMirror || late) {
             Mirror& m = m_mirrors[host];
             m.broken = true;
@@ -2321,12 +2321,12 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
     case Act::Face: {
         slow(stage, 0.34f, 0.08f);
         radius = 84.0f;
-        const float sway = m_cycle == 0 ? 1.8f : 2.7f, tempo = stage.pick(0.6f, 1.0f, 1.45f);
+        const float sway = m_cycle == 0 ? 1.8f : 2.7f, tempo = stage.pick(0.6f, 1.0f, 1.45f, 1.75f);
         hostGoal = kStageMiddle + glm::vec3(sway * std::sin((m_cycle == 0 ? 1.0f : 1.5f) * tempo * m_actReal), 0.8f * std::sin(2.1f * tempo * m_actReal), 0.0f);
         sizeGoal = 2.7f;
         hostSpeed = 20.0f;
         int over = -1;
-        float nearest = stage.pick(84.0f, 71.0f, 64.0f);
+        float nearest = stage.pick(84.0f, 71.0f, 64.0f, 58.0f);
         for (size_t i = m_next; i < m_order.size(); ++i) {
             const float d = spotDistance(stage, input, facePoint(m_order[i]));
             if (d < nearest) {
@@ -2397,14 +2397,14 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
     case Act::Rays: {
         night = 0.9f;
         radius = 90.0f;
-        hostGoal = {m_active == 2 ? 6.0f * std::sin(stage.pick(0.35f, 0.75f, 1.05f) * m_actTime) : 2.0f * std::sin(m_actTime), 17.4f + 0.5f * std::sin(2.0f * m_actTime), 1.2f};
+        hostGoal = {m_active == 2 ? 6.0f * std::sin(stage.pick(0.35f, 0.75f, 1.05f, 1.3f) * m_actTime) : 2.0f * std::sin(m_actTime), 17.4f + 0.5f * std::sin(2.0f * m_actTime), 1.2f};
         sizeGoal = 2.3f;
         hostSpeed = 5.0f;
         const size_t i = static_cast<size_t>(m_active);
         Mirror& m = m_mirrors[i];
         const float turn = (input.left ? 1.0f : 0.0f) - (input.right ? 1.0f : 0.0f);
         m.turn += m_sign[i] * turn * 0.52f * m_real;
-        if (m_active < 2 && turn == 0.0f && std::abs(wrappedAngle(m.turn - wishedTurn(m_active))) < stage.pick(0.2f, 0.16f, 0.12f)) // clicks into place
+        if (m_active < 2 && turn == 0.0f && std::abs(wrappedAngle(m.turn - wishedTurn(m_active))) < stage.pick(0.2f, 0.16f, 0.12f, 0.08f)) // clicks into place
             m.turn -= wrappedAngle(m.turn - wishedTurn(m_active)) * (1.0f - std::exp(-7.0f * m_real));
         if (m_active == 1 && m_veil > 0.0f) { // one of his friends sits in front of the glass
             const float away = spotDistance(stage, input, m.p + glm::vec3(0.0f, 4.6f, 3.0f));
@@ -2421,7 +2421,7 @@ void GhostHouse::update3(Stage& stage, const Input& input, float dt)
         }
         const bool open = m_active != 1 || m_veil <= 0.0f;
         const bool hits = open && rayHits();
-        m_charge = glm::clamp(m_charge + (hits ? m_real / (m_active == 2 ? stage.pick(0.7f, 1.15f, 1.6f) : 0.3f) : -0.6f * m_real), 0.0f, 1.0f);
+        m_charge = glm::clamp(m_charge + (hits ? m_real / (m_active == 2 ? stage.pick(0.7f, 1.15f, 1.6f, 1.9f) : 0.3f) : -0.6f * m_real), 0.0f, 1.0f);
         if (hits && m_active == 2) {
             m_hostPain = std::max(m_hostPain, 0.6f);
             m_hostSwell = m_charge;

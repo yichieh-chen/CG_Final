@@ -744,6 +744,7 @@ struct Tuning {
 constexpr Tuning kEasy{1.6f, 2.0f, 3.6f, 2.0f, 0.42f, 0.13f, 3, 7.0f, 7.0f, 11.0f, 10.0f, 0.12f, 0.07f, 4, 5.0f};
 constexpr Tuning kNormal{0.63f, 0.67f, 1.9f, 1.3f, 0.21f, 0.075f, 2, 3.0f, 3.0f, 4.3f, 4.0f, 0.072f, 0.23f, 3, 4.5f};
 constexpr Tuning kHard{0.52f, 0.54f, 1.4f, 1.1f, 0.152f, 0.06f, 2, 2.4f, 2.4f, 3.0f, 2.8f, 0.062f, 0.30f, 2, 4.0f};
+constexpr Tuning kHell{0.48f, 0.5f, 1.0f, 0.96f, 0.14f, 0.052f, 2, 2.2f, 2.1f, 2.6f, 2.5f, 0.061f, 0.32f, 2, 3.5f};
 
 // Every new rule is explained before it counts, and on Easy and Normal the first mistake with it costs nothing.
 enum class Rule { Order, Hop, Memory, Armour, Sweep, Friend, Flick, Rip, Stroke, Hammer };
@@ -871,7 +872,7 @@ private:
     bool reading() const { return m_nextNote.what.head || (m_note.what.head && m_note.lesson && m_note.age < m_tune.read); }
     bool forgiven(const Stage& stage, Rule rule, const char* line) // the first mistake with a rule
     {
-        if (stage.difficulty == Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
+        if (stage.difficulty >= Difficulty::Hard || std::exchange(m_forgiven[static_cast<size_t>(rule)], true))
             return false;
         m_note = {{"PHEW! NO HEART LOST", line}, 0.0f, false};
         return true;
@@ -1160,7 +1161,7 @@ bool Rockets::onFriend(const Rocket& r, bool stroke) const
 
 void Rockets::begin(Stage& stage, int round)
 {
-    m_tune = stage.pick(kEasy, kNormal, kHard);
+    m_tune = stage.pick(kEasy, kNormal, kHard, kHell);
     if (round == 0) {
         m_got = m_of = 0.0f;
         m_drumTurn = 0.0f;

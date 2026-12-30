@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/Difficulty.h"
 #include "render/RenderTypes.h"
 
 #include <glm/glm.hpp>
@@ -72,6 +73,8 @@ struct Canvas {
 };
 
 // A leaning button of a page. Each one lies in an invisible window of its own.
-bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color);
+bool hudButton(const char* label, const ImVec2& position, const ImVec2& size, float textSize, ImU32 color, float* heldFor = nullptr); // seconds
+// Easy, Normal, Hard. Holding the last one turns it into Hell, a click on it turns it back.
+void difficultyButtons(Difficulty& difficulty, const ImVec2& position, const ImVec2& size, float gap, float textSize);
 
 } // namespace hud

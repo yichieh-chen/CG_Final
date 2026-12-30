@@ -131,32 +131,39 @@
 
 ### 影片的時間表
 
-交件的影片是短版的導覽（`--tour --cut short`），長 2 分 40 秒。站名和上面表格的「在哪裡看」相同；PIXELS, INK AND GLOW 在影片裡縮短成 PIXELS AND INK。
+交件的影片是漫畫書風格的介紹影片，長 2 分 58 秒，有中文說明。畫面都用 `--record` 從程式錄下，再排成漫畫的分鏡格。英文標題和上面表格的站名、設施名稱相同。
 
-| 時間 | 站名 | 評分項目 | 看什麼 |
+| 時間 | 標題 | 評分項目 | 看什麼 |
 | --- | --- | --- | --- |
-| 0:00 | GUIDED TOUR | Artistic Points | 群島、火車和海鷗 |
-| 0:05 | DRAW YOUR OWN TRACK | Something cool | 用滑鼠畫一條線，線變成軌道 |
+| 0:00 | （開場） | Artistic Points | 樂園的顏色被墨龍喝光，接著是標題 |
 | 0:12 | FOUR KINDS OF SPLINES | Basic Spline System | 俯視視角，加入和拖曳控制點，四種曲線 |
-| 0:21 | EVEN SPEED BY ARC LENGTH | Basic Spline System | 弧長參數化關閉和開啟時的速度 |
+| 0:18 | DRAW YOUR OWN TRACK | Something cool、Other Modeling Methods | 用滑鼠畫一條線，線變成軌道 |
+| 0:23 | EVEN SPEED BY ARC LENGTH | Basic Spline System | 弧長參數化關閉和開啟時的速度 |
 | 0:28 | WHEELS AND GRAVITY | Basic Spline System、Animation Techniques | 車輪和轉向架、重力、乘客舉手、車上視角 |
-| 0:36 | THREE KINDS OF WAVES | Water Surface | 正弦波、高度圖、波動方程式 |
-| 0:44 | REFLECTION AND REFRACTION | Water Surface | 反射、折射、焦散 |
-| 0:52 | A HOLE IN THE SEA | Water Surface | 漩渦和它的心臟 |
-| 0:59 | DRAWN LIKE A COMIC | Non-Photorealistic Rendering | 分階上色、網點、描邊、速度線 |
-| 1:07 | ROCK WITH DEPTH | Very Advanced Texturing | 投影車頭燈、normal map、視差遮蔽 |
-| 1:15 | PIXELS AND INK | Really cool shaders、Other Modeling Methods | 融合的墨汁、像素碎裂 |
-| 1:20 | SAME PICTURE, LESS WORK | Hack Rendering and Performance Tricks | 逐一開啟九種技巧，draw call 和三角形變少 |
-| 1:28 | SWEPT ALONG THE CURVE | Other Modeling Methods、Sweep Objects | 自適應取樣、隧道和鯨骨 |
-| 1:36 | AN ISLAND FROM NUMBERS | Parametric Instancing、Other Modeling Methods | 參數化的島和燈塔、L-system 棕櫚樹 |
-| 1:43 | SUBDIVISION STEP BY STEP | Subdivision | 四個細分等級和網格線 |
-| 1:50 | FLOCK AND PARTICLES | Animation Techniques | 海鷗群、蒸汽、水花、火焰 |
-| 1:57 | FROM DUSK TO STORM | Something cool、Really cool shaders | 燈塔的光束、暴風雨、閃電 |
-| 2:05 | DEFEND THE TRAIN | Make it a game | 海怪、飛魚群、道具和連擊 |
-| 2:11 | ARMS THAT REACH | Animation Techniques | 觸手的反向運動學 |
-| 2:17 | THE TRACK BREAKS | Something cool | 大浪打斷軌道，玩家把控制點拖回來 |
-| 2:24 | YOUR SCORE AND YOUR RANK | Make it a game | 海龍被打倒、分數和等級 |
-| 2:35 | THANK YOU FOR RIDING | Artistic Points | 結尾 |
+| 0:34 | THREE KINDS OF WAVES | Water Surface | 正弦波、高度圖、波動方程式 |
+| 0:39 | REFLECTION AND REFRACTION | Water Surface | 反射、折射、焦散 |
+| 0:44 | A HOLE IN THE SEA | Water Surface、Something cool | 漩渦 |
+| 0:48 | DRAWN LIKE A COMIC | Non-Photorealistic Rendering、Really cool shaders | 分階上色、網點、描邊、速度線 |
+| 0:53 | FOUR ART STYLES | Non-Photorealistic Rendering | 漫畫、寫實、色鉛筆、浮世繪 |
+| 0:58 | ROCK WITH DEPTH | Very Advanced Texturing | 投影車頭燈、normal map、視差遮蔽 |
+| 1:03 | PIXELS AND INK | Really cool shaders、Other Modeling Methods | 像素碎裂、融合的墨汁 |
+| 1:06 | SAME PICTURE, LESS WORK | Hack Rendering and Performance Tricks | 逐一開啟九種技巧，draw call 變少 |
+| 1:12 | MODELS MADE BY CODE | Sweep Objects、Parametric Instancing、Subdivision、Other Modeling Methods | 四格同時播放：掃掠、參數化、L-system、Loop 細分 |
+| 1:17 | EVERYTHING MOVES | Animation Techniques、Something cool | 四格同時播放：海鷗群和粒子、暴風雨、反向運動學的觸手、貼紙 |
+| 1:23 | DEFEND THE TRAIN | Make it a game、Something cool | 海怪和飛魚；大浪打斷軌道，玩家把控制點拖回來 |
+| 1:28 | THE LOST PARK | Make it a game、Other Modeling Methods | 在地圖上選設施，程式規劃鐵路 |
+| 1:37 | ROCKET RANGE | Make it a game、Animation Techniques | 慢動作和依序點擊弱點 |
+| 1:46 | PIRATE SHIP | Make it a game | 盪船、擋砲彈、把船丟出去 |
+| 1:54 | FERRIS WHEEL | Make it a game | 接住客人、轉動摩天輪 |
+| 2:03 | RUNAWAY COASTER | Make it a game、Animation Techniques | 閃避機關、飛出軌道做特技 |
+| 2:12 | GHOST HOUSE | Make it a game、Really cool shaders | 只有一圈燈光的黑夜 |
+| 2:21 | INK CIRCLE | Make it a game、Something cool | 在海面畫圈和畫牆 |
+| 2:30 | THE DRAGON | Make it a game | 海龍城堡的三個回合 |
+| 2:38 | THE LAST TRAIN | Make it a game、Something cool | 最後一戰，修好的設施幫忙攻擊 |
+| 2:49 | THE PARK IS OPEN! | Artistic Points | 顏色回到樂園 |
+| 2:54 | （結尾） | Artistic Points | 結尾 |
+
+程式內建的導覽是另一種看法：短版（`--tour --cut short`）可以直接錄成影片，不包含戰役「失落的樂園」。
 
 ## 2. 程式結構
 
@@ -1275,6 +1282,8 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 
 程式位置：`src/park`。
 
+![地圖：選好三個設施，程式規劃出經過它們的鐵路](images/park-map.jpg)
+
 「失落的樂園」（THE LOST PARK）是另一個遊戲模式。海龍喝光了樂園的顏色，玩家開火車到各個設施，贏得遊戲，把顏色帶回來。流程由 `ParkMode` 管理：
 
 1. 地圖。選擇一到三個設施，程式規劃一條鐵路。
@@ -1290,6 +1299,8 @@ GPU 時間取決於電腦，所以這裡不列出。請在示範用的電腦上�
 程式位置：`src/park/Attraction.h`。
 
 每個設施是一個繼承 `Attraction` 的類別，有自己的操作和三個回合：
+
+![六個設施，由左到右、由上到下：火箭靶場、海盜船、摩天輪、失控的雲霄飛車、鬼屋、墨水圈](images/park-rides.jpg)
 
 | 參數 | 設施 | 三個回合 |
 | --- | --- | --- |
@@ -1378,6 +1389,8 @@ INK CIRCLE 在玩家畫線時放慢世界，第一回合只剩 0.05 倍，幾乎
 `trainSolids()` 替每節車廂產生一個方盒，會跟著車廂傾斜。路上的瓶子和木桶、RUNAWAY COASTER 的障礙物都用它判斷，所以傾斜車身真的可以躲開障礙。目標是只有畫面上真的碰到時才扣愛心。
 
 ### 最後一戰
+
+![最後一戰：海龍追著火車，發亮的圈是弱點](images/park-battle.jpg)
 
 程式位置：`src/park/LastBattle.cpp`、`src/park/Rescue.cpp`。
 

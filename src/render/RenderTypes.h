@@ -2,6 +2,7 @@
 
 #include "gfx/Mesh.h"
 #include "gfx/Texture.h"
+#include "render/ArtStyle.h"
 
 #include <functional>
 #include <vector>
@@ -63,6 +64,7 @@ struct FrameContext {
     PassView camera;
     glm::vec3 sunDirection{0.0f, 1.0f, 0.0f}; // towards the sun
     float time = 0.0f;
+    glm::vec2 seaCenter{0.0f}; // World::seaCenter
     int width = 0;         // of the picture that is drawn
     int height = 0;
     int outputWidth = 0;   // of the window, which it may be enlarged to
@@ -82,6 +84,7 @@ struct FrameContext {
     float rain = 0.0f;     // 0..1, how much of it falls
     std::vector<Beam> beams; // of all lighthouses; they shine when it gets dark
     std::vector<glm::vec4> wakes; // of the boats, at most 4: x and z of the stern, and the velocity
+    ArtStyle style = ArtStyle::Comic; // uStyle in common.glsl
     glm::vec2 comic{1.0f}; // flat bands and halftone dots, 1 = on; uComic in style.glsl
     // The player aims there: what is his own and in the way turns into dots. Zero = off.
     glm::vec3 aim{0.0f};
@@ -98,5 +101,5 @@ using DrawSceneFn = std::function<void(const PassView&)>;
 
 constexpr float kWaterLevel = 0.0f;
 constexpr float kSeaFloorY = -18.0f;
-constexpr float kWaterHalfSize = 400.0f; // drawn water plane, centred on the origin
+constexpr float kWaterHalfSize = 400.0f; // drawn water plane, around World::seaCenter
 constexpr float kRippleHalfSize = 200.0f; // area covered by the wave-equation simulation

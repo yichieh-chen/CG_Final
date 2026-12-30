@@ -13,6 +13,8 @@ public:
     explicit Terrain(const std::vector<IslandSite>& sites);
     void follow(const Track& track); // to be called after every edit: its tunnels and cuttings change the hills
 
+    void build(const std::vector<Building>& buildings) { m_buildings = buildings; } // they are solid as well
+
     float height(float x, float z) const; // the sea floor away from the islands
     bool solid(const glm::vec3& p) const; // inside a hill or a lighthouse
     bool clearLine(const glm::vec3& from, const glm::vec3& to) const;
@@ -38,6 +40,7 @@ private:
     };
     std::vector<Island> m_islands;
     std::vector<Tunnel> m_tunnels;
+    std::vector<Building> m_buildings;
     float m_trackLength = 1.0f;
     unsigned m_trackRevision = 0;
 };

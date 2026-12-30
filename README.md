@@ -6,6 +6,8 @@
 
 「海上列車」是一個漫畫風格的海上雲霄飛車射擊遊戲。火車沿著玩家設計的軌道繞行群島。玩家用車尾的機槍收集寶物、打海怪和飛魚，最後在暴風雨中迎戰會打斷軌道的海龍。軌道斷掉時，玩家要拖曳控制點把它接回去，所以 P3 的曲線編輯本身就是玩法的一部分。
 
+遊戲另外有一個戰役「THE LOST PARK」（失落的樂園）。海龍喝光了樂園的顏色。玩家在地圖上最多選三個遊樂設施，程式規劃一條經過它們的鐵軌，火車再沿路把顏色帶回來。六個設施和海龍各是一個小遊戲，每個有三個不同的回合。恢復三個設施以後可以挑戰海龍，最後在火車上用機槍和它決戰。操作方式在使用手冊第 13 節。
+
 程式使用 C++17 和 OpenGL 4.1 core，沒有沿用課程的 template。所有的模型、音效和音樂都由程式產生，唯一的外部素材是課程提供的水波高度圖。
 
 ![海龍在軌道旁邊打開漩渦](docs/images/whirlpool.jpg)
@@ -14,7 +16,8 @@
 
 1. 啟動程式，在標題畫面按 **T**。導覽會自動播放，依序展示每一個評分項目。
 2. 按 **Enter** 玩一局。
-3. 按 **Tab** 進入編輯模式（遊戲進行中要按兩次）。按 **K** 可以用滑鼠畫一條自己的軌道，按 **C** 可以在火車上貼貼紙。
+3. 回到標題畫面按 **P**，進入「失落的樂園」。第一次會先播放故事的短片，按空白鍵可以跳過。在地圖上點選設施，再按 **Enter** 出發。
+4. 在標題畫面按 **Tab** 進入編輯模式（遊戲進行中要按兩次）。按 **K** 可以用滑鼠畫一條自己的軌道，按 **C** 可以在火車上貼貼紙。
 
 文件：
 
@@ -53,7 +56,12 @@ cmake --build --preset release
 | （沒有參數） | 標題畫面 |
 | `--tour` | 直接播放導覽 |
 | `--play` | 直接開始遊戲 |
+| `--park` | 直接進入「失落的樂園」的地圖 |
+| `--park rockets` | 直接玩一個設施。名稱是 `rockets`、`ship`、`wheel`、`coaster`、`ghosts`、`circle` 或 `dragon` |
+| `--park battle` | 直接進入最後的決戰 |
+| `--park intro` | 播放故事的短片，再進入地圖 |
 | `--edit` | 直接進入編輯模式 |
+| `--style Pencil` | 指定畫風，可以和其他參數一起使用。名稱是 `Comic`、`Realistic`、`Pencil` 或 `Woodblock`，大小寫要相同 |
 | `--screenshot out.png` | 模擬 2 秒，存成圖片後結束 |
 | `--benchmark` | 量測每項效能技巧和三種畫質，寫入 `benchmark.txt`；在 Windows 上也可以連按兩下 `benchmark.bat` |
 
@@ -65,7 +73,7 @@ cmake --build --preset release
 ctest --test-dir build/release --output-on-failure
 ```
 
-Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 41 個測試，執行時都不會出現視窗。
+Windows 使用 `ctest --test-dir build/vs2022 -C Release --output-on-failure`。一共有 54 個測試，執行時都不會出現視窗。
 
 ## 製作影片
 
@@ -85,11 +93,11 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 
 **GitHub Actions**：不想在自己的電腦錄影時，可以在 PR 加上 `video` 標籤，或在 Actions 頁面手動執行 `video`。20 台電腦會各錄一段，再接成一支短版導覽。完成後從執行結果下載 `SeaTrain.mp4`（每秒 60 張，約 530 MB）或 `SeaTrain-small.mp4`（每秒 30 張，不到 100 MB）。
 
-影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 8 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
+這樣錄出來的影片是 1920×1080，每秒 60 張，格式是 H.264 和 AAC，可以直接上傳 YouTube。圖片和聲音會留在 `build/video`，短版需要約 8 GB 的空間。沒有加上 `--mp4` 時，程式最後會印出完整的 ffmpeg 指令，可以自己執行。
 
 | 目的 | 參數 |
 | --- | --- |
-| 短版導覽，2 分 40 秒 | `--tour --cut short` |
+| 短版導覽，2 分 46 秒 | `--tour --cut short` |
 | 完整導覽，大約 3 分鐘 | `--tour` |
 | 電腦玩遊戲 2 分鐘 | `--play --seconds 120` |
 | 比較小的影片，每秒 30 張 | `--size 1280 720 --fps 30` |
@@ -126,6 +134,11 @@ build\vs2022\Release\SeaTrain.exe --tour --cut short --record build\video --mp4 
 | Loop subdivision | `Showcase` 並排顯示四個等級和三角形數。 |
 | 效能技巧和畫質 | 面板可以分別開關 9 項技巧，`--benchmark` 會輸出比較表。`test_quality` 用模擬的負載檢查動態解析度不會來回跳動。 |
 | 遊戲規則 | `test_round` 和 `test_boss_view` 用電腦玩家玩完整局，檢查可以獲勝，而且海龍留在畫面裡。 |
+| 樂園的設施 | 七個設施各有一個測試，例如 `test_park_Rockets` 和 `test_park_Dragon`。電腦玩家玩完三個回合，檢查每個回合都會結束，而且分數夠高；沒有人操作時會失去愛心或分數很低。測試也檢查造成傷害的東西在畫面上真的碰到或貼近目標，以及模型不會明顯地互相穿過。 |
+| 樂園的鐵軌 | `test_park_route` 規劃 157 種選擇，檢查火車經過每一個選到的設施、不穿過任何設施，而且開到每一站的路程在 600 到 1,100 單位之間。`test_park_battle` 檢查火車和鏡頭不會碰到建築。 |
+| 樂園的路上 | `test_park_journey` 用三種程度的玩家測試四種收集墨水的玩法，檢查每段路在 15 到 40 秒之間，而且不會失去設施的愛心。 |
+| 樂園的短片和決戰 | `test_park_opening` 檢查短片播完、跳過或中途離開以後，軌道、車廂數和天氣都恢復原狀。`test_park_battle` 檢查決戰可以獲勝、什麼都不做會輸，以及六個設施的支援都有作用。 |
+| 碰撞用的方塊 | `test_park_solid` 檢查方塊只在真的碰到時才算碰到，而且符合車廂的模型。 |
 | 導覽 | `test_tour` 播放每一站，檢查結束後所有的開關都恢復原狀。 |
 
 ## 曲線的種類

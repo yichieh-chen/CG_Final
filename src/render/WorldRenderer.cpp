@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 
@@ -15,6 +16,14 @@ namespace {
 const glm::vec3 kInkColor(0.075f, 0.018f, 0.170f);
 constexpr float kInkCell = 0.4f;
 constexpr float kPointRadius = 2.0f;
+
+// The families of the scenery: one function makes all palms, another one all rocks. Every kind is a mesh of
+// its own that is drawn with instancing. Earthworks::leavesRoom() counts on the largest ones.
+constexpr std::array<models::PalmParams, 8> kPalmKinds{{ // height, lean, fronds, seed
+    {9.0f, 0.12f, 7, 1}, {11.2f, 0.21f, 8, 2}, {13.4f, 0.30f, 9, 3}, {15.6f, 0.39f, 7, 4},
+    {7.4f, 0.05f, 10, 5}, {10.2f, 0.44f, 5, 6}, {14.6f, 0.08f, 11, 7}, {12.2f, 0.36f, 6, 8}}};
+constexpr std::array<models::RockParams, 6> kRockKinds{{ // size, roughness, seed
+    {2.4f, 0.35f, 1}, {3.3f, 0.15f, 2}, {4.2f, 0.35f, 3}, {1.7f, 0.08f, 4}, {3.8f, 0.60f, 5}, {2.9f, 0.50f, 6}}};
 
 bool sameInstances(const std::vector<Instance>& a, const std::vector<Instance>& b)
 {
@@ -135,17 +144,11 @@ WorldRenderer::WorldRenderer(const World& world, const std::string& stickerFolde
 
 void WorldRenderer::buildSites(const World& world)
 {
-    constexpr int kPalmKinds = 4;
-    constexpr int kRockKinds = 3;
-    m_palms.resize(kPalmKinds);
-    m_rocks.resize(kRockKinds);
-    for (int i = 0; i < kPalmKinds; ++i) {
-        models::PalmParams params;
-        params.height = 9.0f + 2.2f * static_cast<float>(i);
-        params.lean = 0.12f + 0.09f * static_cast<float>(i);
-        params.fronds = 7 + i % 3;
-        params.seed = static_cast<unsigned>(i + 1);
-        PalmGroup& group = m_palms[static_cast<size_t>(i)];
+    m_palms.resize(kPalmKinds.size());
+    m_rocks.resize(kRockKinds.size());
+    for (size_t i = 0; i < kPalmKinds.size(); ++i) {
+        models::PalmParams params = kPalmKinds[i];
+        PalmGroup& group = m_palms[i];
         for (InstanceGroup* level : {&group.nearby, &group.distant}) {
             params.coarse = level == &group.distant;
             const models::Palm palm = models::palm(params);
@@ -154,12 +157,9 @@ void WorldRenderer::buildSites(const World& world)
             level->crown = palm.crown;
         }
     }
-    for (int i = 0; i < kRockKinds; ++i) {
-        models::RockParams params;
-        params.size = 2.4f + 0.9f * static_cast<float>(i);
-        params.seed = static_cast<unsigned>(i + 1);
-        InstanceGroup& group = m_rocks[static_cast<size_t>(i)];
-        group.mesh = Mesh(models::rock(params));
+    for (size_t i = 0; i < kRockKinds.size(); ++i) {
+        InstanceGroup& group = m_rocks[i];
+        group.mesh = Mesh(models::rock(kRockKinds[i]));
         group.material = Material::Rock;
     }
 
@@ -175,7 +175,7 @@ void WorldRenderer::buildSites(const World& world)
 
         std::minstd_rand rng(site.params.seed * 7919u + 1u);
         const float reach = site.params.radius;
-        const auto scatter = [&](int count, bool palms, int kinds, float lowest, float highest, float maxSlope, float sink) {
+        const auto scatter = [&](int count, bool palms, size_t kinds, float lowest, float highest, float maxSlope, float sink) {
             for (int placed = 0, tries = 0; placed < count && tries < count * 60; ++tries) {
                 const float x = randomIn(rng, -reach, reach);
                 const float z = randomIn(rng, -reach, reach);
@@ -198,7 +198,7 @@ void WorldRenderer::buildSites(const World& world)
                 m = glm::scale(m, glm::vec3(randomIn(rng, 0.8f, 1.25f)));
                 const float shade = randomIn(rng, 0.85f, 1.1f);
                 Plant plant;
-                plant.kind = static_cast<size_t>(rng() % static_cast<unsigned>(kinds));
+                plant.kind = static_cast<size_t>(rng()) % kinds;
                 plant.palm = palms;
                 plant.local = {x, z};
                 plant.instance = {m, glm::vec4(shade, shade, shade, 1.0f)};
@@ -206,13 +206,11 @@ void WorldRenderer::buildSites(const World& world)
                 ++placed;
             }
         };
-        scatter(site.palms, true, kPalmKinds, 1.5f, 0.6f * site.params.height, 0.6f, 0.3f);
-        scatter(site.rocks, false, kRockKinds, -4.0f, 2.0f, 2.0f, 0.4f);
+        scatter(site.palms, true, kPalmKinds.size(), 1.5f, 0.6f * site.params.height, 0.6f, 0.3f);
+        scatter(site.rocks, false, kRockKinds.size(), -4.0f, 2.0f, 2.0f, 0.4f);
 
         if (site.lighthouseHeight > 0.0f) {
-            models::LighthouseParams params;
-            params.height = site.lighthouseHeight;
-            params.radius = 0.13f * site.lighthouseHeight;
+            const models::LighthouseParams params = site.lighthouse();
             m_lighthouses.emplace_back(models::lighthouse(params));
             const glm::vec3 base = site.position + glm::vec3(0.0f, island.height(0.0f, 0.0f) - 0.8f, 0.0f);
             m_lighthouseTransforms.push_back(glm::translate(glm::mat4(1.0f), base));
@@ -404,6 +402,25 @@ void WorldRenderer::addMoving(InstanceGroup& group, std::vector<Instance>& insta
     addGroup(group, instancing);
 }
 
+void WorldRenderer::addBuilt(const World& world)
+{
+    using Surface = BuiltModel::Surface;
+    std::map<std::shared_ptr<const MeshData>, Mesh> meshes; // those that are still in use
+    for (const BuiltModel& built : world.built) {
+        if (auto known = m_built.extract(built.mesh))
+            meshes.insert(std::move(known));
+        const Mesh& mesh = meshes.try_emplace(built.mesh, *built.mesh).first->second;
+        RenderItem item;
+        item.mesh = &mesh;
+        item.model = built.transform;
+        item.material = built.surface == Surface::Ground ? Material::Terrain : built.surface == Surface::Rock ? Material::Rock : Material::Plain;
+        item.sways = built.surface == Surface::Palm;
+        item.crown = built.crown;
+        m_list.push_back(item);
+    }
+    m_built = std::move(meshes);
+}
+
 void WorldRenderer::addTrain(const World& world, const WorldViewSettings& settings)
 {
     const auto add = [this](const Mesh& mesh, const glm::mat4& model, Material material) {
@@ -550,7 +567,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     };
     const glm::mat4 identity(1.0f);
 
-    add(m_seaFloor, identity, Material::Terrain).castShadow = false;
+    add(m_seaFloor, glm::translate(identity, {world.seaCenter.x, 0.0f, world.seaCenter.y}), Material::Terrain).castShadow = false;
     for (size_t i = 0; i < m_islandMeshes.size(); ++i)
         add(m_islandMeshes[i], glm::translate(identity, world.sites[i].position), Material::Terrain);
     updateDetail(settings.eye, settings.levelOfDetail);
@@ -599,8 +616,24 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
     if (settings.boats)
         addBoats(world, settings);
 
+    constexpr int kForgetAfter = 600;
+    for (auto it = m_propMeshes.begin(); it != m_propMeshes.end();)
+        it = ++it->second.unused > kForgetAfter ? m_propMeshes.erase(it) : std::next(it);
     for (const Prop& prop : world.props) {
         glm::mat4 transform = prop.transform;
+        if (prop.mesh) {
+            PropMesh& own = m_propMeshes[prop.mesh.get()]; // the items may keep pointers: a map does not move its elements
+            if (!own.data) {
+                own.data = prop.mesh;
+                own.mesh = Mesh(*prop.mesh);
+            }
+            own.unused = 0;
+            RenderItem& item = add(own.mesh, transform, prop.emissive ? Material::Emissive : Material::Plain, prop.tint);
+            item.dissolve = prop.dissolve;
+            item.creature = prop.creature;
+            item.castShadow = !prop.emissive;
+            continue;
+        }
         if (settings.onlooker && prop.model == ModelId::Bullet) {
             const float size = glm::smoothstep(10.0f, 50.0f, glm::distance(settings.eye, glm::vec3(transform[3])));
             if (size < 0.01f)
@@ -621,6 +654,7 @@ const RenderList& WorldRenderer::build(const World& world, const WorldViewSettin
         item.rage = world.bossRage;
         item.creature = true;
     }
+    addBuilt(world);
     if (!world.ink.empty()) {
         m_ink = Mesh(m_inkSurface.polygonise(world.ink, kInkCell, kInkColor));
         add(m_ink, identity, Material::Ink);

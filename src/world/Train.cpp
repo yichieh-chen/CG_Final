@@ -213,6 +213,8 @@ void Train::advanceByPhysics(const Track& track, float dt)
 
 TrainCarPose Train::carPose(const Track& track, int car) const
 {
+    if (car >= 0 && static_cast<size_t>(car) < loose.size())
+        return loose[static_cast<size_t>(car)];
     const CarFrames c = carFrames(track, m_s, car);
     TrainCarPose pose;
     pose.body = tipped(c.body, lean);

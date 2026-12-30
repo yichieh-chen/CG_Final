@@ -18,8 +18,10 @@ What to begin with
   --title                  the title page (this is the default)
   --edit                   the track editor
   --play                   a round on Normal
+  --park [RIDE]            the lost park, or at once one of its rides: rockets, ship, wheel, coaster,
+                           ghosts, circle, dragon, battle; intro is the film that tells the story
   --tour [STOP]            the guided tour, from this stop on
-  --cut short|full         the tour in 160 seconds, for a video, or all of it (default)
+  --cut short|full         the tour in 166 seconds, for a video, or all of it (default)
 
 The view
   --size WIDTH HEIGHT      of the window (default 1280 720)
@@ -27,6 +29,7 @@ The view
   --track FILE             from assets/tracks
   --weather sunset|dusk|storm
   --no-ui                  only the picture, without any writing
+  --style NAME             Comic, Realistic, Pencil or Woodblock
   --decorate               the stickers of the train, in the editor
   --stickers FILE          a train with these stickers, also for pictures and videos
 
@@ -112,6 +115,14 @@ int main(int argc, char** argv)
                 options.mood = Weather::Mood::Storm;
             else
                 return usage();
+        } else if (arg == "--style" && left >= 1) {
+            const std::string name = argv[++i];
+            for (int k = 0; k < kArtStyleCount; ++k) {
+                if (name == artStyleName(static_cast<ArtStyle>(k)))
+                    options.style = static_cast<ArtStyle>(k);
+            }
+            if (!options.style)
+                return usage();
         } else if (arg == "--title") {
             start = StartScreen::Title;
         } else if (arg == "--edit") {
@@ -131,6 +142,21 @@ int main(int argc, char** argv)
                 return usage();
         } else if (arg == "--play") {
             start = StartScreen::Game;
+        } else if (arg == "--park") {
+            start = StartScreen::Game;
+            options.park = true;
+            if (left >= 1 && argv[i + 1][0] != '-') {
+                const std::string ride = argv[++i];
+                constexpr const char* kNames[] = {"rockets", "ship", "wheel", "coaster", "ghosts", "circle", "dragon"};
+                for (int k = 0; k < park::kStops; ++k) {
+                    if (ride == kNames[k])
+                        options.ride = static_cast<park::RideId>(k);
+                }
+                options.lastBattle = ride == "battle";
+                options.opening = ride == "intro";
+                if (!options.ride && !options.lastBattle && !options.opening)
+                    return usage();
+            }
         } else if (arg == "--tour") {
             options.tour = 0;
             if (left >= 1 && argv[i + 1][0] != '-')

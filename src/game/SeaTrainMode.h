@@ -8,6 +8,7 @@
 #include "game/SeaTrainHud.h"
 #include "game/SeaTrainRules.h"
 #include "game/SettingsPage.h"
+#include "park/ParkMode.h"
 
 #include <optional>
 #include <string>
@@ -29,24 +30,36 @@ public:
     void drawHud(const GameContext& context, float width, float height) override;
 
     // The camera with which the picture under the HUD is drawn.
-    void setView(const PassView& view) { m_view = view; }
-    PassView chaseView(float aspect) const { return m_camera.view(aspect); }
+    void setView(const PassView& view)
+    {
+        m_view = view;
+        m_park.setView(view);
+    }
+    PassView chaseView(float aspect) const { return m_inPark ? m_park.view(aspect) : m_camera.view(aspect); }
     PassView titleView(float aspect) const;
 
-    const glm::vec3& aim() const { return m_aim; } // direction of the crosshair
+    const glm::vec3& aim() const { return m_inPark ? m_park.aim() : m_aim; } // direction of the crosshair
 
     bool atTitle() const { return m_title; }
     bool settingsOpen() const { return m_settingsOpen; }
-    bool paused() const { return m_paused; }
+    bool paused() const { return m_inPark ? m_park.paused() : m_paused; }
+    // The campaign of the lost park, which has rules, camera and pages of its own.
+    void playPark(GameContext& context, std::optional<park::RideId> ride = std::nullopt); // ride: straight into that game
+    void playLastBattle(GameContext& context, Difficulty difficulty = Difficulty::Normal); // its end
+    void playOpening(GameContext& context); // the same with the film before the map
+    bool inPark() const { return m_inPark; }
+    bool fromGun() const { return m_inPark ? m_park.fromGun() : !m_title; } // the view and the pointer are those of the gun
+    float timeScale() const { return m_inPark ? m_park.timeScale() : 1.0f; } // of the world in the next step
     void setPaused(bool paused);
     bool goBack(); // one step towards the editor: the pause menu, the title; false when it is already there
     bool wantsToLeave() const { return m_wantsToLeave; }
     bool wantsToQuit() const { return m_wantsToQuit; }
     bool takeSettingsChange() { return std::exchange(m_settingsChanged, false); } // the player has changed them since the last call
     bool wantsTour() const { return m_wantsTour; }
-    bool usesPointer() const { return m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
+    bool usesPointer() const { return m_inPark ? !m_park.fromGun() : m_title || m_paused || m_rules.act() == SeaTrainRules::Act::Results; } // buttons are showing
 
     GameInput autoplay(); // input of the automatic player
+    const ParkMode& park() const { return m_park; }
     const BossFight& boss() const { return m_boss; }
 
 private:
@@ -58,6 +71,7 @@ private:
         Weather::Mood mood = Weather::Mood::Sunset;
     };
 
+    void restoreTrack(World& world);
     void showTitle(GameContext& context);
     void startRound(GameContext& context);
     void prepareTrain(World& world) const;
@@ -66,7 +80,6 @@ private:
     void playEvents(GameContext& context);
     void updateHints(const Settings& settings, const GameInput& input, float dt);
     void emitTrails(GameContext& context);
-    void addGun(World& world) const;
     void addProps(World& world) const;
     GameInput mendTrack(const glm::vec3& broken);
     void popup(const glm::vec3& position, int points);
@@ -108,4 +121,8 @@ private:
     bool m_wantsToLeave = false;
     bool m_wantsToQuit = false;
     bool m_wantsTour = false;
+    ParkMode m_park;
+    bool m_inPark = false;
+    bool m_toPark = false;
+    bool m_sawOpening = false; // in this run of the program
 };

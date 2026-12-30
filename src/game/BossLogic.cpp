@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -56,7 +57,6 @@ constexpr float kWaveSpeed = WaterSim::kWaveSpeed;
 constexpr float kMaxWaveTime = 6.5f; // a longer way starts with a wave that is already under way
 constexpr float kWaveStart = 20.0f;  // from the middle of the boss
 
-constexpr float kNose = 5.0f;        // of the train, ahead of its position
 constexpr float kPutBack = 45.0f;
 constexpr float kHealAfterFall = 5.0f;
 constexpr float kHealAlways = 40.0f;
@@ -144,6 +144,8 @@ std::vector<BossLogic::Spot> BossLogic::findSpots(const World& world)
                 const float fromIsland = glm::distance(spot.position, flat(site.position)) - site.params.radius;
                 spot.cost += 12.0f * std::max(kFromIsland - fromIsland, 0.0f);
             }
+            for (const Building& b : world.buildings) // its arms need more room than its head
+                spot.cost += 12.0f * std::max(b.reach + kFromIsland - glm::distance(spot.position, b.at), 0.0f);
             spot.cost += 2.0f * std::max(std::max(std::abs(x), std::abs(z)) - kCalmBorder, 0.0f);
             lowest = std::min(lowest, spot.cost);
             spots.push_back(spot);
@@ -216,6 +218,11 @@ float BossLogic::viewCost(const World& world, const std::vector<Glimpse>& glimps
             const float t = glm::clamp(glm::dot(flat(site.position) - eye, line) / (distance * distance), 0.0f, 1.0f);
             const float fromPeak = glm::distance(eye + t * line, flat(site.position)) / site.params.radius;
             if (glm::mix(glimpse.gun.y, kMouthHeight, t) < 1.2f * (1.0f - fromPeak) * site.params.height)
+                cost += 80.0f;
+        }
+        for (const Building& b : world.buildings) {
+            const float t = glm::clamp(glm::dot(b.at - eye, line) / (distance * distance), 0.0f, 1.0f);
+            if (glm::distance(eye + t * line, b.at) < b.radius && glm::mix(glimpse.gun.y, kMouthHeight, t) < b.height)
                 cost += 80.0f;
         }
     }
@@ -298,10 +305,11 @@ void BossLogic::surface(const World& world, const Spot& spot, float riseTime)
     enterState(State::Rising);
 }
 
-void BossLogic::start(World& world, float health)
+void BossLogic::start(World& world, float health, bool exact)
 {
     stop(world);
     *this = BossLogic();
+    m_bombs.exact = exact;
     m_savedPoints = world.track.points();
     m_savedType = world.track.curveType();
     m_health = m_fullHealth = health;
@@ -373,6 +381,11 @@ float BossLogic::stateProgress() const
     default: break;
     }
     return std::min(m_stateTime / length, 1.0f);
+}
+
+float BossLogic::phaseEnd() const
+{
+    return m_fullHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
 }
 
 float BossLogic::healthFraction() const
@@ -531,8 +544,8 @@ int BossLogic::choosePoint(const World& world, float trainPosition, bool onCrest
     for (int i = 0; i < count; ++i) {
         const float param = static_cast<float>(i);
         const glm::vec3 p = track.frameAtParam(param).position;
-        const float ahead = wrap(track.arcLengthAt(param) - 0.5f * kGapLength - kNose - trainPosition, length);
-        const float behindTail = length - ahead - kNose - kGapLength - trainLength(world.train);
+        const float ahead = wrap(track.arcLengthAt(param) - 0.5f * kGapLength - nose() - trainPosition, length);
+        const float behindTail = length - ahead - nose() - kGapLength - trainLength(world.train);
 
         float cost = 0.08f * glm::distance(flat(p), flat(m_home)) + 0.25f * std::max(p.y - 30.0f, 0.0f);
         const float time = ahead / speed;
@@ -592,6 +605,11 @@ void BossLogic::breakTrack(World& world)
     for (const IslandSite& site : world.sites) {
         const glm::vec2 offset = flat(m_break.point) - flat(site.position);
         if (glm::length(offset) < site.params.radius + 35.0f && glm::length(offset) > 1.0f)
+            away = offset;
+    }
+    for (const Building& b : world.buildings) {
+        const glm::vec2 offset = flat(m_break.point) - b.at;
+        if (glm::length(offset) < b.reach + 35.0f)
             away = offset;
     }
     if (glm::dot(side, away) < 0.0f)
@@ -688,7 +706,7 @@ void BossLogic::slowTrain(World& world, float dt)
 {
     const float length = world.track.length();
     if (m_slowFor > 0.0f) {
-        const float left = wrap(world.gapBegin - kNose - m_trainPosition, length);
+        const float left = wrap(world.gapBegin - nose() - m_trainPosition, length);
         const float allowed = left * std::min(dt / m_slowFor, 1.0f);
         if (m_covered > allowed) {
             world.train.nudge(world.track, allowed - m_covered);
@@ -702,7 +720,7 @@ void BossLogic::slowTrain(World& world, float dt)
 bool BossLogic::trainInGap(const World& world) const
 {
     const float length = world.track.length();
-    return wrap(world.train.position() + kNose - world.gapBegin, length) < wrap(world.gapEnd - world.gapBegin, length);
+    return wrap(world.train.position() + nose() - world.gapBegin, length) < wrap(world.gapEnd - world.gapBegin, length);
 }
 
 // Every phase opens with the attack that is new in it, and none comes twice in a row but the wave of the first.
@@ -745,7 +763,7 @@ void BossLogic::announce(const World& world)
     m_searchFor = m_searchIn = 0.0f;
     if (m_attack == Attack::Whirlpool) {
         m_thrown = 0;
-        m_vortex.stir(*m_vortexPlace, static_cast<int>(std::lround(kHeartPerHealth * m_fullHealth)));
+        m_vortex.stir(*m_vortexPlace, static_cast<int>(std::lround(kHeartPerHealth * std::min(m_fullHealth, 30.0f))));
     }
     if (m_attack == Attack::Wave) {
         const float expected = telegraphTime() + kSlamTime + 0.7f * kMaxWaveTime;
@@ -792,9 +810,10 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         return events;
     // It never drives backwards: a train at rest only seems to, by a rounding error, and has not gone round the loop.
     m_covered = std::max(std::remainder(world.train.position() - m_trainPosition, world.track.length()), 0.0f);
-    m_stateTime += dt;
+    m_heldFor = std::max(m_heldFor - dt, 0.0f);
+    m_stateTime += held() ? 0.0f : dt;
     m_stay += dt;
-    m_openLeft = std::max(m_openLeft - dt, 0.0f);
+    m_openLeft = std::max(m_openLeft - (held() ? 0.0f : dt), 0.0f);
     m_rage = std::max(m_rage - dt, 0.0f);
     m_recoil = std::max(m_recoil - 5.0f * dt, 0.0f);
     m_braking = false;
@@ -812,7 +831,10 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         enterState(State::Dying);
         events.died = true;
     }
-    if (m_phaseLost && (m_state == State::Idle || m_state == State::Recover)) {
+    // What it has lost while it was held shows only now.
+    if (!held() && m_phase + 1 < kPhaseCount && m_health < phaseEnd())
+        m_phaseLost = true;
+    if (!held() && m_phaseLost && (m_state == State::Idle || m_state == State::Recover)) {
         m_phaseLost = false;
         ++m_phase;
         m_attacks = 0;
@@ -878,6 +900,8 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         break;
     case State::Recover:
+        if (held())
+            break;
         if (m_openLeft <= 0.0f || leftBehind(world, dt)) {
             m_openLeft = 0.0f;
             enterState(State::Idle);
@@ -912,7 +936,7 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         if (m_break.age < kThrowTime + dt) {
             const float t = std::min(m_break.age / kThrowTime, 1.0f);
             movePoint(world, glm::mix(m_break.original.position, m_break.thrown, t * (2.0f - t)));
-        } else if (dragPoint(world, input)) {
+        } else if (std::exchange(m_repairNow, false) || dragPoint(world, input)) {
             mendTrack(world);
             events.trackRepaired = true;
         } else if (m_break.healIn <= 0.0f) {
@@ -921,8 +945,8 @@ BossLogic::Events BossLogic::update(World& world, const GameInput& input, float 
         }
         if (m_break.active && trainInGap(world)) {
             m_fallPosition = world.train.carPose(world.track, 0).center;
-            const float room = world.track.length() - kGapLength - trainLength(world.train) - kNose;
-            world.train.place(world.track, world.gapBegin - kNose - glm::clamp(room, 2.0f, kPutBack));
+            const float room = world.track.length() - kGapLength - trainLength(world.train) - nose();
+            world.train.place(world.track, world.gapBegin - nose() - glm::clamp(room, 2.0f, kPutBack));
             world.train.running = true;
             m_break.healIn = std::min(m_break.healIn, kHealAfterFall);
             m_slowFor = kHealAfterFall + 1.0f;
@@ -962,18 +986,49 @@ BossLogic::Hit BossLogic::hit(const glm::vec3& position, float radius, float dam
     const Hit result = weak ? Hit::WeakSpot : Hit::Body;
     if (m_phaseLost) // the next phase has to show itself first
         return result;
-    m_health -= damage * (weak ? 1.0f : kBodyShare);
+    hurt(damage * (weak ? 1.0f : kBodyShare));
+    return result;
+}
+
+void BossLogic::shootDown(const glm::vec3& position)
+{
+    while (m_bombs.hit(position, 0.0f) == InkBombs::Hit::Damaged) {}
+}
+
+bool BossLogic::daze(float seconds, bool still)
+{
+    if (!up() || m_phaseLost || m_health <= 0.0f)
+        return false;
+    if (m_state != State::Recover) { // it has had its attack
+        m_bombs.burstAll();
+        m_vortex.close();
+        beginRest(0.0f);
+    }
+    m_rage = 0.0f;
+    m_missedFor = 0.0f;
+    m_openLeft = std::max(m_openLeft, still ? 0.5f : seconds);
+    m_heldFor = still ? seconds : 0.0f;
+    return true;
+}
+
+void BossLogic::hurt(float damage)
+{
+    if (m_state == State::Inactive || m_state == State::Dying || m_health <= 0.0f || m_phaseLost)
+        return;
+    const float before = m_health;
+    m_health -= damage;
     // Who shoots very well still gets to see the attacks of each phase, only sooner.
-    const float phaseEnd = m_fullHealth * static_cast<float>(kPhaseCount - 1 - m_phase) / static_cast<float>(kPhaseCount);
-    if (m_health <= phaseEnd) {
+    if (held()) { // nobody shall call for help in vain
+        if (m_phase + 1 < kPhaseCount)
+            m_health = std::max(m_health, 0.02f * m_fullHealth);
+    } else if (m_health <= phaseEnd()) {
         if (m_attacks < kPhases[m_phase].attacks) {
-            m_health = std::max(phaseEnd, 0.01f * m_fullHealth);
+            m_health = std::max(std::min(phaseEnd(), before), 0.01f * m_fullHealth);
             m_openLeft = 0.0f;
         } else if (m_phase + 1 < kPhaseCount) {
-            m_health = phaseEnd;
+            m_health = std::min(phaseEnd(), before);
             m_phaseLost = true;
         }
     }
     m_health = std::max(m_health, 0.0f);
-    return result;
 }

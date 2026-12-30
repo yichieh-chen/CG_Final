@@ -8,7 +8,10 @@
 #include "world/World.h"
 
 #include <array>
+#include <map>
+#include <memory>
 #include <optional>
+#include <unordered_map>
 
 struct WorldViewSettings {
     bool controlPoints = true;
@@ -88,6 +91,7 @@ private:
     void addGroup(const InstanceGroup& group, bool instancing);
     // Puts the instances in place and adds the group; the buffer stays as it is when nothing moved.
     void addMoving(InstanceGroup& group, std::vector<Instance>& instances, bool instancing);
+    void addBuilt(const World& world);
     void addTrain(const World& world, const WorldViewSettings& settings);
     void addStickers(const World& world, const WorldViewSettings& settings);
     void addFlock(const World& world, bool instancing);
@@ -135,7 +139,14 @@ private:
     std::array<InstanceGroup, 4> m_boatParts; // hulls and sails of the boats, buoys and their lamps
 
     std::array<Mesh, static_cast<size_t>(ModelId::Count)> m_models;
+    struct PropMesh {
+        std::shared_ptr<const MeshData> data; // keeps its address from being used again
+        Mesh mesh;
+        int unused = 0;                       // pictures
+    };
+    std::unordered_map<const MeshData*, PropMesh> m_propMeshes;
     std::vector<Mesh> m_dynamic;
+    std::map<std::shared_ptr<const MeshData>, Mesh> m_built;
     MarchingCubes m_inkSurface;
     Mesh m_ink;
 

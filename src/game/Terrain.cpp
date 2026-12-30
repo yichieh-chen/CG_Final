@@ -20,7 +20,7 @@ Terrain::Terrain(const std::vector<IslandSite>& sites)
         island.lighthouse = site.lighthouseHeight;
         if (site.lighthouseHeight > 0.0f) {
             island.towerTop = site.position.y + island.height(0.0f, 0.0f) + site.lighthouseHeight;
-            island.towerRadius = 0.13f * site.lighthouseHeight;
+            island.towerRadius = site.lighthouseRadius;
         }
         m_islands.push_back(island);
     }
@@ -66,7 +66,7 @@ bool Terrain::solid(const glm::vec3& p) const
         if (p.y < island.towerTop && glm::dot(d, d) < island.towerRadius * island.towerRadius)
             return true;
     }
-    return false;
+    return std::any_of(m_buildings.begin(), m_buildings.end(), [&p](const Building& b) { return p.y < b.height && glm::distance(glm::vec2(p.x, p.z), b.at) < b.radius; });
 }
 
 bool Terrain::clearLine(const glm::vec3& from, const glm::vec3& to) const

@@ -3,10 +3,18 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace {
 constexpr int kBloomDivisor = 4;
+const glm::vec3 kPrintedLine{0.012f, 0.024f, 0.060f}; // dark blue instead of black
 constexpr int kBloomIterations = 2;
+
+// White wedges belong to a drawing, and the bent picture of a lens to a photograph.
+DashStyle dashIn(ArtStyle style, DashStyle chosen)
+{
+    return style == ArtStyle::Realistic && chosen == DashStyle::SpeedLines ? DashStyle::RadialBlur : chosen;
+}
 }
 
 glm::vec4 depthToViewConstants(const glm::mat4& projection)
@@ -18,7 +26,8 @@ glm::vec4 depthToViewConstants(const glm::mat4& projection)
 PostProcess::PostProcess()
     : m_outlineShader("fullscreen.vert", "post_outline.frag"), m_brightShader("fullscreen.vert", "post_bright.frag"),
       m_blurShader("fullscreen.vert", "post_blur.frag"), m_finalShader("fullscreen.vert", "post_final.frag"),
-      m_fxaaShader("fullscreen.vert", "post_fxaa.frag"), m_enlargeShader("fullscreen.vert", "post_enlarge.frag")
+      m_fxaaShader("fullscreen.vert", "post_fxaa.frag"), m_enlargeShader("fullscreen.vert", "post_enlarge.frag"),
+      m_pageShader("fullscreen.vert", "post_page.frag")
 {
     glGenFramebuffers(1, &m_colorOnly);
 }
@@ -60,7 +69,10 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     m_particlesBegun = true;
     glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
     glViewport(0, 0, m_scene.width(), m_scene.height());
-    if (!settings.outline)
+    if (settings.look.paper > 0.0f || settings.look.page > 0.0f)
+        drawPage(frame, settings.look);
+    // A photograph has no lines, and those of the pencils are drawn with the strokes: see drawn.glsl.
+    if (!settings.outline || frame.style == ArtStyle::Realistic || frame.style == ArtStyle::Pencil)
         return;
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -71,7 +83,8 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     s.set("uNormal", 1);
     s.set("uDepthToView", depthToViewConstants(frame.camera.projection));
     s.set("uOrtho", frame.camera.projection[3][3] == 1.0f ? 1 : 0);
-    s.set("uColor", (1.0f - 0.9f * frame.flash) * settings.outlineColor); // not lighter than the silhouettes in front of lightning
+    const glm::vec3 ink = frame.style == ArtStyle::Woodblock ? kPrintedLine : settings.outlineColor;
+    s.set("uColor", (1.0f - 0.9f * frame.flash) * ink); // not lighter than the silhouettes in front of lightning
     s.set("uStrength", settings.outlineStrength);
     const float width = static_cast<float>(settings.outlineWidth) * frame.pixelScale();
     s.set("uWidth", std::max(static_cast<int>(std::lround(width)), 1));
@@ -80,6 +93,43 @@ void PostProcess::beginParticles(const FrameContext& frame, const PostSettings& 
     m_scene.color(1).bind(1);
     drawFullscreenTriangle();
     glDisable(GL_BLEND);
+}
+
+void PostProcess::drawPage(const FrameContext& frame, const PageLook& look)
+{
+    constexpr size_t kMostSpots = 96;
+    if (m_colored.width() != m_scene.width() || m_colored.height() != m_scene.height())
+        m_colored = Framebuffer(m_scene.width(), m_scene.height(), {GL_R11F_G11F_B10F}, 0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    m_colored.bind();
+    m_enlargeShader.use(); // copies it
+    m_enlargeShader.set("uPicture", 0);
+    m_enlargeShader.set("uDither", 0);
+    m_scene.color(0).bind(0);
+    drawFullscreenTriangle();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_colorOnly);
+    glViewport(0, 0, m_scene.width(), m_scene.height());
+    const Shader& s = m_pageShader;
+    s.use();
+    s.set("uScene", 0);
+    s.set("uDepth", 1);
+    s.set("uToWorld", glm::inverse(frame.camera.projection * frame.camera.view));
+    s.set("uEye", frame.camera.eye);
+    s.set("uPaper", look.paper);
+    s.set("uPage", look.page);
+    s.set("uSkyInk", look.skyInk);
+    const size_t count = std::min(look.spots.size(), kMostSpots);
+    s.set("uSpotCount", static_cast<int>(count));
+    for (size_t i = 0; i < count; ++i)
+        s.set(("uSpots[" + std::to_string(i) + "]").c_str(), look.spots[i]);
+    s.set("uDotScale", frame.pixelScale());
+    s.set("uPageTime", frame.time);
+    s.set("uStyle", static_cast<int>(frame.style));
+    m_colored.color().bind(0);
+    m_scene.depth().bind(1);
+    drawFullscreenTriangle();
 }
 
 void PostProcess::drawBloom(const PostSettings& settings)
@@ -128,12 +178,26 @@ void PostProcess::finish(const FrameContext& frame, const PostSettings& settings
     s.set("uExposure", settings.exposure);
     s.set("uTonemap", settings.tonemap ? 1 : 0);
     s.set("uDither", settings.dither && !settings.antialias && !enlarge ? 1 : 0);
-    s.set("uDashStyle", static_cast<int>(settings.dashStyle));
+    s.set("uDashStyle", static_cast<int>(dashIn(frame.style, settings.dashStyle)));
     s.set("uDash", settings.dash ? glm::clamp(settings.dashStrength, 0.0f, 1.0f) : 0.0f);
     s.set("uTime", frame.time);
     s.set("uAspect", static_cast<float>(m_scene.width()) / static_cast<float>(m_scene.height()));
+    s.set("uDark", settings.look.dark);
+    s.set("uLight", glm::vec3(settings.look.light, settings.look.lightRadius));
+    s.set("uImpact", settings.look.impact);
+    s.set("uFlash", settings.look.flash);
+    s.set("uDotScale", frame.pixelScale());
+    s.set("uStyle", static_cast<int>(frame.style));
+    s.set("uDepth", 2);
+    s.set("uNormal", 3);
+    s.set("uDepthToView", depthToViewConstants(frame.camera.projection));
+    s.set("uOrtho", frame.camera.projection[3][3] == 1.0f ? 1 : 0);
+    s.set("uPixelScale", frame.pixelScale());
+    s.set("uFade", glm::vec2(settings.outlineFadeStart, settings.outlineFadeEnd));
     m_scene.color(0).bind(0);
     m_bloom[0].color().bind(1);
+    m_scene.depth().bind(2);
+    m_scene.color(1).bind(3);
     drawFullscreenTriangle();
 
     if (settings.antialias) {

@@ -4,10 +4,26 @@
 #include "gfx/Shader.h"
 #include "render/RenderTypes.h"
 
+#include <vector>
+
 // Values match the DASH_* constants in assets/shaders/post_final.frag.
 enum class DashStyle { SpeedLines = 0, RadialBlur = 1, ChromaticWarp = 2 };
 
+// How the lost park looks: see post_page.frag and the end of post_final.frag. All zero = as always.
+struct PageLook {
+    float paper = 0.0f;            // 0..1: the world has lost its colour ...
+    std::vector<glm::vec3> spots;  // ... but here: x, z and radius; at most 48
+    float skyInk = 0.0f;           // 0..1, how much of the sky has it back
+    float page = 0.0f;             // 0..1: no colour at all, for a frozen moment
+    float dark = 0.0f;             // 0..1: night, except for a round light
+    glm::vec2 light{-10.0f};       // its middle, 0..1 across the picture and up
+    float lightRadius = 0.0f;      // as a share of the height
+    float impact = 0.0f;           // 1 = a frame in black, paper and red
+    glm::vec4 flash{0.0f};         // colour and strength
+};
+
 struct PostSettings {
+    PageLook look;
     bool bands = true;                        // flat steps of light and shade; both work while the scene is drawn
     bool dots = true;                         // halftone in the shade
     bool outline = true;
@@ -55,6 +71,7 @@ public:
 
 private:
     void drawBloom(const PostSettings& settings);
+    void drawPage(const FrameContext& frame, const PageLook& look);
 
     Shader m_outlineShader;
     Shader m_brightShader;
@@ -62,6 +79,8 @@ private:
     Shader m_finalShader;
     Shader m_fxaaShader;
     Shader m_enlargeShader;
+    Shader m_pageShader;
+    Framebuffer m_colored; // the scene before the page is drawn
     Framebuffer m_scene;
     Framebuffer m_bloom[2];
     Framebuffer m_display; // finished picture before anti-aliasing

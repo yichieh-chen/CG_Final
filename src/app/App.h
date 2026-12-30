@@ -8,6 +8,7 @@
 #include "core/Ticker.h"
 #include "game/GameMode.h"
 #include "game/Settings.h"
+#include "park/Attraction.h"
 #include "render/PostProcess.h"
 #include "render/WorldRenderer.h"
 #include "world/Weather.h"
@@ -34,12 +35,17 @@ struct AppOptions {
     std::optional<CameraMode> camera; // unset: orbit while editing, behind the gun while playing
     bool showUi = true;
     StartScreen start = StartScreen::Title; // Game: on Normal; for a screenshot a computer player takes over
+    bool park = false; // with Game: the lost park, beginning with this ride or with its map
+    std::optional<park::RideId> ride;
+    bool lastBattle = false; // or with its end
+    bool opening = false;    // or with the film before the map
     std::string track; // file name in assets/tracks; empty = the default track
     Weather::Mood mood = Weather::Mood::Sunset; // while editing
     std::string scoreFile; // where the best scores are kept; empty = nowhere
     std::string settingsFile; // the same for the settings
     std::string stickerFile;   // the same for the stickers on the train
     std::string stickerFolder; // with pictures of the user
+    std::optional<ArtStyle> style; // instead of the one in the settings
     bool decorate = false;     // begin with the stickers, while editing
     std::optional<int> tour; // begins with this stop of the guided tour, counted from 0
     bool shortTour = false;
@@ -74,6 +80,7 @@ private:
     struct PendingInput {
         bool pressed = false;
         bool released = false;
+        bool action = false;
     };
 
     void setPlaying(bool playing);

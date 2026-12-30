@@ -263,7 +263,8 @@ int main(int, char** argv)
         if (site.lighthouseHeight == 0.0f)
             continue;
         const auto& height = sites.back().island.height;
-        const float foot = 1.55f * 0.13f * site.lighthouseHeight; // with the step in front of the door
+        CHECK(site.lighthouseRadius > 0.0f && site.lighthouseRadius <= kWidestLighthouse * site.lighthouseHeight);
+        const float foot = 1.55f * kWidestLighthouse * site.lighthouseHeight; // with the step in front of the door
         for (float a = 0.0f; a < 6.3f; a += 0.05f)
             CHECK(std::abs(height(foot * std::sin(a), foot * std::cos(a)) - height(0.0f, 0.0f)) < 0.05f);
     }

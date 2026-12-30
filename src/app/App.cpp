@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -184,13 +185,15 @@ private:
 
 App::App(const AppOptions& options) : m_options(options), m_settings(loadSettings(options.settingsFile))
 {
+    m_settings.style = options.style.value_or(m_settings.style);
     m_camera.mode = options.camera.value_or(CameraMode::Orbit);
     m_showUi = options.showUi;
     m_view.controlPoints = options.showUi;
     try {
         createWindow();
         initUi();
-        const Audio::Output output = !options.record ? Audio::Output::Device : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
+        const bool silent = !options.interactive() || std::getenv("SEATRAIN_SILENT"); // nobody listens to pictures and tests
+        const Audio::Output output = !options.record ? (silent ? Audio::Output::Nowhere : Audio::Output::Device) : savesSound(*options.record) ? Audio::Output::Offline : Audio::Output::Nowhere;
         m_scene = std::make_unique<Scene>(options.scoreFile, options.stickerFolder, output);
         World& world = m_scene->world;
         if (!options.stickerFile.empty())
@@ -208,7 +211,14 @@ App::App(const AppOptions& options) : m_options(options), m_settings(loadSetting
             setPlaying(true);
         if (options.start == StartScreen::Game) {
             GameContext context = gameContext();
-            m_scene->game.play(context, Difficulty::Normal);
+            if (options.lastBattle)
+                m_scene->game.playLastBattle(context);
+            else if (options.opening)
+                m_scene->game.playOpening(context);
+            else if (options.park)
+                m_scene->game.playPark(context, options.ride);
+            else
+                m_scene->game.play(context, Difficulty::Normal);
         }
         Scene& s = *m_scene;
         m_tourStage = std::make_unique<TourStage>(*this);
@@ -554,6 +564,7 @@ void App::record()
     Scene& s = *m_scene;
     const RecordOptions& options = *m_options.record;
     m_settings = Settings();
+    m_settings.style = m_options.style.value_or(m_settings.style);
     m_settings.dynamicResolution = false;
     applySettings();
     s.world.train.running = true;
@@ -796,7 +807,9 @@ void App::handleKeys()
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mode switch"));
     const bool escape = m_playing && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !m_scene->game.goBack();
     const bool tab = ImGui::IsKeyPressed(ImGuiKey_Tab, false);
-    if (tab && m_playing && !m_scene->game.usesPointer())
+    if (tab && m_playing && m_scene->game.inPark())
+        m_scene->game.goBack();
+    else if (tab && m_playing && !m_scene->game.usesPointer())
         m_scene->game.setPaused(true); // Shift is near: a slip must not end the round, so its menu has to be left too
     else if (escape || tab)
         setPlaying(!m_playing);
@@ -808,6 +821,11 @@ void App::handleKeys()
 
 void App::handlePlayKeys()
 {
+    if (m_scene->game.inPark()) { // where the rides have the keys
+        m_chaseView = true;
+        m_pending.action |= ImGui::IsKeyPressed(ImGuiKey_Space, false);
+        return;
+    }
     const auto view = [this](CameraMode mode) {
         m_chaseView = false;
         m_camera.mode = mode;
@@ -1153,6 +1171,11 @@ GameInput App::gameInput()
     input.grabReleased = std::exchange(m_pending.released, false);
     input.fire = ImGui::IsMouseDown(ImGuiMouseButton_Left);
     input.vertical = io.KeyCtrl;
+    input.pointer = pointer() * (720.0f / windowSize().y);
+    input.action = std::exchange(m_pending.action, false);
+    input.actionHeld = ImGui::IsKeyDown(ImGuiKey_Space);
+    input.left = ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_LeftArrow);
+    input.right = ImGui::IsKeyDown(ImGuiKey_D) || ImGui::IsKeyDown(ImGuiKey_RightArrow);
     input.accelerate = ImGui::IsKeyDown(ImGuiKey_W);
     input.brake = ImGui::IsKeyDown(ImGuiKey_S);
     input.dash = ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift);
@@ -1167,6 +1190,7 @@ WorldViewSettings App::editView(const PassView& camera, float height) const
     view.controlPoints = m_view.controlPoints && !m_playing && m_camera.mode != CameraMode::Ride && !m_scene->stickerTool.active();
     view.samplePoints = m_view.samplePoints && !m_playing;
     view.onlooker = m_playing && !m_chaseView;
+    view.boats = m_view.boats && !m_scene->game.inPark(); // they would sail through the rides
     return view;
 }
 
@@ -1333,18 +1357,19 @@ void App::updatePlayMode(float dt)
 {
     Scene& s = *m_scene;
     const bool running = !s.game.paused();
+    const float slowed = dt * s.game.timeScale(); // the world may run slower than the player
     if (running) {
-        s.world.time += dt;
-        s.world.train.update(s.world.track, dt);
+        s.world.time += slowed;
+        s.world.train.update(s.world.track, slowed);
     }
     GameContext context = gameContext();
     s.game.update(context, gameInput(), dt); // also while paused, for a restart
     if (running) {
-        s.world.flock.update(s.world, dt);
-        updateBoats(dt);
-        s.water.update(dt);
-        s.particles.update(dt);
-        emitSteam(dt);
+        s.world.flock.update(s.world, slowed);
+        updateBoats(slowed);
+        s.water.update(slowed);
+        s.particles.update(slowed);
+        emitSteam(slowed);
     }
 }
 
@@ -1469,6 +1494,7 @@ FrameContext App::frameContext() const
     frame.camera = currentView(static_cast<float>(std::max(frame.outputWidth, 1)) / static_cast<float>(std::max(frame.outputHeight, 1)));
     frame.sunDirection = world.sunDirection;
     frame.time = world.time;
+    frame.seaCenter = world.seaCenter;
     frame.dusk = weather.dusk();
     frame.storm = weather.storm();
     // A plan of the track has no sky to flash, and a paused picture must not stay lit.
@@ -1489,8 +1515,14 @@ FrameContext App::frameContext() const
     if (m_view.boats)
         for (const Boat& boat : world.boats.boats())
             frame.wakes.emplace_back(boat.position - 0.45f * models::kBoatLength * glm::vec2(std::sin(boat.heading), std::cos(boat.heading)), boat.velocity);
-    frame.fromGun = m_playing && m_chaseView && !m_scene->game.atTitle();
-    frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f};
+    frame.fromGun = m_playing && m_chaseView && m_scene->game.fromGun();
+    frame.style = m_tour->running() ? ArtStyle::Comic : m_settings.style; // the tour explains the comic look
+    switch (frame.style) {
+    case ArtStyle::Comic: frame.comic = {m_post.bands ? 1.0f : 0.0f, m_post.dots ? 1.0f : 0.0f}; break;
+    case ArtStyle::Woodblock: frame.comic = {1.0f, 0.0f}; break;
+    case ArtStyle::Realistic:
+    case ArtStyle::Pencil: frame.comic = {0.0f, 0.0f}; break;
+    }
     return frame;
 }
 
@@ -1628,7 +1660,7 @@ void App::drawUi()
     if (s.stickerTool.active()) {
         const glm::vec2 size = windowSize();
         s.stickerTool.draw(s.world, m_camera.view(size.x / size.y), size);
-        const StickerTool::Request request = s.stickerTool.drawPanel(s.world, s.worldRenderer.stickerBook(), EditorPanel::kWidth - 12.0f);
+        const StickerTool::Request request = s.stickerTool.drawPanel(s.world, s.worldRenderer.stickerBook(), EditorPanel::kWidth - 12.0f, m_panelScale);
         if (request.close)
             toggleDecorating();
         else if (request.lookAt || request.otherSide)
@@ -1637,16 +1669,9 @@ void App::drawUi()
         EditorPanel::Targets targets{s.world, m_camera, s.water, s.sceneRenderer, m_post, m_view, m_headlight, s.history, s.sketch, m_settings,
                                      s.showcase, s.stats, s.gpuTimer, m_cpuMilliseconds, s.worldRenderer.railSamples(), s.worldRenderer.sampleMarks(),
                                      s.particles.count()};
-        s.editor.draw(targets);
+        s.editor.draw(targets, m_panelScale);
         if (targets.settingsChanged)
             changeSettings();
-        if (m_panelScale != m_uiScale) { // the panel asks for a size in plain pixels
-            for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-                if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
-                    ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
-            }
-            m_panelScale = m_uiScale;
-        }
         if (targets.frameTrack)
             frameTrack();
         if (targets.showBombs)
@@ -1663,6 +1688,13 @@ void App::drawUi()
             toggleDecorating();
         if (targets.startTour)
             m_tourWanted = 0;
+    }
+    if (m_panelScale != m_uiScale) { // the size of an open panel is that for the scale before
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+            if (!(window->Flags & (ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_ChildWindow)))
+                ImGui::SetWindowSize(window, ImVec2(window->SizeFull.x * m_uiScale / m_panelScale, window->SizeFull.y * m_uiScale / m_panelScale));
+        }
+        m_panelScale = m_uiScale;
     }
     if (drawModeButton("PLAY (Tab)"))
         setPlaying(true);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/ArtStyle.h"
 #include "render/Quality.h"
 
 #include <string>
@@ -11,6 +12,7 @@ struct Settings {
     // finds one that suits the computer.
     enum class ChosenBy { Player, Computer, Nobody };
     ChosenBy qualityBy = ChosenBy::Player;
+    ArtStyle style = ArtStyle::Comic;
     bool dynamicResolution = false;
     float masterVolume = 0.8f;
     float musicVolume = 0.5f;

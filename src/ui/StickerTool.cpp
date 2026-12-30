@@ -258,11 +258,11 @@ void StickerTool::draw(const World& world, const PassView& view, const glm::vec2
     }
 }
 
-StickerTool::Request StickerTool::drawPanel(World& world, StickerBook& book, float width)
+StickerTool::Request StickerTool::drawPanel(World& world, StickerBook& book, float width, float scale)
 {
     Request request;
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(width, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 620.0f)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(width * scale, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 620.0f * scale)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Decorate the train")) {
         const int cars = world.train.carCount();
         m_car = std::min(m_car, cars - 1);

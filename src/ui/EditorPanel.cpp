@@ -49,10 +49,10 @@ void EditorPanel::refreshFiles()
     m_fileIndex = glm::clamp(m_fileIndex, 0, std::max(0, static_cast<int>(m_files.size()) - 1));
 }
 
-void EditorPanel::draw(Targets& t)
+void EditorPanel::draw(Targets& t, float scale)
 {
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(kWidth - 12.0f, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 820.0f)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2((kWidth - 12.0f) * scale, std::min(ImGui::GetIO().DisplaySize.y - 24.0f, 820.0f * scale)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Sea Train editor")) {
         int mode = static_cast<int>(t.camera.mode);
         ImGui::RadioButton("World (1)", &mode, static_cast<int>(CameraMode::Orbit));
@@ -63,7 +63,7 @@ void EditorPanel::draw(Targets& t)
         t.camera.mode = static_cast<CameraMode>(mode);
         if (goldButton("Guided tour"))
             t.startTour = true;
-        tip("Shows every technique by itself, in less than three minutes. Esc ends it.");
+        tip("Shows every technique by itself, in about three minutes. Esc ends it.");
 
         if (ImGui::CollapsingHeader("Train", ImGuiTreeNodeFlags_DefaultOpen))
             drawTrain(t);
@@ -362,6 +362,13 @@ void EditorPanel::drawWater(Targets& t)
 void EditorPanel::drawRendering(Targets& t)
 {
     PostSettings& p = t.post;
+    const ArtStyle style = t.settings.style;
+    int chosen = static_cast<int>(style);
+    if (ImGui::Combo("Style", &chosen, "Comic\0Realistic\0Coloured pencil\0Woodblock print\0")) {
+        t.settings.style = static_cast<ArtStyle>(chosen);
+        t.settingsChanged = true;
+    }
+    tip("How the whole picture is drawn, in the editor and in the game.");
     int quality = static_cast<int>(t.settings.quality);
     if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0")) {
         t.settings.quality = static_cast<Quality>(quality);
@@ -373,11 +380,15 @@ void EditorPanel::drawRendering(Targets& t)
     tip("Draws fewer pixels while the graphics card cannot keep up with 60 pictures a second.");
     ImGui::SameLine();
     ImGui::TextDisabled("%d x %d", t.stats.pictureSize.x, t.stats.pictureSize.y);
+    ImGui::BeginDisabled(style != ArtStyle::Comic); // the other styles do without
     ImGui::Checkbox("Flat bands", &p.bands);
     ImGui::SameLine();
     ImGui::Checkbox("Halftone dots", &p.dots);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(style != ArtStyle::Comic && style != ArtStyle::Woodblock);
     ImGui::Checkbox("Ink outline", &p.outline);
     slider("Line width", p.outlineWidth, 1, 5);
+    ImGui::EndDisabled();
     ImGui::Checkbox("Anti-aliasing", &p.antialias);
     ImGui::Checkbox("Dithering", &p.dither);
     tip("Fine noise that hides the steps in the colours of the sky.");
@@ -386,9 +397,11 @@ void EditorPanel::drawRendering(Targets& t)
     ImGui::Checkbox("Parallax rock", &t.scene.parallax);
     ImGui::SameLine();
     ImGui::Checkbox("Rock normal map", &t.scene.rockRelief);
-    int style = static_cast<int>(p.dashStyle);
-    if (ImGui::Combo("Dash effect", &style, "Speed lines\0Radial blur\0Chromatic warp\0"))
-        p.dashStyle = static_cast<DashStyle>(style);
+    ImGui::BeginDisabled(style == ArtStyle::Pencil || style == ArtStyle::Woodblock); // always speed lines
+    int dash = static_cast<int>(p.dashStyle);
+    if (ImGui::Combo("Dash effect", &dash, "Speed lines\0Radial blur\0Chromatic warp\0"))
+        p.dashStyle = static_cast<DashStyle>(dash);
+    ImGui::EndDisabled();
     tip("Hold the left Shift key while the train runs to see it.");
 }
 

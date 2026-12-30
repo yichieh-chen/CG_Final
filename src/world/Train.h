@@ -2,6 +2,8 @@
 
 #include "world/Track.h"
 
+#include <vector>
+
 struct TrainCarPose {
     glm::mat4 body{1.0f};        // origin on the rail plane midway between the bogies, +Z forward
     glm::mat4 frontBogie{1.0f};  // each bogie sits on the track and swivels on its own
@@ -24,6 +26,8 @@ public:
     float cruiseSpeed = 25.0f; // units per second without physics; chain speed with it
     float boost = 0.0f;        // extra speed from gameplay, negative to brake
     float lean = 0.0f;         // radians that the cars tip over the right rail, or the left one below 0
+    // While this is not empty, the cars are where it says and not on the rails, front to rear: for flights and falls.
+    std::vector<TrainCarPose> loose;
 
     int carCount() const { return m_carCount; }
     void setCarCount(int count); // clamped to 1..8

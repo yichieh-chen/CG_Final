@@ -50,6 +50,10 @@ public:
     };
     enum class Hit { Miss, Damaged, Burst };
 
+    // Off: a car is a tube that reaches a little past its ends. On: a bomb has to touch the car as it is drawn.
+    bool exact = false;
+    int toughness = 2; // bullets that a bomb can take
+
     void clear();
     // Chooses the places for a whole salvo at once, for a train that goes on as it does now: whoever
     // changes his speed when the first bomb flies gets away. pause = seconds between two bombs.

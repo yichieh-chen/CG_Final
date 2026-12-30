@@ -22,6 +22,8 @@ float towardsSun(vec3 dir, vec3 sunDir)
 // Without clouds and sun, which is all that fog at the horizon needs.
 vec3 skyBands(vec3 dir, vec3 sunDir)
 {
+    if (uStyle == STYLE_REALISTIC)
+        return realSky(dir, sunDir);
     float azimuth = atan(dir.x, dir.z);
     float sunSide = towardsSun(dir, sunDir);
 
@@ -33,6 +35,11 @@ vec3 skyBands(vec3 dir, vec3 sunDir)
     vec3 low = mix(mix(vec3(0.62, 0.10, 0.16), vec3(1.00, 0.34, 0.09), sunSide), mix(vec3(0.30, 0.040, 0.15), vec3(1.05, 0.24, 0.045), sunSide), uMood.x);
     vec3 middle = mix(vec3(0.62, 0.10, 0.20), mix(vec3(0.17, 0.025, 0.15), vec3(0.36, 0.035, 0.15), sunSide), uMood.x);
     vec3 high = mix(vec3(0.085, 0.022, 0.180), vec3(0.020, 0.009, 0.085), uMood.x);
+    if (uStyle == STYLE_WOODBLOCK) { // from bare paper over the red of the evening up to blue
+        low = mix(vec3(0.86, 0.66, 0.40), vec3(0.93, 0.50, 0.24), sunSide);
+        middle = vec3(0.84, 0.76, 0.56);
+        high = mix(vec3(0.045, 0.140, 0.270), vec3(0.020, 0.050, 0.130), uMood.x);
+    }
     vec3 color = band < 0.34 ? mix(low, middle, band / 0.34) : mix(middle, high, (band - 0.34) / 0.66);
     return mix(color, stormHaze(), uMood.y);
 }
@@ -111,6 +118,10 @@ vec3 cloudsOver(vec3 color, vec3 dir, vec3 sunDir)
     float body = skyStep(0.52, density);
     vec3 cloud = mix(mix(vec3(0.30, 0.05, 0.17), vec3(0.75, 0.13, 0.15), sunSide), mix(vec3(0.050, 0.012, 0.095), vec3(0.190, 0.022, 0.115), sunSide), uMood.x);
     vec3 fringe = mix(vec3(1.0, 0.48, 0.22), vec3(1.05, 0.25, 0.13), uMood.x);
+    if (uStyle == STYLE_WOODBLOCK) {
+        cloud = mix(vec3(0.50, 0.44, 0.36), vec3(0.95, 0.80, 0.58), sunSide);
+        fringe = vec3(0.95, 0.88, 0.72);
+    }
     if (uMood.x > 0.0)
         color += uMood.x * (1.0 - body) * stars(dir, sunDir);
     color = mix(color, cloud, 0.75 * body);
@@ -121,7 +132,7 @@ vec3 cloudsOver(vec3 color, vec3 dir, vec3 sunDir)
     vec2 sunwards = vec2(sunDir.x * cos(at.x) - sunDir.z * sin(at.x), sunDir.y - dir.y * dot(dir, sunDir));
     float lit = clamp(9.0 * (cloudDensity(at, 2) - cloudDensity(at + 0.06 * sunwards, 2)), -1.0, 1.0);
     float shade = (1.0 - smoothstep(-0.9, 0.1, lit)) * smoothstep(0.525, 0.56, density);
-    color = mix(color, 0.45 * cloud + vec3(0.02, 0.0, 0.05), 0.75 * halftone(gl_FragCoord.xy, 6.0, 0.6 * shade));
+    color = mix(color, 0.45 * cloud + vec3(0.02, 0.0, 0.05), 0.75 * comicDots(gl_FragCoord.xy, 6.0, 0.6 * shade));
     color = mix(color, fringe, 0.8 * (body - skyStep(0.545 + 0.025 * lit, density)) * sunSide);
     float line = 1.0 - smoothstep(1.0, 2.0, (density - 0.52) / max(fwidth(density) * uPixelScale, 1e-6));
     return mix(color, vec3(0.10, 0.012, 0.13), 0.7 * body * line * (1.0 - smoothstep(-0.4, 0.0, lit)) * smoothstep(0.05, 0.08, dir.y));
@@ -136,13 +147,17 @@ vec4 stormClouds(vec3 dir, float sunSide)
     float middle = skyStep(0.42, thick);
     float heavy = skyStep(0.56, thick);
     vec3 color = mix(mix(vec3(0.150, 0.070, 0.235), vec3(0.080, 0.036, 0.150), middle), vec3(0.034, 0.014, 0.080), heavy);
+    if (uStyle == STYLE_WOODBLOCK)
+        color = mix(mix(vec3(0.30, 0.33, 0.33), vec3(0.13, 0.17, 0.21), middle), vec3(0.035, 0.060, 0.100), heavy);
     float edge = min(2.0 - smoothstep(0.0, 0.05, abs(thick - 0.42)) - smoothstep(0.0, 0.05, abs(thick - 0.56)), 1.0);
-    color = mix(color, vec3(0.034, 0.014, 0.080), halftone(gl_FragCoord.xy, 6.0, 0.35 * edge));
+    color = mix(color, vec3(0.034, 0.014, 0.080), comicDots(gl_FragCoord.xy, 6.0, 0.35 * edge));
     float rim = middle - skyStep(0.430, thick) + heavy - skyStep(0.570, thick);
     color = mix(color, vec3(0.300, 0.120, 0.330), 0.45 * rim);
     float height = dir.y + 0.010 * sin(9.0 * dir.x) + 0.006 * sin(23.0 * dir.z);
     color = mix(mix(vec3(0.130, 0.048, 0.160), vec3(0.200, 0.060, 0.150), sunSide), color, skyStep(0.060, height));
     color = mix(mix(vec3(0.250, 0.070, 0.150), vec3(0.460, 0.090, 0.110), sunSide), color, skyStep(0.034, height));
+    if (uStyle == STYLE_WOODBLOCK)
+        color = mix(vec3(0.42, 0.40, 0.32), color, smoothstep(0.0, 0.18, dir.y));
     return vec4(color, 1.0 - 0.5 * middle - 0.5 * heavy);
 }
 
@@ -152,12 +167,23 @@ float stormFront(vec3 dir)
     const vec2 FROM = vec2(0.958, 0.287);
     float ahead = 0.5 - 0.5 * dot(dir.xz, FROM) + 0.5 * (fbm(6.0 * dir.xz + 3.0 * dir.y) - 0.5);
     float inside = 1.5 * uMood.y - 0.25 - ahead;
-    return max(skyStep(0.0, inside), halftone(gl_FragCoord.xy, 8.0, 0.7 * smoothstep(-0.16, 0.0, inside)));
+    return max(skyStep(0.0, inside), comicDots(gl_FragCoord.xy, 8.0, 0.7 * smoothstep(-0.16, 0.0, inside)));
+}
+
+vec3 realSkyColor(vec3 dir, vec3 sunDir)
+{
+    vec3 sun = sunInSky(sunDir);
+    float facing = max(dot(dir, sun), 0.0);
+    vec3 color = realSky(dir, sunDir);
+    color += sunIsOut() * (vec3(30.0, 19.0, 9.0) * smoothstep(0.99955, 0.99980, facing) + vec3(1.6, 0.9, 0.4) * pow(facing, 700.0));
+    return realClouds(color, dir, sun, uCloudsMove ? uCloudTime : 0.0);
 }
 
 // rgb, and how thin the clouds of a storm are, which decides what lightning does there: see skyFlash().
 vec4 skyColor(vec3 dir, vec3 sunDir)
 {
+    if (uStyle == STYLE_REALISTIC)
+        return vec4(realSkyColor(dir, sunDir), 0.5);
     vec3 color = skyBands(dir, sunDir);
     vec3 sun = sunInSky(sunDir);
     if (uMood.y < 1.0) {

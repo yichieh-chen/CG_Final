@@ -56,7 +56,7 @@ public:
         std::optional<int> lookAt; // this car
         bool otherSide = false;
     };
-    Request drawPanel(World& world, StickerBook& book, float width);
+    Request drawPanel(World& world, StickerBook& book, float width, float scale);
     int car() const { return m_car; } // that the panel shows
     void setCar(int car) { m_car = car; }
 

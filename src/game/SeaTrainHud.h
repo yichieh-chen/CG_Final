@@ -57,8 +57,9 @@ public:
         bool title = false;
         std::string titleNote; // small, in a corner
         bool paused = false;
+        bool park = false; // the last battle there: it has pages, a score and an ending of its own
     };
-    enum class Action { None, Start, Restart, Resume, Title, Tour, Settings, Leave, Quit };
+    enum class Action { None, Start, Restart, Resume, Title, Tour, Settings, Leave, Quit, Park };
 
     static constexpr float kPopupLife = 1.2f;
     static constexpr float kCalloutLife = 2.6f;

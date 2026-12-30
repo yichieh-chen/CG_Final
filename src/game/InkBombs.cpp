@@ -30,11 +30,19 @@ glm::vec3 nearestOn(const TrainCarPose& car, const glm::vec3& p)
     return car.center + glm::clamp(glm::dot(p - car.center, along), -4.0f, 4.0f) * along;
 }
 
+// Body and roof as a box; a bomb may brush it without harm.
+bool touches(const TrainCarPose& car, const glm::vec3& p)
+{
+    const glm::vec3 middle(0.0f, 4.5f, 0.0f), half(2.7f, 3.7f, 5.0f);
+    const glm::vec3 local = glm::transpose(glm::mat3(car.body)) * (p - glm::vec3(car.body[3])) - middle;
+    return glm::length(glm::max(glm::abs(local) - half, glm::vec3(0.0f))) < 0.85f * InkBombs::kRadius;
+}
+
 bool openWater(const World& world, const glm::vec2& p)
 {
     return std::none_of(world.sites.begin(), world.sites.end(), [&](const IslandSite& site) {
         return glm::distance(p, glm::vec2(site.position.x, site.position.z)) < site.params.radius;
-    });
+    }) && std::none_of(world.buildings.begin(), world.buildings.end(), [&p](const Building& b) { return glm::distance(p, b.at) < b.reach; });
 }
 
 } // namespace
@@ -95,6 +103,7 @@ void InkBombs::throwAt(const glm::vec3& from, const Place& place, float flight)
     bomb.motion.gravity = kGravity;
     bomb.target = place;
     bomb.flight = flight;
+    bomb.health = toughness;
     m_bombs.push_back(bomb);
     m_events.push_back({Event::Type::Spat, from});
 }
@@ -141,7 +150,7 @@ std::vector<InkBombs::Event> InkBombs::update(const World& world, float dt)
         const glm::vec3& p = bomb.motion.position;
         const glm::vec3& target = bomb.target.position;
         const auto hit = std::find_if(cars.begin(), cars.end(), [&](const TrainCarPose& car) {
-            return glm::distance(p, target) < kRingRadius && glm::distance(p, nearestOn(car, p)) < kCarReach;
+            return glm::distance(p, target) < kRingRadius && (exact ? touches(car, p) : glm::distance(p, nearestOn(car, p)) < kCarReach);
         });
         if (hit == cars.end() && bomb.age < bomb.flight) {
             ++i;

@@ -135,10 +135,10 @@ void ringOfDrops(Water& water, const glm::vec3& center, float radius, int count,
 
 } // namespace
 
-void BossFight::start(GameContext& context, float health)
+void BossFight::start(GameContext& context, float health, bool exact)
 {
     stop(context);
-    m_logic.start(context.world, health);
+    m_logic.start(context.world, health, exact);
     m_effectTimer = 0.0f;
     m_flash = 0.0f;
     m_face = BossFace();
@@ -689,6 +689,20 @@ int BossFight::hit(GameContext& context, const glm::vec3& position, float radius
         context.audio.playAt(Sound::MonsterHurt, position, weak ? 1.0f : 0.35f);
     }
     return result == BossLogic::Hit::WeakSpot ? 20 : 5;
+}
+
+void BossFight::blast(GameContext& context, const glm::vec3& position, float damage)
+{
+    m_logic.blast(damage);
+    m_face.hurt();
+    m_flash = 1.0f;
+    context.particles.explosion(position, 3.0f);
+    context.particles.shatter(position, 3.0f, 26, kFin * 1.5f);
+    context.audio.playAt(Sound::Explosion, position, 0.8f);
+    if (m_hurtSoundIn <= 0.0f) {
+        m_hurtSoundIn = 0.3f;
+        context.audio.playAt(Sound::MonsterHurt, position);
+    }
 }
 
 float BossFight::healthFraction() const
